@@ -3,6 +3,8 @@
 library;
 
 export 'src/anchors/lens_anchor.dart';
+export 'src/chip/chip_layout.dart';
+export 'src/chip/chip_view.dart';
 export 'src/model/address_resolver.dart';
 export 'src/model/lens_snapshot.dart';
 export 'src/panels/insight_card.dart';

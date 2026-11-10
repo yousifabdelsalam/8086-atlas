@@ -170,7 +170,7 @@ final class _AboutTab extends StatelessWidget {
     ('Space', 'Next beat (Stage Mode)'),
     ('S', 'Stage Mode'),
     ('M', 'Memory & Stack Spotlight'),
-    ('C', 'Chip View (milestone M5)'),
+    ('C', 'Chip View (data path)'),
     ('Esc', 'Back to full view'),
     ('B', 'Blank the projector'),
     ('Ctrl + / Ctrl −', 'Zoom'),

@@ -29,6 +29,16 @@ final class MachineSession implements EmulatorSession {
   int _revision = 0;
   StepTrace? _explainedTrace;
   (Insight, BeatPlan)? _explained;
+  DataPathPlanner _planner = const DataPathPlanner();
+  StepTrace? _plannedTrace;
+  DataPathPlan? _plan;
+
+  /// Journey cards of the whole program from the load-time dry run.
+  List<JourneyEntry> _plannedJourney = const [];
+  final Map<int, JourneyEntry?> _pastJourney = {};
+
+  /// Journey cards kept from the dry run (enough for any lecture program).
+  static const journeyLimit = 500;
 
   @override
   bool get loaded => _loaded;
@@ -51,6 +61,8 @@ final class MachineSession implements EmulatorSession {
       case Ok(:final value):
         _program = ProgramInfoMapper.map(assembly: assembly, loaded: value, fileName: fileName, sourceText: source);
         _explainer = Explainer(context: ProgramExplainContext(_program));
+        _planner = DataPathPlanner(context: ProgramExplainContext(_program));
+        _pastJourney.clear();
         _breakpoints.removeWhere((l) => !_program.rows.any((r) => r.line == l && r.offset != null));
         _loaded = true;
         _total = _dryRun(assembly);
@@ -59,17 +71,48 @@ final class MachineSession implements EmulatorSession {
     return result;
   }
 
-  /// Runs a copy of the program without input to count its steps.
+  /// Runs a copy of the program without input to count its steps and to
+  /// collect the journey cards of steps not yet run ("LATER").
   int? _dryRun(Assembly assembly) {
     final probe = Machine(config: const MachineConfig(traceRetention: 1));
+    final cards = <JourneyEntry>[];
+    _plannedJourney = cards;
     if (probe.load(assembly.toProgramImage()).isErr) return null;
     for (var i = 0; i < dryRunLimit; i++) {
       final o = probe.step();
       if (o is StepStopped) return probe.stepIndex;
       if (o is! StepExecuted) return null;
+      if (cards.length < journeyLimit) {
+        final card = Result.guard(() => _planner.journey(o.trace), category: FailureCategory.explain).valueOrNull;
+        if (card != null) cards.add(card);
+      }
       if (probe.status.isFinal) return probe.stepIndex;
     }
     return null;
+  }
+
+  @override
+  DataPathPlan? get pathPlan {
+    final trace = _machine.lastTrace;
+    if (trace == null) return null;
+    if (!identical(trace, _plannedTrace)) {
+      _plannedTrace = trace;
+      final r = Result.guard(() => _planner.plan(trace), category: FailureCategory.explain, context: 'Chip View plan for ${trace.decoded.text}');
+      if (r case Err(:final failure)) _logger.failure(failure);
+      _plan = r.valueOrNull;
+    }
+    return _plan;
+  }
+
+  @override
+  List<JourneyEntry> get journey {
+    final now = _machine.stepIndex;
+    final past = <JourneyEntry>[];
+    for (final trace in _machine.traces) {
+      final card = _pastJourney.putIfAbsent(trace.stepIndex, () => Result.guard(() => _planner.journey(trace)).valueOrNull);
+      if (card != null) past.add(card);
+    }
+    return [...past, ..._plannedJourney.where((c) => c.step > now)];
   }
 
   @override
@@ -77,6 +120,9 @@ final class MachineSession implements EmulatorSession {
     _machine = Machine(logger: _logger.child('emu'));
     _program = ProgramInfoMapper.failed(fileName, source, errors);
     _explainer = const Explainer();
+    _planner = const DataPathPlanner();
+    _plannedJourney = const [];
+    _pastJourney.clear();
     _loaded = false;
     _total = null;
     _invalidate();

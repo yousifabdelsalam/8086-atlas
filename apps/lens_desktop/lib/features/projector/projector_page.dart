@@ -73,12 +73,23 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     final s = AppScope.of(context);
     if (_editing) return;
     setState(() => _view = _View.full);
+    s.chip.exit();
     s.stage.toggle(reducedMotion: MediaQuery.of(context).disableAnimations);
+  }
+
+  void _toggleChip() {
+    final s = AppScope.of(context);
+    if (_editing) return;
+    s.stage.exit();
+    setState(() => _view = _View.full);
+    s.chip.toggle();
   }
 
   void _escape() {
     final s = AppScope.of(context);
-    if (s.stage.active) {
+    if (s.chip.active) {
+      s.chip.exit();
+    } else if (s.stage.active) {
       s.stage.exit();
     } else if (_view != _View.full) {
       setState(() => _view = _View.full);
@@ -137,11 +148,19 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       return KeyEventResult.handled;
     }
     if (stepKey) {
-      s.stage.active ? s.stage.next() : s.session.step();
+      if (s.chip.active) {
+        s.chip.next();
+      } else {
+        s.stage.active ? s.stage.next() : s.session.step();
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.f6 || key == LogicalKeyboardKey.pageUp) {
-      s.stage.active ? s.stage.previous() : s.session.stepBack();
+      if (s.chip.active) {
+        s.chip.previous();
+      } else {
+        s.stage.active ? s.stage.previous() : s.session.stepBack();
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.f9) {
@@ -162,8 +181,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       }
     }
 
-    if (key == LogicalKeyboardKey.space && s.stage.active) {
-      s.stage.next();
+    if (key == LogicalKeyboardKey.space && (s.stage.active || s.chip.active)) {
+      s.chip.active ? s.chip.next() : s.stage.next();
       return KeyEventResult.handled;
     }
     switch (key) {
@@ -171,9 +190,10 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         _toggleStage();
       case LogicalKeyboardKey.keyM:
         s.stage.exit();
+        s.chip.exit();
         setState(() => _view = _view == _View.spotlight ? _View.full : _View.spotlight);
       case LogicalKeyboardKey.keyC:
-        s.logger.info('Chip View comes with milestone M5.');
+        _toggleChip();
       case LogicalKeyboardKey.keyB:
         setState(() => _blank = !_blank);
       case LogicalKeyboardKey.keyE:
@@ -203,7 +223,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       autofocus: true,
       onKeyEvent: _onKey,
       child: ListenableBuilder(
-        listenable: Listenable.merge([s.session, s.stage, s.workspace, s.logStore]),
+        listenable: Listenable.merge([s.session, s.stage, s.chip, s.workspace, s.logStore]),
         builder: (context, _) {
           final snapshot = s.session.snapshot;
           _autoSwitchBottomRight(snapshot);
@@ -259,15 +279,18 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         ProjectorTopBar(
           session: s.session,
           stage: stage,
+          chip: s.chip,
           fileName: s.workspace.document.name,
           dirty: s.workspace.document.dirty,
           problems: s.logStore.unseenProblems,
           actions: TopBarActions(
             onSpotlight: () {
               stage.exit();
+              s.chip.exit();
               setState(() => _view = _View.spotlight);
             },
             onStage: _toggleStage,
+            onChip: _toggleChip,
             onTheme: s.settings.cycleTheme,
             onSettings: widget.onOpenSettings,
           ),
@@ -275,7 +298,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
         SizedBox(height: gap),
         Expanded(
-          child: Stack(children: [
+          child: s.chip.active ? _chipView(context, snapshot) : Stack(children: [
             Positioned.fill(child: _grid(context, snapshot, gap)),
             if (stage.active && stage.beats.isNotEmpty)
               Positioned.fill(
@@ -290,6 +313,33 @@ final class _ProjectorPageState extends State<ProjectorPage> {
                 ),
               ),
           ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _chipView(BuildContext context, LensSnapshot snapshot) {
+    final s = AppScope.of(context);
+    final t = LensTheme.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(t.px(16)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(
+          child: ChipView(
+            snapshot: snapshot,
+            plan: s.chip.plan,
+            stepIndex: s.chip.stepIndex,
+            replayToken: s.chip.replayToken,
+            speed: s.session.stepsPerSecond.clamp(0.5, 4),
+          ),
+        ),
+        SizedBox(
+          height: t.px(150),
+          child: JourneyStrip(
+            entries: s.chip.journey,
+            currentStep: snapshot.stepIndex,
+            onSelect: s.chip.select,
+          ),
         ),
       ]),
     );

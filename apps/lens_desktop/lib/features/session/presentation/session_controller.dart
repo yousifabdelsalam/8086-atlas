@@ -1,5 +1,6 @@
 import 'package:emu_asm/emu_asm.dart';
 import 'package:emu_core/emu_core.dart';
+import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lens_common/lens_common.dart';
@@ -32,6 +33,8 @@ final class SessionController extends ChangeNotifier {
   double get stepsPerSecond => _stepsPerSecond;
   String? get message => _message;
   LensSnapshot get snapshot => _session.snapshot;
+  DataPathPlan? get pathPlan => _session.pathPlan;
+  List<JourneyEntry> get journey => _session.journey;
   int get nextLength => _session.nextLength;
 
   set stepsPerSecond(double v) {

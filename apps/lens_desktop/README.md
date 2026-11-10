@@ -21,7 +21,7 @@ The app starts with the last opened file, or the golden lecture program.
 | F6 / PageUp | Step back |
 | F9 | Run / pause |
 | Space | Next beat (Stage Mode) |
-| S / M | Stage Mode / Memory spotlight (C = Chip View, M5) |
+| S / C / M | Stage Mode / Chip View / Memory spotlight |
 | Esc | Back to full view |
 | B | Blank the projector |
 | E | Edit the program |

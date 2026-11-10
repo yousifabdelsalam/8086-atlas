@@ -6,6 +6,7 @@ library;
 
 export 'src/anchors.dart';
 export 'src/context.dart';
+export 'src/data_path.dart';
 export 'src/explainer.dart';
 export 'src/format.dart';
 export 'src/l10n/strings.dart';

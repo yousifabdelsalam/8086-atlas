@@ -31,3 +31,11 @@
 - Errors: global capture (framework, platform, zone) → `UnexpectedFailure` → log ring buffer + daily log file → **Settings → Diagnostics terminal** with level/area filters, search, stack traces, copy/save, test-error button and an unseen-errors badge.
 - 11 app tests incl. golden screenshots `test/goldens/projector_step4.png` and `stage_beat4.png`; `flutter analyze` clean.
 - Stopped for review as the brief requires. Next: M5 Chip View, M6 student web + hall mode, M7 installers.
+
+## M5 — Chip View
+
+- `emu_explain`: `DataPathPlanner` turns each trace into ordered data-path steps (register/bus/ALU/adder/memory flows, adder and decoder text) and one journey card per data transfer; all strings in the i18n table.
+- `lens_ui`: `ChipView` on a fixed design canvas: processor frame (control unit with beat chips, registers, 16-bit internal bus, ALU, SP/BP/SI/DI, FLAGS, segment registers, 20-bit address adder) and memory frame (code, data, stack with the receiving cell, ports, address decoder).
+- Idle buses are slate bars; active buses are energy streams (repeating 56 px segments shifted by an animation controller, glow from wider low-opacity strokes, none in Lite mode); green data, cyan address, amber register-to-adder feeds; value chips travel along the routes.
+- Data journey strip: done / now / later cards; clicking one seeks there and replays its flow. Key C, Space/F8 for the next movement, Replay flow.
+- Tests: 6 planner tests (incl. the mockup's PUSH AX story) and a Chip View golden `test/goldens/chip_view_push.png`.

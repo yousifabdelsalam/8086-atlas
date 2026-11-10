@@ -46,6 +46,35 @@ void main() {
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/projector_step4.png'));
   });
 
+  testWidgets('Chip View: PUSH AX, step 3 "AX to memory" (M5)', (tester) async {
+    final services = await pumpGolden(tester);
+    services.session
+      ..step() // ADD AX, CX
+      ..step(); // PUSH AX
+    services.chip.enter();
+    await tester.pump();
+    services.chip
+      ..next()
+      ..next();
+    expect(services.chip.plan!.labels, ['SP − 2', 'SS:SP to address bus', 'AX to memory']);
+    expect(services.chip.stepIndex, 2);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.byType(ChipView), findsOneWidget);
+    expect(find.text('receiving 1333h'), findsOneWidget);
+    final journey = services.chip.journey;
+    expect(journey.map((j) => j.summary), containsAll(['instruction bytes → AX', 'AX → stack 16FFCh', 'stack 16FFCh → AX']));
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/chip_view_push.png'));
+
+    // Clicking a journey card seeks there and replays its flow.
+    services.chip.select(4);
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 4);
+    expect(services.chip.plan!.instruction, 'MOV CX, [BX+SI]');
+    expect(services.chip.stepIndex, 0);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Stage Mode at beat 4 (Move: the bytes cross)', (tester) async {
     final services = await pumpGolden(tester);
     services.stage.enter();

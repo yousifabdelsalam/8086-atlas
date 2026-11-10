@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lens_common/lens_common.dart';
 
+import '../../features/chip/chip_controller.dart';
 import '../../features/session/data/machine_session.dart';
 import '../../features/session/presentation/session_controller.dart';
 import '../../features/settings/data/json_settings_repository.dart';
@@ -25,6 +26,7 @@ final class AppServices {
     required this.workspace,
     required this.session,
     required this.stage,
+    required this.chip,
   });
 
   factory AppServices.create({
@@ -54,6 +56,7 @@ final class AppServices {
       ),
       session: session,
       stage: StageController(session),
+      chip: ChipController(session),
     );
   }
 
@@ -65,8 +68,10 @@ final class AppServices {
   final WorkspaceController workspace;
   final SessionController session;
   final StageController stage;
+  final ChipController chip;
 
   void dispose() {
+    chip.dispose();
     stage.dispose();
     session.dispose();
     workspace.dispose();

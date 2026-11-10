@@ -1,5 +1,6 @@
 import 'package:emu_asm/emu_asm.dart';
 import 'package:emu_core/emu_core.dart';
+import 'package:emu_explain/emu_explain.dart';
 import 'package:lens_common/lens_common.dart';
 import 'package:lens_ui/lens_ui.dart';
 
@@ -32,5 +33,12 @@ abstract interface class EmulatorSession {
   int? get nextLine;
 
   Set<int> get breakpoints;
+
+  /// Chip View story of the step that just ran.
+  DataPathPlan? get pathPlan;
+
+  /// One card per data transfer: steps run so far, then the rest of the
+  /// program as planned by the load-time dry run.
+  List<JourneyEntry> get journey;
   void toggleBreakpoint(int line);
 }

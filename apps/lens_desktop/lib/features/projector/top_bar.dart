@@ -2,6 +2,7 @@ import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lens_ui/lens_ui.dart';
 
+import '../chip/chip_controller.dart';
 import '../session/presentation/session_controller.dart';
 import '../stage/stage_controller.dart';
 
@@ -10,12 +11,14 @@ final class TopBarActions {
   const TopBarActions({
     required this.onSpotlight,
     required this.onStage,
+    required this.onChip,
     required this.onTheme,
     required this.onSettings,
   });
 
   final VoidCallback onSpotlight;
   final VoidCallback onStage;
+  final VoidCallback onChip;
   final VoidCallback onTheme;
   final VoidCallback onSettings;
 }
@@ -27,6 +30,7 @@ final class ProjectorTopBar extends StatelessWidget {
     super.key,
     required this.session,
     required this.stage,
+    required this.chip,
     required this.fileName,
     required this.dirty,
     required this.problems,
@@ -35,6 +39,7 @@ final class ProjectorTopBar extends StatelessWidget {
 
   final SessionController session;
   final StageController stage;
+  final ChipController chip;
   final String fileName;
   final bool dirty;
   final int problems;
@@ -67,15 +72,19 @@ final class ProjectorTopBar extends StatelessWidget {
           ]),
         ),
         SizedBox(width: t.px(14)),
-        stage.active
-            ? const LensChip('STAGE MODE', color: Color(0xFF0B1220), background: Color(0xFFFDB022))
-            : const LensChip('PROJECTOR MODE', color: Color(0xFF0B1220), background: Color(0xFFFFFFFF)),
+        chip.active
+            ? const LensChip('CHIP VIEW · DATA PATH', color: Color(0xFF0B1220), background: Color(0xFF6CE9A6))
+            : stage.active
+                ? const LensChip('STAGE MODE', color: Color(0xFF0B1220), background: Color(0xFFFDB022))
+                : const LensChip('PROJECTOR MODE', color: Color(0xFF0B1220), background: Color(0xFFFFFFFF)),
         SizedBox(width: t.px(16)),
-        Expanded(child: stage.active ? _beatBar(t) : _controls(t)),
+        Expanded(child: chip.active ? _chipBar(t) : (stage.active ? _beatBar(t) : _controls(t))),
         SizedBox(width: t.px(12)),
         LensChip('OFFLINE · hall mode in M6', color: const Color(0xFF98A2B3), background: const Color(0xFF131C2E)),
         SizedBox(width: t.px(8)),
         LensButton(label: 'Spotlight', shortcut: 'M', dark: true, compact: true, onPressed: actions.onSpotlight),
+        SizedBox(width: t.px(8)),
+        LensButton(label: chip.active ? 'Exit chip' : 'Chip', shortcut: chip.active ? 'Esc' : 'C', dark: true, compact: true, selected: chip.active, onPressed: actions.onChip),
         SizedBox(width: t.px(8)),
         LensButton(label: stage.active ? 'Exit stage' : 'Stage', shortcut: stage.active ? 'Esc' : 'S', dark: true, compact: true, selected: stage.active, onPressed: actions.onStage),
         SizedBox(width: t.px(8)),
@@ -150,6 +159,29 @@ final class ProjectorTopBar extends StatelessWidget {
           Text('${s.stepIndex}${s.totalSteps == null ? '' : ' / ${s.totalSteps}'}',
               style: t.mono(20, weight: FontWeight.w700, color: const Color(0xFFFFFFFF))),
         ]),
+      ]),
+    );
+  }
+
+  Widget _chipBar(LensThemeData t) {
+    final s = session.snapshot;
+    final plan = chip.plan;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(plan?.instruction ?? '', style: t.mono(22, weight: FontWeight.w700, color: const Color(0xFF84ADFF))),
+        SizedBox(width: t.px(14)),
+        Text(
+          'step ${s.stepIndex}${s.totalSteps == null ? '' : ' / ${s.totalSteps}'}'
+          '${plan == null || plan.steps.isEmpty ? '' : ' · ${plan.steps[chip.stepIndex.clamp(0, plan.steps.length - 1)].label}'}',
+          style: t.sans(17, color: const Color(0xFFE9EDF3)),
+        ),
+        SizedBox(width: t.px(16)),
+        LensButton(label: 'Next beat', shortcut: 'Space', primary: true, onPressed: chip.next),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Replay flow', dark: true, onPressed: chip.replay),
+        SizedBox(width: t.px(8)),
+        const LensChip('Simplified teaching model', color: Color(0xFF98A2B3), background: Color(0xFF131C2E)),
       ]),
     );
   }
