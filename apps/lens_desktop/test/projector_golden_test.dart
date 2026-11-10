@@ -1,0 +1,69 @@
+import 'package:emu_core/emu_core.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lens_desktop/app.dart';
+import 'package:lens_desktop/core/di/app_scope.dart';
+import 'package:lens_ui/lens_ui.dart';
+
+import 'support/test_app.dart';
+
+/// Brief M4: screenshots of the projector view at step 4 of the golden
+/// program and of Stage Mode at beat 4. Regenerate with:
+///   flutter test --update-goldens test/projector_golden_test.dart
+void main() {
+  setUpAll(loadLensFonts);
+
+  Future<AppServices> pumpGolden(WidgetTester tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final services = testServices();
+    addTearDown(services.dispose);
+    await tester.runAsync(() async {
+      await services.workspace.loadExample('lecture06_addressing.asm');
+      final assembly = await services.workspace.assemble();
+      final doc = services.workspace.document;
+      services.session.load(assembly!, fileName: doc.name, source: doc.text);
+    });
+    await tester.pumpWidget(LensDesktopApp(services: services));
+    for (var i = 0; i < 4; i++) {
+      services.session.step();
+    }
+    await tester.pumpAndSettle();
+    return services;
+  }
+
+  testWidgets('projector view at step 4 (MOV CX, [BX+SI])', (tester) async {
+    final services = await pumpGolden(tester);
+    final s = services.session.snapshot;
+    expect(s.stepIndex, 4);
+    expect(s.registers.get16(Reg16.cx), 0x00FF);
+    expect(find.text('Copy one word from memory into CX'), findsOneWidget);
+    expect(find.text('NEXT ▸ IP'), findsOneWidget);
+    expect(find.textContaining('CHANGED · was 0000'), findsOneWidget);
+    expect(find.text('USED FOR ADDRESS'), findsWidgets);
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/projector_step4.png'));
+  });
+
+  testWidgets('Stage Mode at beat 4 (Move: the bytes cross)', (tester) async {
+    final services = await pumpGolden(tester);
+    services.stage.enter();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      services.stage.next();
+      await tester.pumpAndSettle();
+    }
+    expect(services.stage.beatIndex, 3);
+    expect(services.stage.beats[3].name, 'Move');
+    expect(find.text('BEAT 4 OF 5 · MOVE'), findsOneWidget);
+    expect(find.byType(StageOverlay), findsOneWidget);
+    // Freeze the flight half-way so the crossing bytes are visible.
+    await tester.pumpWidget(LensDesktopApp(services: services));
+    services.stage.replay();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 650));
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_beat4.png'));
+    await tester.pumpAndSettle();
+  });
+}

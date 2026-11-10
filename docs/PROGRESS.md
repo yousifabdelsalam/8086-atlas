@@ -23,3 +23,11 @@
 - Every sentence lives in an i18n table (`stringsEn`, ~300 keys); Arabic is a second map with the same keys.
 - Anchor ids (`reg.CX.lo`, `mem.0711C`, `stack.FFFC`, `pair.DS:EA`, `code.line.n`…) are defined once in `Anchors` and shared with the UI.
 - 14 tests including the brief's golden BeatPlan (Fetch → Address → Read → Move → Result, FF → `reg.CX.lo`, 00 → `reg.CX.hi`) and a sweep of every example program for missing text.
+
+## M4 — Doctor app, projector view
+
+- `lens_ui`: exact design tokens, three themes (Projector Light, Lab Dark, High Contrast), bundled fonts, `LensAnchor` registry, panels (source with RAN/NEXT, registers with CHANGED / USED FOR ADDRESS chips, flags, insight card, memory with Go-to resolver, stack, BIOS screen), Memory & Stack Spotlight, Stage Mode overlay (dim hole with `Path.combine`, Bézier flights, caption card), Lite-mode frame monitor.
+- `lens_desktop` (clean architecture): editor with syntax colours and inline errors, assembler in an isolate, open/save/examples, step / back / over / run / breakpoints / key input, Stage Mode beat bar (Full/Quick/Off/Auto), zoom, themes, blanking, full keyboard map.
+- Errors: global capture (framework, platform, zone) → `UnexpectedFailure` → log ring buffer + daily log file → **Settings → Diagnostics terminal** with level/area filters, search, stack traces, copy/save, test-error button and an unseen-errors badge.
+- 11 app tests incl. golden screenshots `test/goldens/projector_step4.png` and `stage_beat4.png`; `flutter analyze` clean.
+- Stopped for review as the brief requires. Next: M5 Chip View, M6 student web + hall mode, M7 installers.

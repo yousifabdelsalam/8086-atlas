@@ -1,0 +1,208 @@
+import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/widgets.dart';
+import 'package:lens_ui/lens_ui.dart';
+
+import '../session/presentation/session_controller.dart';
+import '../stage/stage_controller.dart';
+
+/// Callbacks the top bar needs from the page.
+final class TopBarActions {
+  const TopBarActions({
+    required this.onSpotlight,
+    required this.onStage,
+    required this.onTheme,
+    required this.onSettings,
+  });
+
+  final VoidCallback onSpotlight;
+  final VoidCallback onStage;
+  final VoidCallback onTheme;
+  final VoidCallback onSettings;
+}
+
+/// 72 px ink bar: logo and file, step controls, speed and counter, and the
+/// right-hand tools. In Stage Mode the centre becomes the beat bar.
+final class ProjectorTopBar extends StatelessWidget {
+  const ProjectorTopBar({
+    super.key,
+    required this.session,
+    required this.stage,
+    required this.fileName,
+    required this.dirty,
+    required this.problems,
+    required this.actions,
+  });
+
+  final SessionController session;
+  final StageController stage;
+  final String fileName;
+  final bool dirty;
+  final int problems;
+  final TopBarActions actions;
+
+  static const speeds = [0.5, 1.0, 2.0, 4.0, 8.0, 30.0, 120.0, 1000.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final t = LensTheme.of(context);
+    final p = t.palette;
+    return Container(
+      height: t.px(76),
+      padding: EdgeInsets.symmetric(horizontal: t.px(16)),
+      decoration: BoxDecoration(color: p.topBar, borderRadius: BorderRadius.circular(t.px(16))),
+      child: Row(children: [
+        Container(
+          width: t.px(44),
+          height: t.px(44),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: const Color(0xFF1A56DB), borderRadius: BorderRadius.circular(t.px(10))),
+          child: Text('86', style: t.sans(20, weight: FontWeight.w700, color: const Color(0xFFFFFFFF))),
+        ),
+        SizedBox(width: t.px(12)),
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: t.px(230)),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Lens86', style: t.sans(20, weight: FontWeight.w700, color: p.onTopBar)),
+            Text('$fileName${dirty ? ' •' : ''}', style: t.sans(14, color: const Color(0xFFD0D5DD)), overflow: TextOverflow.ellipsis),
+          ]),
+        ),
+        SizedBox(width: t.px(14)),
+        stage.active
+            ? const LensChip('STAGE MODE', color: Color(0xFF0B1220), background: Color(0xFFFDB022))
+            : const LensChip('PROJECTOR MODE', color: Color(0xFF0B1220), background: Color(0xFFFFFFFF)),
+        SizedBox(width: t.px(16)),
+        Expanded(child: stage.active ? _beatBar(t) : _controls(t)),
+        SizedBox(width: t.px(12)),
+        LensChip('OFFLINE · hall mode in M6', color: const Color(0xFF98A2B3), background: const Color(0xFF131C2E)),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Spotlight', shortcut: 'M', dark: true, compact: true, onPressed: actions.onSpotlight),
+        SizedBox(width: t.px(8)),
+        LensButton(label: stage.active ? 'Exit stage' : 'Stage', shortcut: stage.active ? 'Esc' : 'S', dark: true, compact: true, selected: stage.active, onPressed: actions.onStage),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Theme', dark: true, compact: true, onPressed: actions.onTheme),
+        SizedBox(width: t.px(8)),
+        Stack(clipBehavior: Clip.none, children: [
+          LensButton(label: 'Settings', dark: true, compact: true, onPressed: actions.onSettings),
+          if (problems > 0)
+            Positioned(
+              right: -t.px(6),
+              top: -t.px(6),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: t.px(6), vertical: t.px(1)),
+                decoration: BoxDecoration(color: p.lost, borderRadius: BorderRadius.circular(t.px(10))),
+                child: Text('$problems', style: t.sans(14, weight: FontWeight.w700, color: const Color(0xFFFFFFFF))),
+              ),
+            ),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _controls(LensThemeData t) {
+    final s = session.snapshot;
+    final speed = session.stepsPerSecond;
+    final index = speeds.indexWhere((v) => v >= speed);
+    final enabled = session.loaded;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        LensButton(label: 'Reset', dark: true, onPressed: enabled ? session.reset : null),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Back', shortcut: 'F6', dark: true, onPressed: enabled && s.stepIndex > 0 ? session.stepBack : null),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Step', shortcut: 'F8', primary: true, onPressed: enabled ? session.step : null),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Over', shortcut: '⇧F8', dark: true, onPressed: enabled ? session.stepOver : null),
+        SizedBox(width: t.px(8)),
+        LensButton(
+          label: session.running ? 'Pause' : 'Run',
+          shortcut: 'F9',
+          dark: true,
+          selected: session.running,
+          onPressed: enabled ? session.toggleRun : null,
+        ),
+        SizedBox(width: t.px(14)),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(4)),
+          decoration: BoxDecoration(
+            color: const Color(0xFF131C2E),
+            borderRadius: BorderRadius.circular(t.px(10)),
+            border: Border.all(color: const Color(0xFF33415C), width: t.border),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text('Speed', style: t.sans(15, color: const Color(0xFFD0D5DD))),
+            SizedBox(width: t.px(8)),
+            LensButton(label: '−', dark: true, compact: true, onPressed: index <= 0 ? null : () => session.stepsPerSecond = speeds[index - 1]),
+            SizedBox(
+              width: t.px(96),
+              child: Text(
+                '${speed < 1 ? speed : speed.round()} step/s',
+                textAlign: TextAlign.center,
+                style: t.mono(15, weight: FontWeight.w700, color: const Color(0xFFFFFFFF)),
+              ),
+            ),
+            LensButton(label: '+', dark: true, compact: true, onPressed: index >= speeds.length - 1 ? null : () => session.stepsPerSecond = speeds[(index < 0 ? speeds.length - 1 : index + 1).clamp(0, speeds.length - 1)]),
+          ]),
+        ),
+        SizedBox(width: t.px(14)),
+        Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('step', style: t.sans(14, color: const Color(0xFFD0D5DD))),
+          Text('${s.stepIndex}${s.totalSteps == null ? '' : ' / ${s.totalSteps}'}',
+              style: t.mono(20, weight: FontWeight.w700, color: const Color(0xFFFFFFFF))),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _beatBar(LensThemeData t) {
+    final beats = stage.beats;
+    final s = session.snapshot;
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text('step ${s.stepIndex}${s.totalSteps == null ? '' : ' / ${s.totalSteps}'}',
+            style: t.mono(18, color: const Color(0xFFFFFFFF))),
+        SizedBox(width: t.px(14)),
+        for (var i = 0; i < beats.length; i++) ...[
+          _beatChip(t, i, beats[i]),
+          SizedBox(width: t.px(6)),
+        ],
+        SizedBox(width: t.px(10)),
+        LensButton(label: 'Next beat', shortcut: 'Space', primary: true, onPressed: stage.next),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'Replay beat', dark: true, onPressed: stage.replay),
+        SizedBox(width: t.px(8)),
+        LensButton(label: stage.auto ? 'Auto ✓' : 'Auto', dark: true, selected: stage.auto, onPressed: stage.toggleAuto),
+        SizedBox(width: t.px(8)),
+        LensSegmented<MotionLevel>(
+          dark: true,
+          values: MotionLevel.values,
+          selected: stage.motion,
+          label: (m) => switch (m) {
+            MotionLevel.full => 'Full',
+            MotionLevel.quick => 'Quick',
+            MotionLevel.off => 'Off',
+          },
+          onChanged: stage.setMotion,
+        ),
+      ]),
+    );
+  }
+
+  Widget _beatChip(LensThemeData t, int i, Beat beat) {
+    final now = i == stage.beatIndex;
+    final done = i < stage.beatIndex;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: t.px(12), vertical: t.px(6)),
+      decoration: BoxDecoration(
+        color: now ? const Color(0xFFFFFFFF) : (done ? const Color(0xFF131C2E) : null),
+        borderRadius: BorderRadius.circular(t.px(10)),
+        border: Border.all(color: const Color(0xFF33415C), width: t.border),
+      ),
+      child: Text(
+        '${i + 1} ${beat.name}${now ? ' · now' : (done ? ' · done' : '')}',
+        style: t.sans(16, weight: FontWeight.w600, color: now ? const Color(0xFF0B1220) : (done ? const Color(0xFFD0D5DD) : const Color(0xFF98A2B3))),
+      ),
+    );
+  }
+}

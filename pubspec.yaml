@@ -11,6 +11,8 @@ workspace:
   - packages/emu_devices
   - packages/emu_asm
   - packages/emu_explain
+  - packages/lens_ui
+  - apps/lens_desktop
 
 dev_dependencies:
   flutter_lints: ^6.0.0

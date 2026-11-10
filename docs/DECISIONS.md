@@ -28,4 +28,9 @@ Choices made where the brief was silent, ambiguous, or in conflict with real
 | D-022 | **`emu8086.inc` is an independent implementation** with the same macro and procedure names. As in emu8086, `PRINT_NUM` needs `DEFINE_PRINT_NUM_UNS` too. | Compatible programs without copying emu8086's file. |
 | D-023 | **Text `EQU`** (`msg EQU 'hello'`) is reported with a hint to use `DB`. | Rare in lectures; avoids a second substitution mechanism. |
 | D-024 | **A COM program defaults to origin 100h** even without `ORG 100h`; a different ORG gives a warning. | Matches how the image is loaded. |
+| D-025 | **Stage Mode and the spotlight are layers of the projector page**, not routes. The overlay finds anchors through global coordinates, so panels need no knowledge of Stage Mode. | One source of truth for layout; anchors work in every view. |
+| D-026 | **The bottom-right panel switches between Stack and the BIOS text screen** (button, plus automatic switch to Screen when a step writes the screen or waits for a key). | The brief's grid has no screen slot; the screen is needed for INT 10h/21h output. |
+| D-027 | **Hall mode (LIVE pill, polls, "Ask class to predict") shows as offline** until M6; the buttons log a note instead of failing. | Keeps the projector layout of the mockups. |
+| D-028 | **The 1920×1080 design is scaled uniformly** to the window, then multiplied by the user zoom (100–200 %). | Pixel sizes of the brief hold on the projector; laptops get the same layout smaller. |
+| D-029 | **State management is `ChangeNotifier` + `ListenableBuilder`** and DI is a hand-written composition root (`AppServices`) exposed by an `InheritedWidget`. | No third-party state or DI package needed (minimal dependencies). |
 | D-017 | **State hash** is two 32-bit FNV-1a digests over registers, all memory, port latches, keyboard index and status, computed with 32-bit-safe arithmetic. | Identical result on the Dart VM and in JavaScript. |

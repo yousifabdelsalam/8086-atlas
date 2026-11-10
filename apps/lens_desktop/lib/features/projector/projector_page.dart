@@ -1,0 +1,434 @@
+import 'package:emu_core/emu_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:lens_ui/lens_ui.dart';
+
+import '../../core/di/app_scope.dart';
+import '../workspace/presentation/code_editor.dart';
+import 'top_bar.dart';
+
+enum _View { full, spotlight }
+
+enum _BottomRight { stack, screen }
+
+/// The doctor's projector view (brief 6.2) with Stage Mode, the spotlight,
+/// the editor and the keyboard map.
+final class ProjectorPage extends StatefulWidget {
+  const ProjectorPage({super.key, required this.onOpenSettings});
+
+  final VoidCallback onOpenSettings;
+
+  @override
+  State<ProjectorPage> createState() => _ProjectorPageState();
+}
+
+final class _ProjectorPageState extends State<ProjectorPage> {
+  final AnchorRegistry _anchors = AnchorRegistry();
+  final FocusNode _focus = FocusNode(debugLabel: 'projector');
+  _View _view = _View.full;
+  _BottomRight _bottomRight = _BottomRight.stack;
+  SourceTab _tab = SourceTab.source;
+  bool _editing = false;
+  bool _blank = false;
+  int _lastStep = -1;
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------- actions
+
+  Future<void> _assembleAndLoad() async {
+    final s = AppScope.of(context);
+    final assembly = await s.workspace.assemble();
+    if (!mounted) return;
+    final doc = s.workspace.document;
+    if (assembly == null) {
+      s.session.showFailed(fileName: doc.name, source: doc.text, errors: s.workspace.output?.errors.length ?? 1);
+      setState(() => _editing = true);
+      return;
+    }
+    s.stage.exit();
+    final r = s.session.load(assembly, fileName: doc.name, source: doc.text);
+    if (r.isOk) setState(() => _editing = false);
+    _focus.requestFocus();
+  }
+
+  Future<void> _loadExample(String name) async {
+    final s = AppScope.of(context);
+    if (await s.workspace.loadExample(name)) await _assembleAndLoad();
+  }
+
+  Future<void> _open() async {
+    final s = AppScope.of(context);
+    if (await s.workspace.open()) {
+      s.settings.update((x) => x.copyWith(lastFile: s.workspace.document.path));
+      await _assembleAndLoad();
+    }
+  }
+
+  void _toggleStage() {
+    final s = AppScope.of(context);
+    if (_editing) return;
+    setState(() => _view = _View.full);
+    s.stage.toggle(reducedMotion: MediaQuery.of(context).disableAnimations);
+  }
+
+  void _escape() {
+    final s = AppScope.of(context);
+    if (s.stage.active) {
+      s.stage.exit();
+    } else if (_view != _View.full) {
+      setState(() => _view = _View.full);
+    } else if (_blank) {
+      setState(() => _blank = false);
+    } else if (_editing && s.session.loaded) {
+      setState(() => _editing = false);
+    }
+    _focus.requestFocus();
+  }
+
+  void _toggleBreakpointHere() {
+    final s = AppScope.of(context);
+    final line = s.session.snapshot.nextLine;
+    if (line != null) s.session.toggleBreakpoint(line);
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return KeyEventResult.ignored;
+    final s = AppScope.of(context);
+    final key = event.logicalKey;
+    final keys = HardwareKeyboard.instance;
+    final ctrl = keys.isControlPressed;
+    final shift = keys.isShiftPressed;
+
+    // Function keys and Ctrl shortcuts work everywhere, even in the editor.
+    if (key == LogicalKeyboardKey.f5) {
+      _assembleAndLoad();
+      return KeyEventResult.handled;
+    }
+    if (ctrl && (key == LogicalKeyboardKey.equal || key == LogicalKeyboardKey.add || key == LogicalKeyboardKey.numpadAdd)) {
+      s.settings.zoomBy(0.1);
+      return KeyEventResult.handled;
+    }
+    if (ctrl && (key == LogicalKeyboardKey.minus || key == LogicalKeyboardKey.numpadSubtract)) {
+      s.settings.zoomBy(-0.1);
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyO) {
+      _open();
+      return KeyEventResult.handled;
+    }
+    if (ctrl && key == LogicalKeyboardKey.keyS) {
+      s.workspace.save(saveAs: shift);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      _escape();
+      return KeyEventResult.handled;
+    }
+    if (_editing) return KeyEventResult.ignored;
+
+    final stepKey = key == LogicalKeyboardKey.f8 || key == LogicalKeyboardKey.pageDown;
+    if (stepKey && shift) {
+      s.session.stepOver();
+      return KeyEventResult.handled;
+    }
+    if (stepKey) {
+      s.stage.active ? s.stage.next() : s.session.step();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f6 || key == LogicalKeyboardKey.pageUp) {
+      s.stage.active ? s.stage.previous() : s.session.stepBack();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f9) {
+      s.session.toggleRun();
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.f2) {
+      _toggleBreakpointHere();
+      return KeyEventResult.handled;
+    }
+
+    // While the program waits for input, typing goes to the program.
+    if (s.session.snapshot.waitingForKey) {
+      final stroke = _strokeFor(event);
+      if (stroke != null) {
+        s.session.pushKey(stroke);
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (key == LogicalKeyboardKey.space && s.stage.active) {
+      s.stage.next();
+      return KeyEventResult.handled;
+    }
+    switch (key) {
+      case LogicalKeyboardKey.keyS:
+        _toggleStage();
+      case LogicalKeyboardKey.keyM:
+        s.stage.exit();
+        setState(() => _view = _view == _View.spotlight ? _View.full : _View.spotlight);
+      case LogicalKeyboardKey.keyC:
+        s.logger.info('Chip View comes with milestone M5.');
+      case LogicalKeyboardKey.keyB:
+        setState(() => _blank = !_blank);
+      case LogicalKeyboardKey.keyE:
+        setState(() => _editing = true);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  static KeyStroke? _strokeFor(KeyEvent e) {
+    if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.numpadEnter) return KeyStroke.enter;
+    if (e.logicalKey == LogicalKeyboardKey.backspace) return KeyStroke.backspace;
+    final c = e.character;
+    if (c == null || c.isEmpty) return null;
+    final unit = c.codeUnitAt(0);
+    return unit < 0x80 ? KeyStroke(unit) : null;
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    return Focus(
+      focusNode: _focus,
+      autofocus: true,
+      onKeyEvent: _onKey,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([s.session, s.stage, s.workspace, s.logStore]),
+        builder: (context, _) {
+          final snapshot = s.session.snapshot;
+          _autoSwitchBottomRight(snapshot);
+          return AnchorScope(
+            registry: _anchors,
+            child: _blank ? _blankScreen(context) : _content(context, snapshot),
+          );
+        },
+      ),
+    );
+  }
+
+  void _autoSwitchBottomRight(LensSnapshot snapshot) {
+    if (snapshot.stepIndex == _lastStep) return;
+    _lastStep = snapshot.stepIndex;
+    final trace = snapshot.trace;
+    if (snapshot.waitingForKey || (trace?.screen?.cells.isNotEmpty ?? false)) {
+      _bottomRight = _BottomRight.screen;
+    } else if (trace?.stack != null) {
+      _bottomRight = _BottomRight.stack;
+    }
+  }
+
+  Widget _blankScreen(BuildContext context) {
+    final t = LensTheme.of(context);
+    return GestureDetector(
+      onTap: () => setState(() => _blank = false),
+      child: Container(
+        color: const Color(0xFF000000),
+        alignment: Alignment.bottomRight,
+        padding: EdgeInsets.all(t.px(20)),
+        child: Text('Projector blanked · press B', style: t.sans(14, color: const Color(0xFF344054))),
+      ),
+    );
+  }
+
+  Widget _content(BuildContext context, LensSnapshot snapshot) {
+    final s = AppScope.of(context);
+    final t = LensTheme.of(context);
+    if (_view == _View.spotlight) {
+      return MemorySpotlight(
+        snapshot: snapshot,
+        nextLength: s.session.nextLength,
+        onExit: () => setState(() => _view = _View.full),
+      );
+    }
+    final gap = t.px(16);
+    final stage = s.stage;
+    return Container(
+      color: t.palette.canvas,
+      padding: EdgeInsets.all(t.px(24)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ProjectorTopBar(
+          session: s.session,
+          stage: stage,
+          fileName: s.workspace.document.name,
+          dirty: s.workspace.document.dirty,
+          problems: s.logStore.unseenProblems,
+          actions: TopBarActions(
+            onSpotlight: () {
+              stage.exit();
+              setState(() => _view = _View.spotlight);
+            },
+            onStage: _toggleStage,
+            onTheme: s.settings.cycleTheme,
+            onSettings: widget.onOpenSettings,
+          ),
+        ),
+        if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
+        SizedBox(height: gap),
+        Expanded(
+          child: Stack(children: [
+            Positioned.fill(child: _grid(context, snapshot, gap)),
+            if (stage.active && stage.beats.isNotEmpty)
+              Positioned.fill(
+                child: StageOverlay(
+                  registry: _anchors,
+                  beats: stage.beats,
+                  beatIndex: stage.beatIndex.clamp(0, stage.beats.length - 1),
+                  instruction: snapshot.plan?.instruction ?? '',
+                  motion: stage.motion,
+                  speed: s.session.stepsPerSecond.clamp(0.5, 4),
+                  replayToken: stage.replayToken,
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _statusStrip(LensThemeData t, String message, LensSnapshot snapshot) {
+    final p = t.palette;
+    final warn = snapshot.waitingForKey || snapshot.status.state == MachineState.faulted;
+    return Container(
+      margin: EdgeInsets.only(top: t.px(10)),
+      padding: EdgeInsets.symmetric(horizontal: t.px(16), vertical: t.px(8)),
+      decoration: BoxDecoration(
+        color: warn ? p.addressTint : p.changedTint,
+        borderRadius: BorderRadius.circular(t.px(10)),
+        border: Border.all(color: warn ? p.address : p.changed, width: t.border),
+      ),
+      child: Text(message, style: t.sans(18, weight: FontWeight.w600, color: warn ? p.addressText : p.changed)),
+    );
+  }
+
+  Widget _grid(BuildContext context, LensSnapshot snapshot, double gap) {
+    final s = AppScope.of(context);
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Expanded(flex: 640, child: _left(context, snapshot)),
+      SizedBox(width: gap),
+      Expanded(
+        flex: 680 + 520,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Expanded(
+            flex: 628,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(flex: 680, child: RegistersPanel(snapshot: snapshot)),
+              SizedBox(width: gap),
+              Expanded(
+                flex: 520,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  SizedBox(height: LensTheme.of(context).px(132), child: FlagsStrip(snapshot: snapshot)),
+                  SizedBox(height: gap),
+                  Expanded(
+                    child: InsightCard(
+                      snapshot: snapshot,
+                      running: s.stage.active,
+                      onPredict: snapshot.nextInstruction == null
+                          ? null
+                          : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+          SizedBox(height: gap),
+          Expanded(
+            flex: 300,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                flex: 680,
+                child: MemoryPanel(
+                  snapshot: snapshot,
+                  nextLength: s.session.nextLength,
+                  onSpotlight: () => setState(() => _view = _View.spotlight),
+                ),
+              ),
+              SizedBox(width: gap),
+              Expanded(flex: 520, child: _bottomRightPanel(context, snapshot)),
+            ]),
+          ),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _bottomRightPanel(BuildContext context, LensSnapshot snapshot) {
+    final toggle = LensSegmented<_BottomRight>(
+      values: _BottomRight.values,
+      selected: _bottomRight,
+      label: (v) => v == _BottomRight.stack ? 'Stack' : 'Screen',
+      onChanged: (v) => setState(() => _bottomRight = v),
+    );
+    return _bottomRight == _BottomRight.stack
+        ? StackPanel(snapshot: snapshot, rows: 4, action: toggle)
+        : TextScreenPanel(snapshot: snapshot, action: toggle);
+  }
+
+  Widget _left(BuildContext context, LensSnapshot snapshot) {
+    final s = AppScope.of(context);
+    final t = LensTheme.of(context);
+    final tools = Row(mainAxisSize: MainAxisSize.min, children: [
+      LensButton(label: _editing ? 'Done' : 'Edit', shortcut: _editing ? 'F5' : 'E', compact: true, selected: _editing,
+          onPressed: _editing ? _assembleAndLoad : () => setState(() => _editing = true)),
+      SizedBox(width: t.px(6)),
+      LensButton(label: 'Open', compact: true, onPressed: _open),
+      SizedBox(width: t.px(6)),
+      PopupMenuButton<String>(
+        tooltip: 'Lecture examples',
+        onSelected: _loadExample,
+        itemBuilder: (context) => [
+          for (final name in s.workspace.exampleNames)
+            PopupMenuItem(value: name, child: Text(name, style: t.mono(16))),
+        ],
+        child: IgnorePointer(child: LensButton(label: 'Examples', compact: true, onPressed: () {})),
+      ),
+    ]);
+    if (!_editing) {
+      return SourcePanel(
+        snapshot: snapshot,
+        tab: _tab,
+        onTab: (v) => setState(() => _tab = v),
+        onToggleBreakpoint: s.session.toggleBreakpoint,
+        trailing: tools,
+      );
+    }
+    return LensPanel(
+      padding: EdgeInsets.zero,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: EdgeInsets.all(t.px(12)),
+          child: Row(children: [
+            Text('Editor', style: t.sans(21, weight: FontWeight.w700)),
+            SizedBox(width: t.px(10)),
+            if (s.workspace.busy) Text('assembling…', style: t.sans(15, color: t.palette.muted)),
+            const Spacer(),
+            LensButton(label: 'Save', shortcut: 'Ctrl+S', compact: true, onPressed: s.workspace.save),
+            SizedBox(width: t.px(6)),
+            tools,
+          ]),
+        ),
+        Expanded(
+          child: Material(
+            type: MaterialType.transparency,
+            child: CodeEditor(
+              text: s.workspace.document.text,
+              revision: s.workspace.revision,
+              diagnostics: s.workspace.diagnostics,
+              onChanged: s.workspace.edit,
+            ),
+          ),
+        ),
+      ]),
+    );
+  }
+}

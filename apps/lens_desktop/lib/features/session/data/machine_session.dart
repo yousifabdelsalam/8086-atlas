@@ -1,0 +1,182 @@
+import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
+import 'package:emu_devices/emu_devices.dart';
+import 'package:emu_explain/emu_explain.dart';
+import 'package:lens_common/lens_common.dart';
+import 'package:lens_ui/lens_ui.dart';
+
+import '../domain/emulator_session.dart';
+import 'program_info_mapper.dart';
+
+/// [EmulatorSession] on top of `emu_core`'s [Machine] and `emu_explain`.
+final class MachineSession implements EmulatorSession {
+  MachineSession({required Logger logger, this.dryRunLimit = 20000}) : _logger = logger {
+    _machine = Machine(logger: logger.child('emu'));
+  }
+
+  final Logger _logger;
+
+  /// Steps run ahead at load time to know the program's total ("step 4 / 11").
+  final int dryRunLimit;
+
+  late Machine _machine;
+  ProgramInfo _program = ProgramInfo.empty;
+  Explainer _explainer = const Explainer();
+  int? _total;
+  bool _loaded = false;
+  final Set<int> _breakpoints = {};
+  LensSnapshot? _cache;
+  int _revision = 0;
+  StepTrace? _explainedTrace;
+  (Insight, BeatPlan)? _explained;
+
+  @override
+  bool get loaded => _loaded;
+
+  @override
+  Set<int> get breakpoints => Set.unmodifiable(_breakpoints);
+
+  @override
+  Result<LoadedProgram> load(Assembly assembly, {required String fileName, required String source}) {
+    final devices = [
+      for (final name in assembly.options.devices)
+        ?DeviceCatalog.create(name),
+    ];
+    _machine = Machine(logger: _logger.child('emu'), devices: devices);
+    final result = _machine.load(assembly.toProgramImage());
+    switch (result) {
+      case Err(:final failure):
+        _logger.failure(failure);
+        _loaded = false;
+      case Ok(:final value):
+        _program = ProgramInfoMapper.map(assembly: assembly, loaded: value, fileName: fileName, sourceText: source);
+        _explainer = Explainer(context: ProgramExplainContext(_program));
+        _breakpoints.removeWhere((l) => !_program.rows.any((r) => r.line == l && r.offset != null));
+        _loaded = true;
+        _total = _dryRun(assembly);
+    }
+    _invalidate();
+    return result;
+  }
+
+  /// Runs a copy of the program without input to count its steps.
+  int? _dryRun(Assembly assembly) {
+    final probe = Machine(config: const MachineConfig(traceRetention: 1));
+    if (probe.load(assembly.toProgramImage()).isErr) return null;
+    for (var i = 0; i < dryRunLimit; i++) {
+      final o = probe.step();
+      if (o is StepStopped) return probe.stepIndex;
+      if (o is! StepExecuted) return null;
+      if (probe.status.isFinal) return probe.stepIndex;
+    }
+    return null;
+  }
+
+  @override
+  void showFailed({required String fileName, required String source, required int errors}) {
+    _machine = Machine(logger: _logger.child('emu'));
+    _program = ProgramInfoMapper.failed(fileName, source, errors);
+    _explainer = const Explainer();
+    _loaded = false;
+    _total = null;
+    _invalidate();
+  }
+
+  @override
+  StepOutcome step() {
+    if (!_loaded) return StepStopped(_machine.status);
+    final o = _machine.step();
+    _invalidate();
+    return o;
+  }
+
+  @override
+  bool stepBack() {
+    final ok = _machine.stepBack();
+    if (ok) _invalidate();
+    return ok;
+  }
+
+  @override
+  int seek(int step) {
+    final reached = _machine.seek(step);
+    _invalidate();
+    return reached;
+  }
+
+  @override
+  void reset() {
+    _machine.seek(0);
+    _invalidate();
+  }
+
+  @override
+  void pushKey(KeyStroke key) {
+    _machine.pushKey(key);
+    _invalidate();
+  }
+
+  @override
+  void toggleBreakpoint(int line) {
+    if (!_breakpoints.remove(line)) _breakpoints.add(line);
+    _invalidate();
+  }
+
+  @override
+  int get nextLength => _loaded ? _machine.peekNext().length : 1;
+
+  @override
+  Mnemonic? get nextMnemonic => _loaded ? _machine.peekNext().mnemonic : null;
+
+  @override
+  int? get nextLine {
+    final r = _machine.registers;
+    return _program.lineOf?.call(r.seg(SegReg.cs), r.ip);
+  }
+
+  void _invalidate() {
+    _cache = null;
+    _revision++;
+  }
+
+  @override
+  LensSnapshot get snapshot => _cache ??= _build();
+
+  LensSnapshot _build() {
+    final trace = _machine.lastTrace;
+    if (!identical(trace, _explainedTrace)) {
+      _explainedTrace = trace;
+      _explained = trace == null ? null : _explain(trace);
+    }
+    final regs = _machine.registers;
+    return LensSnapshot(
+      program: _program,
+      registers: regs,
+      memory: _machine.memory,
+      status: _machine.status,
+      stepIndex: _machine.stepIndex,
+      totalSteps: _total,
+      trace: trace,
+      insight: _explained?.$1,
+      plan: _explained?.$2,
+      nextInstruction: _loaded && !_machine.status.isFinal ? _machine.peekNext().text : null,
+      ranLine: trace == null ? null : _program.lineOf?.call(trace.csBefore, trace.ipBefore),
+      nextLine: _loaded && !_machine.status.isFinal ? nextLine : null,
+      breakpoints: Set.unmodifiable(_breakpoints),
+      revision: _revision,
+    );
+  }
+
+  /// Explanations never break the session: a bug there is logged and the
+  /// step is shown without them.
+  (Insight, BeatPlan)? _explain(StepTrace trace) {
+    final r = Result.guard(() => _explainer.explain(trace), category: FailureCategory.explain, context: 'Explaining ${trace.decoded.text}');
+    switch (r) {
+      case Ok(:final value):
+        return value;
+      case Err(:final failure):
+        _logger.failure(failure, context: {'step': trace.stepIndex});
+        return null;
+    }
+  }
+}

@@ -1,0 +1,88 @@
+import 'package:lens_common/lens_common.dart';
+import 'package:lens_ui/lens_ui.dart';
+
+/// Lite mode: automatic (switches on when frames are slow), or forced.
+enum LiteSetting { auto, on, off }
+
+/// User preferences. Immutable; change with [copyWith].
+final class AppSettings {
+  const AppSettings({
+    this.theme = LensThemeKind.projectorLight,
+    this.zoom = 1.0,
+    this.motion = MotionLevel.full,
+    this.lite = LiteSetting.auto,
+    this.speed = 1.0,
+    this.terminalLevel = LogLevel.info,
+    this.lastFile,
+  });
+
+  /// Unknown or broken values fall back to defaults instead of failing.
+  factory AppSettings.fromJson(Map<String, Object?> json) {
+    T pick<T extends Enum>(List<T> values, Object? name, T fallback) =>
+        values.where((v) => v.name == name).firstOrNull ?? fallback;
+    double number(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
+    const d = AppSettings();
+    return AppSettings(
+      theme: pick(LensThemeKind.values, json['theme'], d.theme),
+      zoom: number(json['zoom'], d.zoom).clamp(minZoom, maxZoom),
+      motion: pick(MotionLevel.values, json['motion'], d.motion),
+      lite: pick(LiteSetting.values, json['lite'], d.lite),
+      speed: number(json['speed'], d.speed).clamp(0.25, 1000),
+      terminalLevel: pick(LogLevel.values, json['terminalLevel'], d.terminalLevel),
+      lastFile: json['lastFile'] as String?,
+    );
+  }
+
+  final LensThemeKind theme;
+
+  /// 1.0–2.0 on top of the automatic fit-to-window scale.
+  final double zoom;
+  final MotionLevel motion;
+  final LiteSetting lite;
+
+  /// Steps per second in Run, and the animation speed factor in Stage Mode.
+  final double speed;
+
+  /// Lowest level shown by default in the diagnostics terminal.
+  final LogLevel terminalLevel;
+  final String? lastFile;
+
+  static const minZoom = 1.0;
+  static const maxZoom = 2.0;
+
+  AppSettings copyWith({
+    LensThemeKind? theme,
+    double? zoom,
+    MotionLevel? motion,
+    LiteSetting? lite,
+    double? speed,
+    LogLevel? terminalLevel,
+    String? lastFile,
+  }) =>
+      AppSettings(
+        theme: theme ?? this.theme,
+        zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
+        motion: motion ?? this.motion,
+        lite: lite ?? this.lite,
+        speed: speed ?? this.speed,
+        terminalLevel: terminalLevel ?? this.terminalLevel,
+        lastFile: lastFile ?? this.lastFile,
+      );
+
+  Map<String, Object?> toJson() => {
+        'theme': theme.name,
+        'zoom': zoom,
+        'motion': motion.name,
+        'lite': lite.name,
+        'speed': speed,
+        'terminalLevel': terminalLevel.name,
+        'lastFile': lastFile,
+      };
+
+}
+
+/// Persists [AppSettings].
+abstract interface class SettingsRepository {
+  Future<Result<AppSettings>> load();
+  Future<Result<void>> save(AppSettings settings);
+}

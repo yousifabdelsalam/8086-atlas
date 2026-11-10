@@ -1,0 +1,200 @@
+import 'package:emu_core/emu_core.dart';
+import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/foundation.dart';
+
+/// One line of the source as shown in the Source tab.
+@immutable
+final class SourceRow {
+  const SourceRow({required this.line, required this.text, this.offset});
+  final int line;
+  final String text;
+
+  /// CS offset of the first byte this line produced (instructions only).
+  final int? offset;
+}
+
+/// A variable for the watch list and memory tints.
+@immutable
+final class VariableInfo {
+  const VariableInfo({
+    required this.name,
+    required this.physical,
+    required this.size,
+    required this.count,
+    required this.offset,
+  });
+
+  final String name;
+  final int physical;
+  final int offset;
+
+  /// Element size (1, 2 or 4) and number of elements.
+  final int size;
+  final int count;
+
+  int get length => size * count;
+  bool contains(int p) => p >= physical && p < physical + length;
+}
+
+/// Code or data bytes of the loaded program (physical addresses).
+@immutable
+final class MemoryRegion {
+  const MemoryRegion(this.start, this.length, {required this.isCode, this.symbol});
+  final int start;
+  final int length;
+  final bool isCode;
+  final String? symbol;
+  bool contains(int p) => p >= start && p < start + length;
+}
+
+@immutable
+final class SymbolRow {
+  const SymbolRow({required this.name, required this.type, required this.location, this.value});
+  final String name;
+  final String type;
+  final String location;
+  final String? value;
+}
+
+@immutable
+final class ListingRow {
+  const ListingRow({required this.line, required this.address, required this.bytes, required this.source});
+  final int line;
+  final String address;
+  final String bytes;
+  final String source;
+}
+
+/// What the UI knows about the assembled program.
+@immutable
+final class ProgramInfo {
+  const ProgramInfo({
+    required this.fileName,
+    required this.formatLabel,
+    required this.byteCount,
+    required this.errorCount,
+    required this.rows,
+    this.variables = const [],
+    this.regions = const [],
+    this.symbols = const [],
+    this.listing = const [],
+    this.lineOf,
+    this.labels = const {},
+  });
+
+  static const empty = ProgramInfo(
+    fileName: 'untitled.asm',
+    formatLabel: 'COM · ORG 100h',
+    byteCount: 0,
+    errorCount: 0,
+    rows: [],
+  );
+
+  final String fileName;
+
+  /// "COM · ORG 100h"
+  final String formatLabel;
+  final int byteCount;
+  final int errorCount;
+  final List<SourceRow> rows;
+  final List<VariableInfo> variables;
+  final List<MemoryRegion> regions;
+  final List<SymbolRow> symbols;
+  final List<ListingRow> listing;
+
+  /// Source line of `cs:ip`.
+  final int? Function(int cs, int ip)? lineOf;
+
+  /// Labels by CS offset.
+  final Map<int, String> labels;
+
+  VariableInfo? variableAt(int physical) {
+    for (final v in variables) {
+      if (v.contains(physical)) return v;
+    }
+    return null;
+  }
+
+  MemoryRegion? regionAt(int physical) {
+    for (final r in regions) {
+      if (r.contains(physical)) return r;
+    }
+    return null;
+  }
+}
+
+/// Stage Mode motion levels.
+enum MotionLevel { full, quick, off }
+
+/// Everything the projector view renders for one moment. Immutable except
+/// [memory], which is the live machine memory read during build.
+@immutable
+final class LensSnapshot {
+  const LensSnapshot({
+    required this.program,
+    required this.registers,
+    required this.memory,
+    required this.status,
+    required this.stepIndex,
+    this.totalSteps,
+    this.trace,
+    this.insight,
+    this.plan,
+    this.nextInstruction,
+    this.ranLine,
+    this.nextLine,
+    this.breakpoints = const {},
+    this.memoryStart,
+    this.revision = 0,
+  });
+
+  final ProgramInfo program;
+  final RegisterSnapshot registers;
+  final MemoryView memory;
+  final MachineStatus status;
+  final int stepIndex;
+  final int? totalSteps;
+
+  /// The step that just ran.
+  final StepTrace? trace;
+  final Insight? insight;
+  final BeatPlan? plan;
+
+  /// Text of the instruction at CS:IP.
+  final String? nextInstruction;
+  final int? ranLine;
+  final int? nextLine;
+  final Set<int> breakpoints;
+
+  /// First physical address shown in the memory panel (null = follow data).
+  final int? memoryStart;
+
+  /// Bumps on every change so widgets can rebuild cheaply.
+  final int revision;
+
+  bool get waitingForKey => status.state == MachineState.waitingForKey;
+
+  int get csIp => physicalAddress(registers.seg(SegReg.cs), registers.ip);
+  int get ssSp => physicalAddress(registers.seg(SegReg.ss), registers.get16(Reg16.sp));
+
+  /// Registers changed by the last step.
+  Map<CpuRegister, RegWrite> get changed => {
+        for (final w in trace?.regWrites ?? const <RegWrite>[]) w.register: w,
+      };
+
+  /// Registers used to build an address in the last step.
+  Set<CpuRegister> get addressRole => {
+        for (final r in trace?.readsWithRole(RegRole.address) ?? const <RegRead>[]) r.register,
+      };
+
+  /// Physical addresses touched by the last data access.
+  Set<int> get lastAccess {
+    final out = <int>{};
+    for (final a in trace?.operandAccesses ?? const <MemAccess>[]) {
+      for (var i = 0; i < a.size; i++) {
+        out.add(a.physical + i);
+      }
+    }
+    return out;
+  }
+}

@@ -1,0 +1,29 @@
+name: lens_desktop
+description: "Lens86 doctor app for Windows - projector view, Stage Mode, editor and diagnostics."
+publish_to: none
+version: 0.4.0+4
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+  flutter: ">=3.44.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  emu_asm: any
+  emu_core: any
+  emu_devices: any
+  emu_explain: any
+  lens_common: any
+  lens_ui: any
+  file_selector: ^1.0.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: false
+  assets:
+    - assets/examples/
