@@ -1,0 +1,15 @@
+name: emu_asm
+description: Two-pass 8086 assembler (MASM/TASM/emu8086 syntax) with macros, emu8086.inc, listing, symbols and friendly errors. Pure Dart.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  emu_core: any
+  lens_common: any
+
+dev_dependencies:
+  emu_devices: any
+  test: ^1.25.0
