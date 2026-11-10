@@ -1,0 +1,14 @@
+name: lens86
+description: Lens86 workspace root. See docs/ARCHITECTURE.md.
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+
+workspace:
+  - packages/lens_common
+  - packages/emu_core
+  - packages/emu_devices
+
+dev_dependencies:
+  flutter_lints: ^6.0.0

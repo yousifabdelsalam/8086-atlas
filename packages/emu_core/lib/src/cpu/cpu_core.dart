@@ -1,0 +1,427 @@
+import '../bios/clock.dart';
+import '../bios/keyboard.dart';
+import '../bios/services.dart';
+import '../io/io.dart';
+import '../machine/status.dart';
+import '../memory/memory.dart';
+import '../trace/step_trace.dart';
+import '../trace/trace_recorder.dart';
+import 'instruction.dart';
+import 'registers.dart';
+
+/// Raised inside a step when a native service must wait for a key. The
+/// machine catches it, rolls the partial step back, and reports the wait.
+final class StepBlockedSignal implements Exception {
+  const StepBlockedSignal(this.call);
+  final ServiceCall call;
+}
+
+/// Reads one byte from an I/O port. Injected by the machine so that replayed
+/// steps see exactly the values recorded the first time.
+typedef PortReader = int Function(int port);
+
+/// Resolved memory operand address.
+typedef EffectiveAddress = ({int segment, int offset, SegReg via});
+
+/// Shared plumbing for the executor: every register, memory, stack and port
+/// access goes through these helpers so it is recorded in the trace and can be
+/// undone. Instruction families are mixins on this class.
+abstract class CpuCore implements ServiceHost {
+  CpuCore({
+    required this.regs,
+    required this.memory,
+    required this.ports,
+    required this.services,
+    required this.keyboard,
+    required this.clock,
+    required this.portReader,
+  });
+
+  final CpuRegisters regs;
+  final Memory memory;
+  final PortBus ports;
+  final InterruptServices services;
+  @override
+  final KeyboardQueue keyboard;
+  @override
+  final EmuClock clock;
+  final PortReader portReader;
+
+  late TraceRecorder rec;
+  late DecodedInstruction ins;
+
+  /// IP after the step; instructions overwrite it for jumps.
+  int nextIp = 0;
+
+  MemOperand? _cachedOperand;
+  EffectiveAddress? _cachedAddress;
+  bool _inService = false;
+  int _returnFlagsSet = 0;
+  int _returnFlagsClear = 0;
+
+  void begin(DecodedInstruction instruction, TraceRecorder recorder) {
+    ins = instruction;
+    rec = recorder;
+    nextIp = instruction.nextOffset;
+    _cachedOperand = null;
+    _cachedAddress = null;
+  }
+
+  // ------------------------------------------------------------- registers
+
+  int r16(Reg16 r, [RegRole role = RegRole.data]) {
+    final v = regs.get16(r);
+    rec.readReg(r.register, RegPart.full, role, v);
+    return v;
+  }
+
+  void w16(Reg16 r, int value) {
+    final old = regs.get16(r);
+    regs.set16(r, value);
+    rec.writeReg(r.register, RegPart.full, old, regs.get16(r));
+  }
+
+  int r8(Reg8 r, [RegRole role = RegRole.data]) {
+    rec.readReg(r.parent.register, r.part, role, regs.get16(r.parent));
+    return regs.get8(r);
+  }
+
+  void w8(Reg8 r, int value) {
+    final old = regs.get16(r.parent);
+    regs.set8(r, value);
+    rec.writeReg(r.parent.register, r.part, old, regs.get16(r.parent));
+  }
+
+  int sreg(SegReg s, [RegRole role = RegRole.segment]) {
+    final v = regs.seg(s);
+    rec.readReg(s.register, RegPart.full, role, v);
+    return v;
+  }
+
+  void wsreg(SegReg s, int value) {
+    final old = regs.seg(s);
+    regs.setSeg(s, value);
+    rec.writeReg(s.register, RegPart.full, old, regs.seg(s));
+  }
+
+  int get flags => regs.flags;
+  set flags(int value) => regs.flags = value;
+
+  bool flag(int mask) => regs.flag(mask);
+
+  void setFlag(int mask, {required bool on}) => regs.setFlag(mask, on);
+
+  // ---------------------------------------------------------------- memory
+
+  AccessPurpose get _defaultPurpose =>
+      _inService ? AccessPurpose.service : AccessPurpose.data;
+
+  int rm8(int segment, int offset, {SegReg? via, AccessPurpose? purpose}) {
+    final phys = physicalAddress(segment, offset);
+    final v = memory.read8(phys);
+    rec.memAccesses.add(MemAccess(
+      kind: AccessKind.read,
+      purpose: purpose ?? _defaultPurpose,
+      segment: segment & 0xFFFF,
+      segmentRegister: via,
+      offset: offset & 0xFFFF,
+      physical: phys,
+      size: 1,
+      bytes: [v],
+    ));
+    return v;
+  }
+
+  int rm16(int segment, int offset, {SegReg? via, AccessPurpose? purpose}) {
+    final lo = memory.read8(physicalAddress(segment, offset));
+    final hi = memory.read8(physicalAddress(segment, offset + 1));
+    rec.memAccesses.add(MemAccess(
+      kind: AccessKind.read,
+      purpose: purpose ?? _defaultPurpose,
+      segment: segment & 0xFFFF,
+      segmentRegister: via,
+      offset: offset & 0xFFFF,
+      physical: physicalAddress(segment, offset),
+      size: 2,
+      bytes: [lo, hi],
+    ));
+    return lo | (hi << 8);
+  }
+
+  void _poke(int phys, int value) {
+    rec.memoryUndo
+      ..add(phys)
+      ..add(memory.read8(phys));
+    memory.write8(phys, value);
+  }
+
+  void wm8(
+    int segment,
+    int offset,
+    int value, {
+    SegReg? via,
+    AccessPurpose? purpose,
+  }) {
+    final phys = physicalAddress(segment, offset);
+    final old = memory.read8(phys);
+    _poke(phys, value & 0xFF);
+    rec.memAccesses.add(MemAccess(
+      kind: AccessKind.write,
+      purpose: purpose ?? _defaultPurpose,
+      segment: segment & 0xFFFF,
+      segmentRegister: via,
+      offset: offset & 0xFFFF,
+      physical: phys,
+      size: 1,
+      bytes: [value & 0xFF],
+      oldBytes: [old],
+    ));
+  }
+
+  void wm16(
+    int segment,
+    int offset,
+    int value, {
+    SegReg? via,
+    AccessPurpose? purpose,
+  }) {
+    final p0 = physicalAddress(segment, offset);
+    final p1 = physicalAddress(segment, offset + 1);
+    final old = [memory.read8(p0), memory.read8(p1)];
+    _poke(p0, value & 0xFF);
+    _poke(p1, (value >> 8) & 0xFF);
+    rec.memAccesses.add(MemAccess(
+      kind: AccessKind.write,
+      purpose: purpose ?? _defaultPurpose,
+      segment: segment & 0xFFFF,
+      segmentRegister: via,
+      offset: offset & 0xFFFF,
+      physical: p0,
+      size: 2,
+      bytes: [value & 0xFF, (value >> 8) & 0xFF],
+      oldBytes: old,
+    ));
+  }
+
+  // -------------------------------------------------------------- operands
+
+  /// Computes `segment:offset` of a memory operand once per step, recording
+  /// the base/index registers as address-role reads.
+  EffectiveAddress ea(MemOperand m) {
+    if (identical(m, _cachedOperand)) return _cachedAddress!;
+    var offset = m.displacement;
+    if (m.base != null) offset += r16(m.base!, RegRole.address);
+    if (m.index != null) offset += r16(m.index!, RegRole.address);
+    offset &= 0xFFFF;
+    final segment = sreg(m.segment);
+    rec.effectiveAddress ??= offset;
+    final result = (segment: segment, offset: offset, via: m.segment);
+    _cachedOperand = m;
+    _cachedAddress = result;
+    return result;
+  }
+
+  int read(Operand o, [RegRole role = RegRole.data]) => switch (o) {
+        Reg8Operand(:final reg) => r8(reg, role),
+        Reg16Operand(:final reg) => r16(reg, role),
+        SegOperand(:final seg) => sreg(seg, RegRole.data),
+        ImmOperand(:final value) => value,
+        RelOperand(:final target) => target,
+        MemOperand() => _readMem(o),
+        FarOperand() => throw StateError('far pointer is not a value'),
+      };
+
+  int _readMem(MemOperand m) {
+    final a = ea(m);
+    return m.width == 8
+        ? rm8(a.segment, a.offset, via: a.via)
+        : rm16(a.segment, a.offset, via: a.via);
+  }
+
+  void write(Operand o, int value) {
+    switch (o) {
+      case Reg8Operand(:final reg):
+        w8(reg, value);
+      case Reg16Operand(:final reg):
+        w16(reg, value);
+      case SegOperand(:final seg):
+        wsreg(seg, value);
+      case MemOperand():
+        final a = ea(o);
+        if (o.width == 8) {
+          wm8(a.segment, a.offset, value, via: a.via);
+        } else {
+          wm16(a.segment, a.offset, value, via: a.via);
+        }
+      case ImmOperand() || RelOperand() || FarOperand():
+        throw StateError('cannot write to $o');
+    }
+  }
+
+  // ----------------------------------------------------------------- stack
+
+  void push(int value, StackReason reason) {
+    final sp = r16(Reg16.sp, RegRole.stack);
+    final ss = sreg(SegReg.ss, RegRole.stack);
+    final newSp = (sp - 2) & 0xFFFF;
+    w16(Reg16.sp, newSp);
+    wm16(ss, newSp, value, via: SegReg.ss, purpose: AccessPurpose.stack);
+    rec.stackOps.add(StackOp(
+      kind: AccessKind.write,
+      spBefore: sp,
+      spAfter: newSp,
+      value: value & 0xFFFF,
+      reason: reason,
+    ));
+  }
+
+  int pop(StackReason reason) {
+    final sp = r16(Reg16.sp, RegRole.stack);
+    final ss = sreg(SegReg.ss, RegRole.stack);
+    final value = rm16(ss, sp, via: SegReg.ss, purpose: AccessPurpose.stack);
+    final newSp = (sp + 2) & 0xFFFF;
+    w16(Reg16.sp, newSp);
+    rec.stackOps.add(StackOp(
+      kind: AccessKind.read,
+      spBefore: sp,
+      spAfter: newSp,
+      value: value,
+      reason: reason,
+    ));
+    return value;
+  }
+
+  // ----------------------------------------------------------------- ports
+
+  int portIn(int port, int width) {
+    final lo = portReader(port & 0xFFFF);
+    final value = width == 8 ? lo : lo | (portReader((port + 1) & 0xFFFF) << 8);
+    rec.portAccesses.add(
+      PortAccess(AccessKind.read, port & 0xFFFF, width ~/ 8, value),
+    );
+    return value;
+  }
+
+  void portOut(int port, int value, int width) {
+    final p = port & 0xFFFF;
+    final old = ports.latched(p) |
+        (width == 16 ? ports.latched((p + 1) & 0xFFFF) << 8 : 0);
+    for (var i = 0; i < width ~/ 8; i++) {
+      final pi = (p + i) & 0xFFFF;
+      rec.portUndo
+        ..add(pi)
+        ..add(ports.latched(pi));
+      ports.writeByte(pi, (value >> (8 * i)) & 0xFF);
+    }
+    rec.portAccesses.add(PortAccess(
+      AccessKind.write,
+      p,
+      width ~/ 8,
+      value & (width == 8 ? 0xFF : 0xFFFF),
+      oldValue: old,
+    ));
+  }
+
+  // ------------------------------------------------------------ interrupts
+
+  /// The 8086 interrupt sequence: push FLAGS, clear IF/TF, push CS and the
+  /// return IP, then load CS:IP from the vector table. Vectors that still
+  /// point at their BIOS stub are serviced natively and return at once.
+  void interrupt(int vector, {required int returnIp}) {
+    final flagsBefore = flags;
+    push(flagsBefore, StackReason.flags);
+    flags = flagsBefore & ~(Flag.ifl | Flag.tf);
+    push(sreg(SegReg.cs, RegRole.stack), StackReason.interruptReturnSegment);
+    push(returnIp, StackReason.interruptReturnAddress);
+    final offset = rm16(0, vector * 4, purpose: AccessPurpose.vector);
+    final segment = rm16(0, vector * 4 + 2, purpose: AccessPurpose.vector);
+
+    final native = segment == BiosLayout.stubSegment &&
+        offset == BiosLayout.stubOffset + vector &&
+        services.handles(vector);
+
+    rec.flow = ControlFlow(
+      kind: FlowKind.interrupt,
+      taken: true,
+      targetSegment: segment,
+      targetOffset: offset,
+      fallThrough: returnIp,
+      vector: vector,
+      far: true,
+    );
+
+    if (!native) {
+      wsreg(SegReg.cs, segment);
+      nextIp = offset;
+      return;
+    }
+
+    _inService = true;
+    _returnFlagsSet = 0;
+    _returnFlagsClear = 0;
+    final ServiceOutcome outcome;
+    try {
+      outcome = services.service(vector, this);
+    } finally {
+      _inService = false;
+    }
+    rec.service = outcome.call;
+    if (outcome is ServiceNeedsKey) throw StepBlockedSignal(outcome.call);
+
+    // Native handler returns immediately: the IRET half of the round trip.
+    final ip = pop(StackReason.interruptReturnAddress);
+    final cs = pop(StackReason.interruptReturnSegment);
+    final savedFlags = pop(StackReason.flags);
+    flags = (savedFlags | _returnFlagsSet) & ~_returnFlagsClear;
+    wsreg(SegReg.cs, cs);
+    nextIp = ip;
+  }
+
+  // ------------------------------------------------------- ServiceHost API
+
+  @override
+  int reg16(Reg16 register) => r16(register);
+
+  @override
+  void setReg16(Reg16 register, int value) => w16(register, value);
+
+  @override
+  int reg8(Reg8 register) => r8(register);
+
+  @override
+  void setReg8(Reg8 register, int value) => w8(register, value);
+
+  @override
+  int seg(SegReg register) => sreg(register);
+
+  @override
+  int read8(int segment, int offset) => rm8(segment, offset);
+
+  @override
+  void write8(int segment, int offset, int value) =>
+      wm8(segment, offset, value);
+
+  @override
+  void setReturnFlag(int mask, {required bool on}) {
+    if (on) {
+      _returnFlagsSet |= mask;
+      _returnFlagsClear &= ~mask;
+    } else {
+      _returnFlagsClear |= mask;
+      _returnFlagsSet &= ~mask;
+    }
+  }
+
+  @override
+  void terminate(int exitCode) =>
+      rec.statusChange = MachineStatus.terminated(exitCode & 0xFF);
+
+  @override
+  void fault(String code, String message) {
+    rec.statusChange = MachineStatus.faulted(message);
+    rec.notices.add(EmuNotice(NoticeLevel.error, code, message));
+  }
+
+  @override
+  void notice(EmuNotice notice) => rec.notices.add(notice);
+}

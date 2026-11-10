@@ -1,0 +1,13 @@
+.dart_tool/
+.packages
+build/
+coverage/
+*.iml
+.idea/
+.vscode/
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+**/macos/Flutter/ephemeral/
+test_data/
+!packages/emu_core/test_data/README.md
+*.log

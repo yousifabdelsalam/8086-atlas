@@ -1,0 +1,13 @@
+name: emu_core
+description: Pure-Dart 8086 emulator core for Lens86 (CPU, memory, ports, BIOS/DOS services, step trace, undo). No Flutter.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  lens_common: any
+
+dev_dependencies:
+  test: ^1.25.0
