@@ -1,0 +1,14 @@
+name: emu_explain
+description: Turns an 8086 StepTrace into a plain-words Insight and a Stage Mode BeatPlan. Pure Dart, i18n-ready.
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  emu_core: any
+
+dev_dependencies:
+  emu_asm: any
+  test: ^1.25.0

@@ -15,3 +15,11 @@
 - Built-in `emu8086.inc` (PRINT, PRINTN, PUTC, GOTOXY, CURSOROFF/ON, SCAN_NUM, PRINT_NUM(_UNS), PRINT_STRING, PTHIS, GET_STRING, CLEAR_SCREEN), each tested by running it.
 - Listing, symbol table, code/data regions, source map; plain-words errors with line, column, code and a fix (both brief examples covered).
 - 153 tests, including the golden program end to end (section 9 minus the BeatPlan part, which is M3) and every example program.
+
+## M3 — Explain
+
+- `emu_explain`: `Explainer.explain(trace)` → `Insight` (title, colour-tagged calculation lines, flag reasons, bytes, ModRM, addressing mode) + `BeatPlan` (beats with focus anchors and flights).
+- 22 instruction families, one template each, filled only from the trace; Quick mode keeps the Address and Result beats.
+- Every sentence lives in an i18n table (`stringsEn`, ~300 keys); Arabic is a second map with the same keys.
+- Anchor ids (`reg.CX.lo`, `mem.0711C`, `stack.FFFC`, `pair.DS:EA`, `code.line.n`…) are defined once in `Anchors` and shared with the UI.
+- 14 tests including the brief's golden BeatPlan (Fetch → Address → Read → Move → Result, FF → `reg.CX.lo`, 00 → `reg.CX.hi`) and a sweep of every example program for missing text.
