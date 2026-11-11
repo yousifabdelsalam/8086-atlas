@@ -142,7 +142,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     }
     if (_editing) return KeyEventResult.ignored;
 
-    final stepKey = key == LogicalKeyboardKey.f8 || key == LogicalKeyboardKey.pageDown;
+    final stepKey = key == LogicalKeyboardKey.f8 || key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowRight;
     if (stepKey && shift) {
       s.session.stepOver();
       return KeyEventResult.handled;
@@ -155,7 +155,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       }
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.f6 || key == LogicalKeyboardKey.pageUp) {
+    if (key == LogicalKeyboardKey.f6 || key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.arrowLeft) {
       if (s.chip.active) {
         s.chip.previous();
       } else {
@@ -268,6 +268,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         snapshot: snapshot,
         nextLength: s.session.nextLength,
         onExit: () => setState(() => _view = _View.full),
+        onStep: s.session.step,
+        onBack: s.session.stepBack,
       );
     }
     final gap = t.px(16);
@@ -369,7 +371,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         flex: 680 + 520,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
-            flex: 628,
+            flex: 650,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(flex: 680, child: RegistersPanel(snapshot: snapshot)),
               SizedBox(width: gap),
@@ -393,7 +395,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           ),
           SizedBox(height: gap),
           Expanded(
-            flex: 300,
+            flex: 278,
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
                 flex: 680,

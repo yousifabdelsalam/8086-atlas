@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/widgets.dart';
 
@@ -80,11 +82,15 @@ final class SourcePanel extends StatefulWidget {
 
 final class _SourcePanelState extends State<SourcePanel> {
   final ScrollController _scroll = ScrollController();
+  final ScrollController _hSource = ScrollController();
+  final ScrollController _hCode = ScrollController();
   int? _lastNext;
 
   @override
   void dispose() {
     _scroll.dispose();
+    _hSource.dispose();
+    _hCode.dispose();
     super.dispose();
   }
 
@@ -185,12 +191,53 @@ final class _SourcePanelState extends State<SourcePanel> {
         Text(text, style: t.sans(15, color: t.palette.muted)),
       ]);
 
+  /// Lets wide content scroll sideways (with a visible bar) when it does not
+  /// fit, e.g. long lines at 150–200 % zoom. Shift + wheel scrolls too.
+  Widget _horizontal(LensThemeData t, ScrollController controller, double contentWidth, Widget child) =>
+      LayoutBuilder(builder: (context, box) {
+        final width = math.max(box.maxWidth, contentWidth);
+        final scrolls = width > box.maxWidth + 1;
+        return RawScrollbar(
+          controller: controller,
+          thumbVisibility: scrolls,
+          trackVisibility: scrolls,
+          thickness: t.px(12),
+          radius: Radius.circular(t.px(6)),
+          thumbColor: t.palette.muted.withValues(alpha: 0.7),
+          trackColor: t.palette.subtle,
+          notificationPredicate: (n) => n.depth == 0 && n.metrics.axis == Axis.horizontal,
+          child: SingleChildScrollView(
+            controller: controller,
+            scrollDirection: Axis.horizontal,
+            child: SizedBox(width: width, height: box.maxHeight, child: child),
+          ),
+        );
+      });
+
+  /// Approximate width of mono text (JetBrains Mono advance ≈ 0.6 em).
+  static double _monoWidth(LensThemeData t, int chars, double size) => chars * t.px(size) * 0.6;
+
   Widget _source(LensThemeData t) {
     final p = t.palette;
     final rows = widget.snapshot.program.rows;
     if (rows.isEmpty) {
       return Center(child: Text('No program loaded', style: t.sans(18, color: p.muted)));
     }
+    var widest = 0.0;
+    for (final row in rows) {
+      final parts = SourceParts.parse(row.text);
+      final comment = (parts.mnemonic.isEmpty && parts.label == null) || row.text.trimLeft().startsWith('#');
+      final w = comment
+          ? _monoWidth(t, row.text.trim().length, 22)
+          : t.px(196) + _monoWidth(t, parts.operands.trim().length, 23);
+      if (w > widest) widest = w;
+    }
+    final fixed = t.px(6 + 30 + 38 + 14 + 62 + 12 + 120);
+    return _horizontal(t, _hSource, fixed + widest, _sourceList(t, rows));
+  }
+
+  Widget _sourceList(LensThemeData t, List<SourceRow> rows) {
+    final p = t.palette;
     return ListView.builder(
       controller: _scroll,
       itemCount: rows.length,
@@ -273,7 +320,9 @@ final class _SourcePanelState extends State<SourcePanel> {
   Widget _machineCode(LensThemeData t) {
     final p = t.palette;
     final rows = widget.snapshot.program.listing;
-    return ListView.builder(
+    final widest = rows.fold(0, (m, r) => math.max(m, r.source.length));
+    final content = t.px(32 + 40 + 80 + 190) + _monoWidth(t, widest, 16);
+    return _horizontal(t, _hCode, content, ListView.builder(
       itemCount: rows.length,
       padding: EdgeInsets.symmetric(horizontal: t.px(16)),
       itemBuilder: (context, i) {
@@ -290,7 +339,7 @@ final class _SourcePanelState extends State<SourcePanel> {
           ]),
         );
       },
-    );
+    ));
   }
 
   Widget _symbols(LensThemeData t) {

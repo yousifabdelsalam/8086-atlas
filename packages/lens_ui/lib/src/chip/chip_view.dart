@@ -478,7 +478,7 @@ final class _ChipViewState extends State<ChipView>
         children: [
           Row(
             children: [
-              Text(n.name.toUpperCase(), style: _m(small ? 18 : 24)),
+              Text(n.name.toUpperCase(), style: _m(small ? 22 : 24)),
               const SizedBox(width: 6),
               if (!small && tag == null)
                 Flexible(
@@ -516,7 +516,7 @@ final class _ChipViewState extends State<ChipView>
                 Text(
                   Fmt.seg(_value(n)),
                   style: _m(
-                    small ? 24 : 38,
+                    small ? 30 : 38,
                     weight: FontWeight.w700,
                   ).copyWith(height: 1.1),
                 ),
@@ -1110,9 +1110,23 @@ final class _ChipPainter extends CustomPainter {
       if (f.kind == StreamKind.feed) continue;
       final metric = routeFor(f, stackRowY).computeMetrics().firstOrNull;
       if (metric == null) continue;
-      final pos = metric.getTangentForOffset(metric.length * t)?.position;
-      if (pos == null) continue;
+      final stop = ChipLayout.chipStop(f, metric.length, stackRowY);
+      final onPath = metric.getTangentForOffset(stop * t)?.position;
+      if (onPath == null) continue;
       final color = _streamColor(f.kind);
+      // The chip rides just below the stream, tied to it by a short line,
+      // so it never hides labels or box contents.
+      const drop = Offset(0, 44);
+      final pos = onPath + drop;
+      canvas
+        ..drawLine(
+          onPath,
+          pos - const Offset(0, 30),
+          Paint()
+            ..color = color
+            ..strokeWidth = 3,
+        )
+        ..drawCircle(onPath, 7, Paint()..color = color);
       final text = TextPainter(
         text: TextSpan(
           text: f.value,

@@ -163,9 +163,9 @@ final class _AboutTab extends StatelessWidget {
 
   static const keys = [
     ('F5', 'Assemble and load'),
-    ('F8 / PageDown', 'Step (Stage Mode: next beat)'),
-    ('Shift + F8', 'Step over CALL / INT'),
-    ('F6 / PageUp', 'Step back'),
+    ('→ / F8 / PageDown', 'Step forward (Stage: next beat · Chip: next movement)'),
+    ('Shift + → / Shift + F8', 'Step over CALL / INT'),
+    ('← / F6 / PageUp', 'Step back (Stage / Chip: previous beat)'),
     ('F9', 'Run / pause'),
     ('Space', 'Next beat (Stage Mode)'),
     ('S', 'Stage Mode'),

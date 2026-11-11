@@ -12,10 +12,22 @@ import '../widgets/common.dart';
 /// address resolution spelled out, a little-endian explainer, a 1 MB map, a
 /// large stack tower and the variables watch.
 final class MemorySpotlight extends StatefulWidget {
-  const MemorySpotlight({super.key, required this.snapshot, required this.onExit, this.nextLength = 1, this.liveLabel});
+  const MemorySpotlight({
+    super.key,
+    required this.snapshot,
+    required this.onExit,
+    this.onStep,
+    this.onBack,
+    this.nextLength = 1,
+    this.liveLabel,
+  });
 
   final LensSnapshot snapshot;
   final VoidCallback onExit;
+
+  /// Step forward / back without leaving the spotlight (→ / ← work too).
+  final VoidCallback? onStep;
+  final VoidCallback? onBack;
   final int nextLength;
 
   /// e.g. "LIVE · students see this spotlight too" (null when offline).
@@ -40,13 +52,23 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
     _go(_controller.text);
   }
 
+  /// After a step, register-relative input such as [BX+SI] or SS:SP is
+  /// resolved again against the new registers.
+  @override
+  void didUpdateWidget(MemorySpotlight old) {
+    super.didUpdateWidget(old);
+    if (old.snapshot.revision != widget.snapshot.revision) _resolve(_controller.text);
+  }
+
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
-  void _go(String text) {
+  void _go(String text) => setState(() => _resolve(text));
+
+  void _resolve(String text) {
     final regs = widget.snapshot.registers;
     final upper = text.trim().toUpperCase();
     final input = upper == 'CS:IP'
@@ -56,10 +78,8 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
             : text;
     final r = AddressResolver(regs, widget.snapshot.program);
     final a = r.resolve(input);
-    setState(() {
-      _error = r.error;
-      if (a != null) _address = a;
-    });
+    _error = r.error;
+    if (a != null) _address = a;
   }
 
   void _jump(String text) {
@@ -180,6 +200,12 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
       decoration: BoxDecoration(color: p.topBar, borderRadius: BorderRadius.circular(t.px(16))),
       child: Row(children: [
         LensButton(label: '‹ Full view', shortcut: 'Esc', dark: true, onPressed: widget.onExit),
+        if (widget.onBack != null || widget.onStep != null) ...[
+          SizedBox(width: t.px(10)),
+          LensButton(label: 'Back', shortcut: '← F6', dark: true, onPressed: s.stepIndex > 0 ? widget.onBack : null),
+          SizedBox(width: t.px(8)),
+          LensButton(label: 'Step', shortcut: '→ F8', primary: true, onPressed: s.status.isFinal ? null : widget.onStep),
+        ],
         SizedBox(width: t.px(14)),
         LensChip('SPOTLIGHT', color: p.topBar, background: const Color(0xFFFFFFFF)),
         SizedBox(width: t.px(14)),

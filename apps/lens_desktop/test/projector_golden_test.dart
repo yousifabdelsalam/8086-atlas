@@ -1,4 +1,5 @@
 import 'package:emu_core/emu_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
@@ -73,6 +74,63 @@ void main() {
     expect(services.chip.plan!.instruction, 'MOV CX, [BX+SI]');
     expect(services.chip.stepIndex, 0);
     await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Stage caption avoids the lit element and can be dragged', (tester) async {
+    final services = await pumpGolden(tester);
+    services.stage.enter();
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      services.stage.next();
+      await tester.pumpAndSettle();
+    }
+    final caption = find.ancestor(of: find.text('BEAT 4 OF 5 · MOVE'), matching: find.byType(Container)).first;
+    final lit = tester.getRect(find.text('Count'));
+    final before = tester.getRect(caption);
+    expect(before.overlaps(lit), isFalse, reason: 'caption $before covers the CX tile $lit');
+    await tester.drag(find.text('BEAT 4 OF 5 · MOVE'), const Offset(-200, 150));
+    await tester.pump();
+    final after = tester.getRect(caption);
+    expect(after.topLeft.dx, lessThan(before.topLeft.dx));
+    expect(find.textContaining('Pinned here'), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('arrow keys step forward and back everywhere', (tester) async {
+    final services = await pumpGolden(tester); // at step 4
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 5);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 4);
+
+    // Stage Mode: arrows move between beats.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(services.stage.beatIndex, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(services.stage.beatIndex, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+
+    // Spotlight: Step / Back buttons and arrows.
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(find.byType(MemorySpotlight), findsOneWidget);
+    await tester.tap(find.text('Step'));
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 5);
+    await tester.tap(find.text('Back'));
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 4);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(services.session.snapshot.stepIndex, 5);
+    await tester.pumpAndSettle();
   });
 
   testWidgets('Stage Mode at beat 4 (Move: the bytes cross)', (tester) async {

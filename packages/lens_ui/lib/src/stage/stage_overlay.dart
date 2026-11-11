@@ -49,6 +49,10 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   Rect? _to;
   List<(Flight, Rect, Rect)> _flights = const [];
 
+  /// Caption position the doctor dragged to (null = automatic).
+  Offset? _manual;
+  final _Placement _placed = _Placement();
+
   Beat? get _beat =>
       widget.beatIndex >= 0 && widget.beatIndex < widget.beats.length ? widget.beats[widget.beatIndex] : null;
 
@@ -121,8 +125,6 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     final t = LensTheme.of(context);
     final beat = _beat;
     return LayoutBuilder(builder: (context, box) {
-      final hole = _currentHole();
-      final captionOnRight = hole != null && hole.center.dx < t.px(640);
       return Stack(children: [
         Positioned.fill(
           child: IgnorePointer(
@@ -141,16 +143,34 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
           ),
         ),
         if (beat != null)
-          Positioned(
-            left: captionOnRight ? null : t.px(24),
-            right: captionOnRight ? t.px(24) : null,
-            top: box.maxHeight * 0.28,
-            width: t.px(560),
-            child: _CaptionCard(
-              beat: beat,
-              index: widget.beatIndex,
-              count: widget.beats.length,
-              instruction: widget.instruction,
+          Positioned.fill(
+            child: CustomSingleChildLayout(
+              delegate: _CaptionLayout(
+                avoid: [
+                  if (_to case final hole?) hole.inflate(t.px(48)),
+                  for (final (_, a, b) in _flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
+                ],
+                manual: _manual,
+                margin: t.px(24),
+                width: t.px(560),
+                preferRight: _to != null && _to!.center.dx < box.maxWidth / 2,
+                holder: _placed,
+              ),
+              child: GestureDetector(
+                onPanStart: (_) => _manual ??= _placed.offset,
+                onPanUpdate: (d) => setState(() => _manual = (_manual ?? _placed.offset) + d.delta),
+                onDoubleTap: () => setState(() => _manual = null),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.move,
+                  child: _CaptionCard(
+                    beat: beat,
+                    index: widget.beatIndex,
+                    count: widget.beats.length,
+                    instruction: widget.instruction,
+                    pinned: _manual != null,
+                  ),
+                ),
+              ),
             ),
           ),
       ]);
@@ -158,8 +178,96 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   }
 }
 
+/// Where the caption card ended up (read when a drag starts).
+final class _Placement {
+  Offset offset = Offset.zero;
+}
+
+/// Places the caption card where it covers neither the lit element nor the
+/// flight endpoints, trying the side opposite the light first. A position the
+/// doctor dragged to wins (clamped to the screen).
+final class _CaptionLayout extends SingleChildLayoutDelegate {
+  _CaptionLayout({
+    required this.avoid,
+    required this.manual,
+    required this.margin,
+    required this.width,
+    required this.preferRight,
+    required this.holder,
+  });
+
+  final List<Rect> avoid;
+  final Offset? manual;
+  final double margin;
+  final double width;
+  final bool preferRight;
+  final _Placement holder;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(
+        minWidth: math.min(width, constraints.maxWidth),
+        maxWidth: math.min(width, constraints.maxWidth),
+        maxHeight: math.max(0, constraints.maxHeight - margin * 2),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    Offset clamp(Offset o) => Offset(
+          o.dx.clamp(margin, math.max(margin, size.width - child.width - margin)),
+          o.dy.clamp(margin, math.max(margin, size.height - child.height - margin)),
+        );
+    final pinned = manual;
+    if (pinned != null) return holder.offset = clamp(pinned);
+
+    final left = margin;
+    final right = size.width - child.width - margin;
+    final centerX = (size.width - child.width) / 2;
+    final top = margin;
+    final middle = (size.height - child.height) / 2;
+    final bottom = size.height - child.height - margin;
+    final sides = preferRight ? [right, left] : [left, right];
+    final candidates = [
+      for (final x in sides) ...[Offset(x, middle), Offset(x, top), Offset(x, bottom)],
+      Offset(centerX, top),
+      Offset(centerX, bottom),
+    ].map(clamp).toList();
+
+    double overlap(Offset o) {
+      final card = o & child;
+      var area = 0.0;
+      for (final r in avoid) {
+        final i = card.intersect(r);
+        if (i.width > 0 && i.height > 0) area += i.width * i.height;
+      }
+      return area;
+    }
+
+    var best = candidates.first;
+    var bestArea = double.infinity;
+    for (final c in candidates) {
+      final a = overlap(c);
+      if (a == 0) return holder.offset = c;
+      if (a < bestArea) {
+        bestArea = a;
+        best = c;
+      }
+    }
+    return holder.offset = best;
+  }
+
+  @override
+  bool shouldRelayout(_CaptionLayout old) =>
+      old.manual != manual ||
+      old.margin != margin ||
+      old.width != width ||
+      old.preferRight != preferRight ||
+      old.avoid.length != avoid.length ||
+      !List.generate(avoid.length, (i) => old.avoid[i] == avoid[i]).every((x) => x);
+}
+
 final class _CaptionCard extends StatelessWidget {
-  const _CaptionCard({required this.beat, required this.index, required this.count, required this.instruction});
+  const _CaptionCard({required this.beat, required this.index, required this.count, required this.instruction, this.pinned = false});
+  final bool pinned;
   final Beat beat;
   final int index;
   final int count;
@@ -170,6 +278,7 @@ final class _CaptionCard extends StatelessWidget {
     final t = LensTheme.of(context);
     final parts = instruction.split(' ');
     return Container(
+      clipBehavior: Clip.hardEdge,
       padding: EdgeInsets.all(t.px(28)),
       decoration: BoxDecoration(
         color: const Color(0xFF0B1220),
@@ -189,7 +298,12 @@ final class _CaptionCard extends StatelessWidget {
         SizedBox(height: t.px(12)),
         Text(beat.body, style: t.sans(24, color: const Color(0xFFE9EDF3), height: 1.35)),
         SizedBox(height: t.px(14)),
-        Text('Everything else is dimmed until this beat ends.', style: t.sans(16, color: const Color(0xFF98A2B3))),
+        Text(
+          pinned
+              ? 'Pinned here · double-click to place it automatically'
+              : 'Drag this card anywhere · it moves itself off the lit part',
+          style: t.sans(16, color: const Color(0xFF98A2B3)),
+        ),
       ]),
     );
   }

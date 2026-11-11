@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:emu_explain/emu_explain.dart';
@@ -36,11 +37,11 @@ abstract final class ChipLayout {
     DataNode.si: const Rect.fromLTWH(750, _lowTop, 160, 110),
     DataNode.di: const Rect.fromLTWH(930, _lowTop, 160, 110),
     DataNode.flags: const Rect.fromLTWH(1110, _lowTop, 120, 110),
-    DataNode.cs: const Rect.fromLTWH(60, _segTop, 110, 90),
-    DataNode.ds: const Rect.fromLTWH(185, _segTop, 110, 90),
-    DataNode.ss: const Rect.fromLTWH(310, _segTop, 110, 90),
-    DataNode.es: const Rect.fromLTWH(435, _segTop, 110, 90),
-    DataNode.ip: const Rect.fromLTWH(560, _segTop, 120, 90),
+    DataNode.cs: const Rect.fromLTWH(60, _segTop, 122, 104),
+    DataNode.ds: const Rect.fromLTWH(192, _segTop, 122, 104),
+    DataNode.ss: const Rect.fromLTWH(324, _segTop, 122, 104),
+    DataNode.es: const Rect.fromLTWH(456, _segTop, 122, 104),
+    DataNode.ip: const Rect.fromLTWH(588, _segTop, 122, 104),
     DataNode.adder: const Rect.fromLTWH(720, _segTop, 500, 110),
     DataNode.instruction: control,
     DataNode.code: const Rect.fromLTWH(1310, 56, 540, 90),
@@ -105,13 +106,39 @@ abstract final class ChipLayout {
     double? fromRowY,
     double? toRowY,
   }) {
-    final a = entry(from, rowY: fromRowY);
-    final b = entry(to, rowY: toRowY).reversed.toList();
-    final path = Path()..moveTo(a.first.dx, a.first.dy);
-    for (final p in [...a.skip(1), ...b]) {
+    final points = dataPoints(from, to, fromRowY: fromRowY, toRowY: toRowY);
+    final path = Path()..moveTo(points.first.dx, points.first.dy);
+    for (final p in points.skip(1)) {
       path.lineTo(p.dx, p.dy);
     }
     return path;
+  }
+
+  /// Corner points of a data flow: block → bus → block.
+  static List<Offset> dataPoints(
+    DataNode from,
+    DataNode to, {
+    double? fromRowY,
+    double? toRowY,
+  }) => [
+    ...entry(from, rowY: fromRowY),
+    ...entry(to, rowY: toRowY).reversed,
+  ];
+
+  /// How far along a flow's route the value chip travels: it stops where
+  /// the route leaves the bus for the destination block, so it never covers
+  /// the block's contents.
+  static double chipStop(PathFlow f, double length, double? stackRowY) {
+    if (f.kind != StreamKind.data) return length;
+    final points = dataPoints(
+      f.from,
+      f.to,
+      fromRowY: f.from == DataNode.stack ? stackRowY : null,
+      toRowY: f.to == DataNode.stack ? stackRowY : null,
+    );
+    if (points.length < 2) return length;
+    final last = (points[points.length - 1] - points[points.length - 2]).distance;
+    return math.max(0, length - last);
   }
 
   /// Amber line from a register to the address adder (offsets enter the top,

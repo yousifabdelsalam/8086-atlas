@@ -118,7 +118,7 @@ final class RegistersPanel extends StatelessWidget {
     final value = snapshot.registers[r];
     final s = _state(t, r);
     final letter = r.label[0];
-    final valueSize = compact ? 30.0 : 36.0;
+    final valueSize = compact ? 28.0 : 32.0;
     Widget byteBox(String name, int v, RegPart part) => Expanded(
           child: LensAnchor(
             id: Anchors.regPart(r, part),
@@ -198,7 +198,7 @@ final class RegistersPanel extends StatelessWidget {
               ),
             ),
           ]),
-          Text(Fmt.seg(snapshot.registers[r]), style: t.mono(compact ? 26 : 30, weight: FontWeight.w700, color: isSp ? p.stack : null)),
+          Text(Fmt.seg(snapshot.registers[r]), style: t.mono(compact ? 24 : 28, weight: FontWeight.w700, color: isSp ? p.stack : null)),
         ]),
       ),
     );
@@ -218,7 +218,7 @@ final class RegistersPanel extends StatelessWidget {
         child: LensAnchor(
           id: id,
           child: Container(
-            padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(6)),
+            padding: EdgeInsets.symmetric(horizontal: t.px(12), vertical: t.px(6)),
             decoration: BoxDecoration(
               color: tint,
               borderRadius: BorderRadius.circular(t.px(12)),
@@ -226,17 +226,25 @@ final class RegistersPanel extends StatelessWidget {
             ),
             child: Semantics(
               label: '$label $note',
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Row(children: [
-                  Text('$label ', style: t.mono(20, weight: FontWeight.w700, color: color)),
-                  LensAnchor(id: Anchors.reg(segRegister), child: Text(Fmt.seg(segValue), style: t.mono(22, weight: FontWeight.w700))),
-                  Text(':${offset == null ? '----' : Fmt.seg(offset)}', style: t.mono(22, weight: FontWeight.w700)),
-                  Text(' → ', style: t.mono(18, color: p.muted)),
-                  Text(phys == null ? '-----h' : Fmt.phys(phys), style: t.mono(20, weight: FontWeight.w700, color: p.physical)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Text(label, style: t.mono(22, weight: FontWeight.w700, color: color)),
+                  SizedBox(width: t.px(8)),
+                  Expanded(
+                    child: Text(note, style: t.sans(14, color: p.muted), overflow: TextOverflow.ellipsis, textAlign: TextAlign.right),
+                  ),
                 ]),
-              ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(children: [
+                    LensAnchor(id: Anchors.reg(segRegister), child: Text(Fmt.seg(segValue), style: t.mono(26, weight: FontWeight.w700))),
+                    Text(':${offset == null ? '----' : Fmt.seg(offset)}', style: t.mono(26, weight: FontWeight.w700)),
+                    Text(' → ', style: t.mono(20, color: p.muted)),
+                    Text(phys == null ? '-----h' : Fmt.phys(phys), style: t.mono(24, weight: FontWeight.w700, color: p.physical)),
+                  ]),
+                ),
+              ]),
             ),
           ),
         ),

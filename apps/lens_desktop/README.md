@@ -16,9 +16,9 @@ The app starts with the last opened file, or the golden lecture program.
 | Key | Action |
 |---|---|
 | F5 | Assemble and load |
-| F8 / PageDown | Step (Stage Mode: next beat) |
-| Shift+F8 | Step over CALL / INT |
-| F6 / PageUp | Step back |
+| → / F8 / PageDown | Step forward (Stage: next beat, Chip: next movement) |
+| Shift+→ / Shift+F8 | Step over CALL / INT |
+| ← / F6 / PageUp | Step back (works in Stage, Chip and Spotlight too) |
 | F9 | Run / pause |
 | Space | Next beat (Stage Mode) |
 | S / C / M | Stage Mode / Chip View / Memory spotlight |
