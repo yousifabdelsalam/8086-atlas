@@ -7,6 +7,16 @@ built for lecture halls.
 * `apps/lens_desktop`: the instructor's Windows app (projector view).
 * `packages/*`: the pure-Dart emulator core, assembler and explainer.
 
+## Release
+
+A ready-to-run, fully offline Windows package (no install, works on Deep Freeze PCs):
+
+```bash
+powershell -ExecutionPolicy Bypass -File tools/package_windows.ps1
+```
+
+Output: `dist/Lens86-1.0-portable/` (run `Lens86.exe`) and `dist/Lens86-1.0-portable.zip`.
+
 ## Develop
 
 ```bash

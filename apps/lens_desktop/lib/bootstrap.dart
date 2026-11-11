@@ -30,7 +30,7 @@ Future<void> bootstrap() async {
     if (file case Err(:final failure)) logger!.failure(failure);
 
     reporter = ErrorReporter(logger!.child('errors'))..install();
-    logger!.info('Lens86 starting', {'logs': paths.logs.path});
+    logger!.info('Lens86 1.0 starting', {'data': paths.root.path, 'portable': paths.portable});
 
     final services = AppServices.create(logger: logger!, logStore: logStore, paths: paths, errors: reporter!);
     await services.settings.load();

@@ -1,7 +1,7 @@
 name: lens_desktop
 description: "Lens86 doctor app for Windows - projector view, Stage Mode, editor and diagnostics."
 publish_to: none
-version: 0.4.0+4
+version: 1.0.0+10
 resolution: workspace
 
 environment:

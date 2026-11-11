@@ -9,6 +9,7 @@ import 'package:lens_desktop/core/di/app_scope.dart';
 import 'package:lens_desktop/core/errors/error_reporter.dart';
 import 'package:lens_desktop/core/logging/file_log_sink.dart';
 import 'package:lens_desktop/core/logging/log_store.dart';
+import 'package:lens_desktop/core/platform/app_paths.dart';
 import 'package:lens_desktop/features/diagnostics/diagnostics_terminal.dart';
 import 'package:lens_desktop/features/settings/data/json_settings_repository.dart';
 import 'package:lens_desktop/features/settings/domain/app_settings.dart';
@@ -71,6 +72,16 @@ void main() {
       final text = File('${dir.path}/lens86-20261111.log').readAsStringSync();
       expect(text, contains('WARNING'));
       expect(text, contains('disk works'));
+    });
+  });
+
+  group('portable mode', () {
+    test('settings and logs live next to the exe when that folder is writable', () {
+      final dir = Directory.systemTemp.createTempSync('lens86_usb');
+      final paths = AppPaths.resolve(executable: '${dir.path}${Platform.pathSeparator}Lens86.exe');
+      expect(paths.portable, isTrue);
+      expect(paths.root.path, '${dir.path}${Platform.pathSeparator}data');
+      expect(paths.settings.path, endsWith('data${Platform.pathSeparator}settings.json'));
     });
   });
 

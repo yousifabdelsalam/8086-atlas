@@ -198,7 +198,9 @@ final class _AboutTab extends StatelessWidget {
       Text('About', style: t.sans(22, weight: FontWeight.w700)),
       SizedBox(height: t.px(8)),
       Text(
-        'Lens86 0.4 (milestone M4). Works fully offline: no network access, no telemetry, no updates.\n'
+        'Lens86 1.0. Works fully offline: no network access, no telemetry, no updates.\n'
+        '${services.paths.portable ? 'Portable mode: settings and logs are kept in the "data" folder next to Lens86.exe '
+            '(run it from a USB stick so they survive Deep Freeze).' : 'Settings and logs are kept in your Windows profile.'}\n'
         'Settings: ${services.paths.settings.path}\nLogs: ${services.paths.logs.path}\n'
         'Fonts: IBM Plex Sans and JetBrains Mono (SIL Open Font License).',
         style: t.sans(17, color: t.palette.muted, height: 1.5),

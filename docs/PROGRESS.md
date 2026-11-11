@@ -39,3 +39,11 @@
 - Idle buses are slate bars; active buses are energy streams (repeating 56 px segments shifted by an animation controller, glow from wider low-opacity strokes, none in Lite mode); green data, cyan address, amber register-to-adder feeds; value chips travel along the routes.
 - Data journey strip: done / now / later cards; clicking one seeks there and replays its flow. Key C, Space/F8 for the next movement, Replay flow.
 - Tests: 6 planner tests (incl. the mockup's PUSH AX story) and a Chip View golden `test/goldens/chip_view_push.png`.
+
+## Release 1.0 — portable Windows package (part of M7)
+
+- `tools/package_windows.ps1` builds `dist/Lens86-<version>-portable/` and a zip (~12.5 MB): `Lens86.exe` with its own icon and version info, Flutter engine, bundled fonts and examples, app-local VC++ runtime, font licences, and a README for hall PCs.
+- Portable mode: settings and logs live in `data/` next to the exe (survives Deep Freeze when run from a USB stick); falls back to `%APPDATA%`.
+- Verified by unzipping into a fresh folder and running it: starts, reports `portable: true`, auto-loads the golden program, writes its log next to the exe.
+- Known limit: Windows' 260-character path limit — keep the folder near the top of a drive (documented in the README).
+- Not included: student web app and live sync (M6) — needs a local network decision for the halls.
