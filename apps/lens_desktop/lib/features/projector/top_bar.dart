@@ -1,4 +1,5 @@
 import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/widgets.dart';
 import 'package:lens_ui/lens_ui.dart';
 
@@ -15,6 +16,7 @@ final class TopBarActions {
     required this.onTheme,
     required this.onSettings,
     this.onToggleCard,
+    this.onChipTheme,
   });
 
   final VoidCallback onSpotlight;
@@ -23,6 +25,9 @@ final class TopBarActions {
   final VoidCallback onTheme;
   final VoidCallback onSettings;
   final VoidCallback? onToggleCard;
+
+  /// Chip View: switch between the dark stage and light colours.
+  final VoidCallback? onChipTheme;
 }
 
 /// 72 px ink bar: logo and file, step controls, speed and counter, and the
@@ -38,6 +43,7 @@ final class ProjectorTopBar extends StatelessWidget {
     required this.problems,
     required this.actions,
     this.cardVisible = true,
+    this.chipLight = false,
   });
 
   final SessionController session;
@@ -50,6 +56,9 @@ final class ProjectorTopBar extends StatelessWidget {
 
   /// Stage Mode caption card currently shown.
   final bool cardVisible;
+
+  /// Chip View currently in light colours.
+  final bool chipLight;
 
   static const speeds = [0.5, 1.0, 2.0, 4.0, 8.0, 30.0, 120.0, 1000.0];
 
@@ -154,8 +163,6 @@ final class ProjectorTopBar extends StatelessWidget {
 
   Widget _controls(LensThemeData t) {
     final s = session.snapshot;
-    final speed = session.stepsPerSecond;
-    final index = speeds.indexWhere((v) => v >= speed);
     final enabled = session.loaded;
     return Wrap(
       spacing: 0,
@@ -178,43 +185,7 @@ final class ProjectorTopBar extends StatelessWidget {
           onPressed: enabled ? session.toggleRun : null,
         ),
         SizedBox(width: t.px(14)),
-        Container(
-          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(4)),
-          decoration: BoxDecoration(
-            color: const Color(0xFF131C2E),
-            borderRadius: BorderRadius.circular(t.px(10)),
-            border: Border.all(color: const Color(0xFF33415C), width: t.border),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('Speed', style: t.sans(15, color: const Color(0xFFD0D5DD))),
-              SizedBox(width: t.px(8)),
-              LensButton(
-                label: '−',
-                dark: true,
-                compact: true,
-                onPressed: index <= 0 ? null : () => session.stepsPerSecond = speeds[index - 1],
-              ),
-              SizedBox(
-                width: t.px(96),
-                child: Text(
-                  '${speed < 1 ? speed : speed.round()} step/s',
-                  textAlign: TextAlign.center,
-                  style: t.mono(15, weight: FontWeight.w700, color: const Color(0xFFFFFFFF)),
-                ),
-              ),
-              LensButton(
-                label: '+',
-                dark: true,
-                compact: true,
-                onPressed: index >= speeds.length - 1
-                    ? null
-                    : () => session.stepsPerSecond = speeds[(index < 0 ? speeds.length - 1 : index + 1).clamp(0, speeds.length - 1)],
-              ),
-            ],
-          ),
-        ),
+        _speed(t),
         SizedBox(width: t.px(14)),
         Column(
           mainAxisSize: MainAxisSize.min,
@@ -228,6 +199,53 @@ final class ProjectorTopBar extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+
+  /// Run speed (steps per second); also paces Stage Mode and Chip View.
+  Widget _speed(LensThemeData t) {
+    final speed = session.stepsPerSecond;
+    final index = speeds.indexWhere((v) => v >= speed);
+    return Tooltip(
+      message: 'Run (F9) speed in steps per second. It also sets how fast values fly in Stage Mode and Chip View.',
+      waitDuration: const Duration(milliseconds: 600),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(4)),
+        decoration: BoxDecoration(
+          color: const Color(0xFF131C2E),
+          borderRadius: BorderRadius.circular(t.px(10)),
+          border: Border.all(color: const Color(0xFF33415C), width: t.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Speed', style: t.sans(15, color: const Color(0xFFD0D5DD))),
+            SizedBox(width: t.px(8)),
+            LensButton(
+              label: '−',
+              dark: true,
+              compact: true,
+              onPressed: index <= 0 ? null : () => session.stepsPerSecond = speeds[index - 1],
+            ),
+            SizedBox(
+              width: t.px(96),
+              child: Text(
+                '${speed < 1 ? speed : speed.round()} step/s',
+                textAlign: TextAlign.center,
+                style: t.mono(15, weight: FontWeight.w700, color: const Color(0xFFFFFFFF)),
+              ),
+            ),
+            LensButton(
+              label: '+',
+              dark: true,
+              compact: true,
+              onPressed: index >= speeds.length - 1
+                  ? null
+                  : () => session.stepsPerSecond = speeds[(index < 0 ? speeds.length - 1 : index + 1).clamp(0, speeds.length - 1)],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -254,7 +272,12 @@ final class ProjectorTopBar extends StatelessWidget {
         SizedBox(width: t.px(8)),
         LensButton(label: 'Replay flow', dark: true, onPressed: chip.replay),
         SizedBox(width: t.px(8)),
-        const LensChip('Simplified teaching model', color: Color(0xFF98A2B3), background: Color(0xFF131C2E)),
+        LensButton(label: 'Reset', dark: true, onPressed: session.loaded ? chip.reset : null),
+        SizedBox(width: t.px(8)),
+        _speed(t),
+        SizedBox(width: t.px(8)),
+        LensButton(label: chipLight ? 'Dark' : 'Light', dark: true, onPressed: actions.onChipTheme),
+        SizedBox(width: t.px(8)),
       ],
     );
   }

@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
 import 'package:lens_desktop/core/di/app_scope.dart';
+import 'package:lens_desktop/features/settings/domain/app_settings.dart';
 import 'package:lens_ui/lens_ui.dart';
 
 import 'support/test_app.dart';
@@ -40,11 +41,16 @@ void main() {
     final s = services.session.snapshot;
     expect(s.stepIndex, 4);
     expect(s.registers.get16(Reg16.cx), 0x00FF);
-    expect(find.text('Copy one word from memory into CX'), findsOneWidget);
     expect(find.text('NEXT ▸ IP'), findsOneWidget);
     expect(find.textContaining('CHANGED · was 0000'), findsOneWidget);
     expect(find.text('USED FOR ADDRESS'), findsWidgets);
+    // Default layout: no insight card, the stack gets a full column.
+    expect(find.byType(InsightCard), findsNothing);
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/projector_step4.png'));
+    // The insight card is still one click away in Settings → Panels.
+    services.settings.update((x) => x.toggle(MainPanel.insight));
+    await tester.pumpAndSettle();
+    expect(find.text('Copy one word from memory into CX'), findsOneWidget);
   });
 
   testWidgets('Chip View: PUSH AX, step 3 "AX to memory" (M5)', (tester) async {

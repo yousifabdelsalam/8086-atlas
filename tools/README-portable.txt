@@ -1,4 +1,4 @@
-LENS86 1.2 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
+LENS86 1.3 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
 ================================================================
 
 Lens86 shows every 8086 instruction instead of only running it: what
@@ -9,7 +9,7 @@ START
 -----
 1. Copy this whole folder to a USB stick or to any folder on the PC.
    Keep all the files together. Put it near the top of the drive
-   (for example E:\Lens86-1.2-portable): Windows cannot open files
+   (for example E:\Lens86-1.3-portable): Windows cannot open files
    whose full path is longer than 260 characters, so very deep folders
    can stop the app from starting.
 2. Double-click Lens86.exe.
@@ -62,6 +62,14 @@ further; a panel that no longer fits then scrolls.
 
 The source code has its own size: A- / A+ at the bottom of the source
 panel (click the percentage to reset). It also applies in the editor.
+
+The Instruction insight panel starts hidden so the stack gets a full
+column (every word pushed, down to the oldest). Turn it back on in
+Settings -> Panels. In Stage Mode an ALU block appears by itself.
+
+Chip View (C) is dark by default; its bar has Light / Dark, Reset and the
+speed buttons. Speed sets Run (F9) steps per second and how fast values
+fly in Stage Mode and Chip View.
 
 Every program must end with RET (or MOV AH, 4Ch then INT 21h). Lens86
 warns when it does not, and stops instead of running past the end.

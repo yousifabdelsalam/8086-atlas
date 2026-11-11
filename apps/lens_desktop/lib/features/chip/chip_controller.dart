@@ -63,6 +63,14 @@ final class ChipController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Back to the start of the program; Chip View stays open.
+  void reset() {
+    _session.reset();
+    _step = 0;
+    _replay++;
+    notifyListeners();
+  }
+
   void replay() {
     _step = 0;
     _replay++;

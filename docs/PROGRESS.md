@@ -68,3 +68,9 @@
 ## 1.2 — code size
 
 - Source panel: its own A− / A+ (60–250 %, click the percentage to reset), remembered, also used by the editor. Package: dist/Lens86-1.2-portable(.zip).
+
+## 1.3 — full stack column, Chip View light/dark
+
+- Instruction insight hidden by default; the stack panel shows the whole stack (free slots, SP, every pushed word down to the program's stack bottom) and scrolls to keep SP in view.
+- Chip View: dark by default, Light / Dark switch, Reset and speed in its bar; stack rows show the word value and keep their old bytes until the write step lands.
+- test/failures images no longer tracked. Package: dist/Lens86-1.3-portable(.zip).

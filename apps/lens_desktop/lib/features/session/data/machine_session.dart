@@ -58,7 +58,13 @@ final class MachineSession implements EmulatorSession {
         _loaded = false;
       case Ok(:final value):
         _image = value;
-        _program = ProgramInfoMapper.map(assembly: assembly, loaded: value, fileName: fileName, sourceText: source);
+        _program = ProgramInfoMapper.map(
+          assembly: assembly,
+          loaded: value,
+          fileName: fileName,
+          sourceText: source,
+          initialSp: _machine.registers.get16(Reg16.sp),
+        );
         _explainer = Explainer(context: ProgramExplainContext(_program));
         _planner = DataPathPlanner(context: ProgramExplainContext(_program));
         _pastJourney.clear();

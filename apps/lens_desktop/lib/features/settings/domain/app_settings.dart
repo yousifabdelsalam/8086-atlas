@@ -30,11 +30,12 @@ final class AppSettings {
     this.speed = 1.0,
     this.terminalLevel = LogLevel.info,
     this.lastFile,
-    this.hiddenPanels = const {},
+    this.hiddenPanels = const {MainPanel.insight},
     this.stageCardScale = 1.0,
     this.stageCardVisible = true,
     this.layouts = const {},
     this.codeZoom = 1.0,
+    this.chipLight = false,
   });
 
   /// Unknown or broken values fall back to defaults instead of failing.
@@ -51,9 +52,10 @@ final class AppSettings {
       speed: number(json['speed'], d.speed).clamp(0.25, 1000),
       terminalLevel: pick(LogLevel.values, json['terminalLevel'], d.terminalLevel),
       lastFile: json['lastFile'] as String?,
-      hiddenPanels: hidden is List ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)} : const {},
+      hiddenPanels: hidden is List ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)} : d.hiddenPanels,
       stageCardScale: number(json['stageCardScale'], d.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
       stageCardVisible: json['stageCardVisible'] is bool ? json['stageCardVisible']! as bool : d.stageCardVisible,
+      chipLight: json['chipLight'] == true,
       codeZoom: number(json['codeZoom'], d.codeZoom).clamp(SourcePanel.minCodeZoom, SourcePanel.maxCodeZoom),
       layouts: switch (json['layouts']) {
         final Map<String, Object?> m => {
@@ -80,6 +82,8 @@ final class AppSettings {
   final String? lastFile;
 
   /// Projector panels the doctor switched off; the others take their space.
+  /// The instruction insight starts hidden so the stack gets a full column
+  /// (Stage Mode then draws its own ALU); Settings → Panels brings it back.
   final Set<MainPanel> hiddenPanels;
 
   /// Size of the Stage Mode caption card (corner handle), and whether it
@@ -93,6 +97,9 @@ final class AppSettings {
 
   /// Size of the code lines in the source panel (its own A− / A+).
   final double codeZoom;
+
+  /// Chip View in light colours (default: the dark stage).
+  final bool chipLight;
 
   static const minZoom = 1.0;
   static const maxZoom = 2.0;
@@ -112,6 +119,7 @@ final class AppSettings {
     bool? stageCardVisible,
     Map<String, LayoutOverride>? layouts,
     double? codeZoom,
+    bool? chipLight,
   }) => AppSettings(
     theme: theme ?? this.theme,
     zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
@@ -124,6 +132,7 @@ final class AppSettings {
     stageCardScale: (stageCardScale ?? this.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
     stageCardVisible: stageCardVisible ?? this.stageCardVisible,
     layouts: layouts ?? this.layouts,
+    chipLight: chipLight ?? this.chipLight,
     codeZoom: (codeZoom ?? this.codeZoom).clamp(SourcePanel.minCodeZoom, SourcePanel.maxCodeZoom),
   );
 
@@ -147,6 +156,7 @@ final class AppSettings {
     'stageCardScale': stageCardScale,
     'stageCardVisible': stageCardVisible,
     'codeZoom': codeZoom,
+    'chipLight': chipLight,
     'layouts': {for (final e in layouts.entries) e.key: e.value.toJson()},
   };
 }

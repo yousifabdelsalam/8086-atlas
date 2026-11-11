@@ -306,6 +306,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
             dirty: s.workspace.document.dirty,
             problems: s.logStore.unseenProblems,
             cardVisible: s.settings.settings.stageCardVisible,
+            chipLight: s.settings.settings.chipLight,
             actions: TopBarActions(
               onSpotlight: () {
                 stage.exit();
@@ -317,6 +318,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               onTheme: s.settings.cycleTheme,
               onSettings: widget.onOpenSettings,
               onToggleCard: _toggleCard,
+              onChipTheme: () => s.settings.update((x) => x.copyWith(chipLight: !x.chipLight)),
             ),
           ),
           if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
@@ -367,11 +369,17 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               stepIndex: s.chip.stepIndex,
               replayToken: s.chip.replayToken,
               speed: s.session.stepsPerSecond.clamp(0.5, 4),
+              light: s.settings.settings.chipLight,
             ),
           ),
           SizedBox(
             height: t.px(150),
-            child: JourneyStrip(entries: s.chip.journey, currentStep: snapshot.stepIndex, onSelect: s.chip.select),
+            child: JourneyStrip(
+              entries: s.chip.journey,
+              currentStep: snapshot.stepIndex,
+              onSelect: s.chip.select,
+              light: s.settings.settings.chipLight,
+            ),
           ),
         ],
       ),

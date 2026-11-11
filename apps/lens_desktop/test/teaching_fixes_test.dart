@@ -1,6 +1,6 @@
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
-import 'package:flutter/material.dart' show Scrollbar;
+import 'package:flutter/material.dart' show Scrollbar, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
@@ -188,6 +188,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(s.settings.settings.codeZoom, 1.0);
     expect(AppSettings.fromJson(const AppSettings(codeZoom: 1.7).toJson()).codeZoom, closeTo(1.7, 1e-9));
+  });
+
+  testWidgets('the stack panel shows the whole stack as one column', (tester) async {
+    final s = await _pump(tester, source: _noEnding);
+    for (var i = 0; i < 5; i++) {
+      s.session.step(); // … PUSH AX
+    }
+    await tester.pumpAndSettle();
+    final stack = find.byType(StackPanel);
+    Finder inStack(String text) => find.descendant(of: stack, matching: find.text(text));
+    // Oldest word (return to DOS) at the bottom, the pushed word above it at
+    // SP, and free slots filling the rest of the column.
+    expect(inStack('FFFE'), findsOneWidget);
+    expect(inStack('FFFC'), findsOneWidget);
+    expect(inStack('3456'), findsOneWidget);
+    expect(inStack('FFF0'), findsOneWidget);
+    expect(tester.getTopLeft(inStack('FFFC')).dy, lessThan(tester.getTopLeft(inStack('FFFE')).dy));
+    expect(tester.getSize(stack).height, greaterThan(600), reason: 'the stack has its own full column');
+  });
+
+  testWidgets('Chip View: dark by default, Light / Dark switch, Reset and speed in its bar', (tester) async {
+    final s = await _pump(tester, source: _noEnding);
+    for (var i = 0; i < 4; i++) {
+      s.session.step();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<ChipView>(find.byType(ChipView)).light, isFalse);
+    await tester.tap(find.text('Light'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(s.settings.settings.chipLight, isTrue);
+    expect(tester.widget<ChipView>(find.byType(ChipView)).light, isTrue);
+    s.chip
+      ..next() // PUSH AX: SP − 2
+      ..next(); //          SS:SP to the address bus
+    s.chip.next(); //       AX to memory
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/chip_view_light.png'));
+    await tester.pump(const Duration(milliseconds: 300));
+    final before = s.session.stepsPerSecond;
+    await tester.tap(find.text('+'));
+    await tester.pump();
+    expect(s.session.stepsPerSecond, greaterThan(before));
+    await tester.tap(find.text('Reset'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(s.session.snapshot.stepIndex, 0);
+    expect(s.chip.active, isTrue, reason: 'Chip View stays open after Reset');
+    await tester.tap(find.text('Dark'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(s.settings.settings.chipLight, isFalse);
+    await tester.pumpWidget(const SizedBox()); // stop the endless stream animation
   });
 
   test('new settings survive a save / load round trip', () {

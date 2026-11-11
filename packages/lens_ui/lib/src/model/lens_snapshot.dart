@@ -74,6 +74,7 @@ final class ProgramInfo {
     this.listing = const [],
     this.lineOf,
     this.labels = const {},
+    this.stackBottom = 0xFFFE,
   });
 
   static const empty = ProgramInfo(fileName: 'untitled.asm', formatLabel: 'COM · ORG 100h', byteCount: 0, errorCount: 0, rows: []);
@@ -95,6 +96,10 @@ final class ProgramInfo {
 
   /// Labels by CS offset.
   final Map<int, String> labels;
+
+  /// Offset of the oldest stack word (SS-relative): FFFE for a COM program
+  /// (the 0000 return word), the word below the initial SP for an EXE.
+  final int stackBottom;
 
   VariableInfo? variableAt(int physical) {
     for (final v in variables) {

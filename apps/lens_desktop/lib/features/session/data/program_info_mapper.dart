@@ -17,6 +17,7 @@ abstract final class ProgramInfoMapper {
     required LoadedProgram loaded,
     required String fileName,
     required String sourceText,
+    int initialSp = 0xFFFE,
   }) {
     final base = assembly.imageBase(loaded);
     final firstOffset = <int, int>{};
@@ -89,6 +90,9 @@ abstract final class ProgramInfoMapper {
             ),
       ],
       lineOf: (cs, ip) => assembly.lineAt(loaded, cs, ip),
+      // A COM program starts with SP on the pushed 0000 return word; an EXE
+      // starts with an empty stack, so its oldest word is just below SP.
+      stackBottom: loaded.format == ProgramFormat.com ? initialSp : (initialSp - 2) & 0xFFFF,
       labels: labels,
     );
   }

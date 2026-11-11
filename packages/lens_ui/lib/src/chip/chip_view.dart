@@ -8,26 +8,110 @@ import '../model/lens_snapshot.dart';
 import '../theme/lens_theme.dart';
 import 'chip_layout.dart';
 
-const _bg = Color(0xFF070B14);
-const _panel = Color(0xFF131C2E);
-const _border = Color(0xFF33415C);
-const _slate = Color(0xFF1D2939);
-const _text = Color(0xFFE9EDF3);
-const _muted = Color(0xFF98A2B3);
-const _green = Color(0xFF6CE9A6);
-const _cyan = Color(0xFF22CCEE);
-const _amber = Color(0xFFFDB022);
+/// Colours of Chip View. Dark by default (a "stage" for the data path); the
+/// light variant is for bright rooms and washed-out projectors.
+final class ChipPalette {
+  const ChipPalette({
+    required this.bg,
+    required this.panel,
+    required this.border,
+    required this.slate,
+    required this.text,
+    required this.muted,
+    required this.faint,
+    required this.green,
+    required this.cyan,
+    required this.amber,
+    required this.instruction,
+    required this.activeFill,
+    required this.feedFill,
+    required this.addressFill,
+    required this.stepNowBg,
+    required this.stepNowText,
+    required this.stepIdleBg,
+    required this.dark,
+  });
 
-Color _streamColor(StreamKind k) => switch (k) {
-  StreamKind.data => _green,
-  StreamKind.address => _cyan,
-  StreamKind.feed => _amber,
-};
+  static const darkPalette = ChipPalette(
+    bg: Color(0xFF070B14),
+    panel: Color(0xFF131C2E),
+    border: Color(0xFF33415C),
+    slate: Color(0xFF1D2939),
+    text: Color(0xFFE9EDF3),
+    muted: Color(0xFF98A2B3),
+    faint: Color(0xFF667085),
+    green: Color(0xFF6CE9A6),
+    cyan: Color(0xFF22CCEE),
+    amber: Color(0xFFFDB022),
+    instruction: Color(0xFF84ADFF),
+    activeFill: Color(0xFF0D2A1E),
+    feedFill: Color(0xFF2A2008),
+    addressFill: Color(0xFF0B2A33),
+    stepNowBg: Color(0xFFFFFFFF),
+    stepNowText: Color(0xFF0B1220),
+    stepIdleBg: Color(0xFF0B1220),
+    dark: true,
+  );
+
+  static const lightPalette = ChipPalette(
+    bg: Color(0xFFEEF1F6),
+    panel: Color(0xFFFFFFFF),
+    border: Color(0xFFC4CBD6),
+    slate: Color(0xFFD0D5DD),
+    text: Color(0xFF101828),
+    muted: Color(0xFF475467),
+    faint: Color(0xFF98A2B3),
+    green: Color(0xFF079455),
+    cyan: Color(0xFF0086C9),
+    amber: Color(0xFFDC6803),
+    instruction: Color(0xFF1A56DB),
+    activeFill: Color(0xFFD1FADF),
+    feedFill: Color(0xFFFEF0C7),
+    addressFill: Color(0xFFE0F2FE),
+    stepNowBg: Color(0xFF101828),
+    stepNowText: Color(0xFFFFFFFF),
+    stepIdleBg: Color(0xFFF2F4F7),
+    dark: false,
+  );
+
+  final Color bg;
+  final Color panel;
+  final Color border;
+  final Color slate;
+  final Color text;
+  final Color muted;
+  final Color faint;
+  final Color green;
+  final Color cyan;
+  final Color amber;
+  final Color instruction;
+  final Color activeFill;
+  final Color feedFill;
+  final Color addressFill;
+  final Color stepNowBg;
+  final Color stepNowText;
+  final Color stepIdleBg;
+  final bool dark;
+
+  Color stream(StreamKind k) => switch (k) {
+    StreamKind.data => green,
+    StreamKind.address => cyan,
+    StreamKind.feed => amber,
+  };
+}
 
 /// Chip View (key C): a simplified, labelled 8086 data path on a dark stage.
 /// Values travel as chips along "energy streams" built from the step trace.
 final class ChipView extends StatefulWidget {
-  const ChipView({super.key, required this.snapshot, required this.plan, required this.stepIndex, this.replayToken = 0, this.speed = 1.0});
+  const ChipView({
+    super.key,
+    required this.snapshot,
+    required this.plan,
+    required this.stepIndex,
+    this.replayToken = 0,
+    this.speed = 1.0,
+    this.light = false,
+  });
 
   final LensSnapshot snapshot;
   final DataPathPlan? plan;
@@ -37,11 +121,16 @@ final class ChipView extends StatefulWidget {
   final int replayToken;
   final double speed;
 
+  /// Light colours instead of the default dark stage.
+  final bool light;
+
   @override
   State<ChipView> createState() => _ChipViewState();
 }
 
 final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin {
+  ChipPalette get _c => widget.light ? ChipPalette.lightPalette : ChipPalette.darkPalette;
+
   /// Shifts the stream segments (transform-only animation, loops forever).
   late final AnimationController _phase = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
 
@@ -103,9 +192,9 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final receivingRow = _receivingStackRow(step);
 
     return LensTheme(
-      data: LensTheme.of(context).copyWith(scale: 1, kind: LensThemeKind.labDark),
+      data: LensTheme.of(context).copyWith(scale: 1, kind: widget.light ? LensThemeKind.projectorLight : LensThemeKind.labDark),
       child: ColoredBox(
-        color: _bg,
+        color: _c.bg,
         child: FittedBox(
           fit: BoxFit.contain,
           child: SizedBox.fromSize(
@@ -117,7 +206,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                   child: AnimatedBuilder(
                     animation: _phase,
                     builder: (context, _) => CustomPaint(
-                      painter: _BusPainter(step: step, phase: _phase.value, lite: lite, stackRowY: receivingRow),
+                      painter: _BusPainter(step: step, phase: _phase.value, lite: lite, stackRowY: receivingRow, palette: _c),
                     ),
                   ),
                 ),
@@ -166,7 +255,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     child: AnimatedBuilder(
                       animation: _travel,
                       builder: (context, _) => CustomPaint(
-                        painter: _ChipPainter(step: step, progress: _travel.value, stackRowY: receivingRow),
+                        painter: _ChipPainter(step: step, progress: _travel.value, stackRowY: receivingRow, palette: _c),
                       ),
                     ),
                   ),
@@ -196,6 +285,16 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     return null;
   }
 
+  /// True once this instruction's write to the stack has arrived: the step
+  /// that carries the value has played to its end, or a later step is on.
+  bool get _writeLanded {
+    final steps = widget.plan?.steps ?? const <PathStep>[];
+    final write = steps.indexWhere((st) => st.flows.any((f) => f.to == DataNode.stack && f.kind == StreamKind.data));
+    if (write < 0) return true;
+    final now = widget.stepIndex.clamp(0, steps.length - 1);
+    return now > write || (now == write && _travel.value >= 0.97);
+  }
+
   List<int> _stackOffsets() {
     final sp = widget.snapshot.registers.get16(Reg16.sp);
     final first = sp >= 2 ? sp - 2 : sp;
@@ -210,7 +309,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
       child: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: _border, width: 1.5),
+          border: Border.all(color: _c.border, width: 1.5),
         ),
         padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
         alignment: Alignment.topLeft,
@@ -219,11 +318,11 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
             Text(title, style: _t(18, weight: FontWeight.w700, spacing: 1.2)),
             const Spacer(),
             if (legend) ...[
-              _legend('DATA MOVING', _green),
+              _legend('DATA MOVING', _c.green),
               const SizedBox(width: 10),
-              _legend('ADDRESS', _cyan),
+              _legend('ADDRESS', _c.cyan),
               const SizedBox(width: 10),
-              _legend('USED FOR ADDRESS', _amber),
+              _legend('USED FOR ADDRESS', _c.amber),
             ],
           ],
         ),
@@ -245,30 +344,30 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     top: at.dy,
     child: Text(
       text,
-      style: _t(16, weight: FontWeight.w700, color: _muted, spacing: 1),
+      style: _t(16, weight: FontWeight.w700, color: _c.muted, spacing: 1),
     ),
   );
 
-  TextStyle _t(double size, {FontWeight weight = FontWeight.w500, Color color = _text, double? spacing}) => TextStyle(
+  TextStyle _t(double size, {FontWeight weight = FontWeight.w500, Color? color, double? spacing}) => TextStyle(
     fontFamily: LensFonts.sans,
     package: LensFonts.package,
     fontSize: size,
     fontWeight: weight,
-    color: color,
+    color: color ?? _c.text,
     letterSpacing: spacing,
   );
 
-  TextStyle _m(double size, {FontWeight weight = FontWeight.w700, Color color = _text}) =>
-      TextStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: size, fontWeight: weight, color: color);
+  TextStyle _m(double size, {FontWeight weight = FontWeight.w700, Color? color}) =>
+      TextStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: size, fontWeight: weight, color: color ?? _c.text);
 
-  Widget _box(Rect r, {required Widget child, Color border = _border, double width = 1.5, Color fill = _panel}) => Positioned.fromRect(
+  Widget _box(Rect r, {required Widget child, Color? border, double width = 1.5, Color? fill}) => Positioned.fromRect(
     rect: r,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
       decoration: BoxDecoration(
-        color: fill,
+        color: fill ?? _c.panel,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: border, width: width),
+        border: Border.all(color: border ?? _c.border, width: width),
       ),
       child: child,
     ),
@@ -288,18 +387,18 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
             children: [
               Text(
                 'CONTROL UNIT · INSTRUCTION DECODER',
-                style: _t(14, weight: FontWeight.w700, color: _muted, spacing: 0.8),
+                style: _t(14, weight: FontWeight.w700, color: _c.muted, spacing: 0.8),
               ),
               Text.rich(
                 TextSpan(
                   children: [
                     TextSpan(
                       text: opcode,
-                      style: _m(24, color: _muted),
+                      style: _m(24, color: _c.muted),
                     ),
                     TextSpan(
                       text: plan?.instruction ?? 'press Step',
-                      style: _m(26, color: const Color(0xFF84ADFF)),
+                      style: _m(26, color: _c.instruction),
                     ),
                   ],
                 ),
@@ -312,16 +411,16 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: i == widget.stepIndex ? const Color(0xFFFFFFFF) : const Color(0xFF0B1220),
+                  color: i == widget.stepIndex ? _c.stepNowBg : _c.stepIdleBg,
                   borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _border),
+                  border: Border.all(color: _c.border),
                 ),
                 child: Text(
                   '${i + 1} · ${plan.steps[i].label}${i < widget.stepIndex ? ' · done' : (i == widget.stepIndex ? ' · now' : '')}',
                   style: _t(
                     15,
                     weight: FontWeight.w600,
-                    color: i == widget.stepIndex ? const Color(0xFF0B1220) : (i < widget.stepIndex ? _text : _muted),
+                    color: i == widget.stepIndex ? _c.stepNowText : (i < widget.stepIndex ? _c.text : _c.muted),
                   ),
                 ),
               ),
@@ -368,13 +467,13 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final changed = widget.snapshot.changed;
     final reg = CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
     final was = changed[reg];
-    final border = feed ? _amber : (source || target || active ? _green : _border);
+    final border = feed ? _c.amber : (source || target || active ? _c.green : _c.border);
     final tag = source ? 'SOURCE' : (target ? 'RECEIVING' : (feed ? 'ADDRESS' : null));
     return _box(
       ChipLayout.boxes[n]!,
       border: border,
-      width: border == _border ? 1.5 : 3,
-      fill: feed ? const Color(0xFF2A2008) : (source || target ? const Color(0xFF0D2A1E) : _panel),
+      width: border == _c.border ? 1.5 : 3,
+      fill: feed ? _c.feedFill : (source || target ? _c.activeFill : _c.panel),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -386,7 +485,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                 Flexible(
                   child: Text(
                     _roles[n] ?? '',
-                    style: _t(14, color: _muted),
+                    style: _t(14, color: _c.muted),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -414,7 +513,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                   const SizedBox(width: 8),
                   Text(
                     'was ${Fmt.seg(was.oldValue)}',
-                    style: _t(14, weight: FontWeight.w600, color: _green),
+                    style: _t(14, weight: FontWeight.w600, color: _c.green),
                   ),
                 ],
               ],
@@ -434,7 +533,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     ];
     return _box(
       ChipLayout.boxes[DataNode.alu]!,
-      border: active ? _green : _border,
+      border: active ? _c.green : _c.border,
       width: active ? 3 : 1.5,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -449,7 +548,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
           ),
           Text(
             set.isEmpty ? 'flags unchanged' : 'flags: ${set.join(' · ')}',
-            style: _t(14, color: _muted),
+            style: _t(14, color: _c.muted),
             overflow: TextOverflow.ellipsis,
           ),
         ],
@@ -459,7 +558,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
   Widget _flags(bool active) => _box(
     ChipLayout.boxes[DataNode.flags]!,
-    border: active ? _green : _border,
+    border: active ? _c.green : _c.border,
     width: active ? 3 : 1.5,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -487,27 +586,27 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final parts = text?.split(' = ');
     return _box(
       ChipLayout.boxes[DataNode.adder]!,
-      border: active ? _cyan : _border,
+      border: active ? _c.cyan : _c.border,
       width: active ? 3 : 1.5,
-      fill: active ? const Color(0xFF0B2A33) : _panel,
+      fill: active ? _c.addressFill : _c.panel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'ADDRESS ADDER Σ · 20 BIT',
-            style: _t(14, weight: FontWeight.w700, color: _cyan, spacing: 0.8),
+            style: _t(14, weight: FontWeight.w700, color: _c.cyan, spacing: 0.8),
           ),
           const Spacer(),
           if (parts == null)
             Text(
               'segment × 10h + offset',
-              style: _m(20, weight: FontWeight.w500, color: _muted),
+              style: _m(20, weight: FontWeight.w500, color: _c.muted),
             )
           else ...[
             FittedBox(
               child: Text(parts.take(parts.length - 1).join(' = '), style: _m(20, weight: FontWeight.w500)),
             ),
-            Text('= ${parts.last}', style: _m(26, color: _cyan).copyWith(height: 1.1)),
+            Text('= ${parts.last}', style: _m(26, color: _c.cyan).copyWith(height: 1.1)),
           ],
         ],
       ),
@@ -522,21 +621,21 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: _panel,
+          color: _c.panel,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: active ? _green : _border, width: active ? 3 : 1.5),
+          border: Border.all(color: active ? _c.green : _c.border, width: active ? 3 : 1.5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               title,
-              style: _t(14, weight: FontWeight.w700, color: _muted, spacing: 0.8),
+              style: _t(14, weight: FontWeight.w700, color: _c.muted, spacing: 0.8),
             ),
             const Spacer(),
             Row(
               children: [
-                Text('… ', style: _m(20, color: _muted)),
+                Text('… ', style: _m(20, color: _c.muted)),
                 for (var i = 0; i < 9; i++) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -544,11 +643,17 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                       color: start + i >= highlightStart && start + i < highlightStart + highlightLength ? color : null,
                       borderRadius: BorderRadius.circular(5),
                     ),
-                    child: Text(Fmt.byte(mem.read8(start + i)), style: _m(20)),
+                    child: Text(
+                      Fmt.byte(mem.read8(start + i)),
+                      style: _m(
+                        20,
+                        color: start + i >= highlightStart && start + i < highlightStart + highlightLength ? const Color(0xFFFFFFFF) : null,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 6),
                 ],
-                Text('…', style: _m(20, color: _muted)),
+                Text('…', style: _m(20, color: _c.muted)),
               ],
             ),
           ],
@@ -583,7 +688,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
           false,
         );
       }
-      return _bytesRow('DATA · DS:0100', physicalAddress(ds, 0x103), -1, 0, _green, false);
+      return _bytesRow('DATA · DS:0100', physicalAddress(ds, 0x103), -1, 0, _c.green, false);
     }
     return _bytesRow(
       'DATA · ${name == null ? '' : '$name at '}${Fmt.segOff(access.segment, access.offset)}',
@@ -600,6 +705,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final sp = widget.snapshot.registers.get16(Reg16.sp);
     final offsets = _stackOffsets();
     final flow = step?.flows.where((f) => f.to == DataNode.stack && f.kind == StreamKind.data).firstOrNull;
+    final before = widget.snapshot.staged(registers: true, memory: false, flags: true).memory;
     return Stack(
       children: [
         Positioned(
@@ -607,7 +713,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
           top: 268,
           child: Text(
             'STACK · grows toward lower addresses',
-            style: _t(15, weight: FontWeight.w700, color: _muted, spacing: 0.6),
+            style: _t(15, weight: FontWeight.w700, color: _c.muted, spacing: 0.6),
           ),
         ),
         for (var i = 0; i < offsets.length; i++)
@@ -620,29 +726,50 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
               return Positioned.fromRect(
                 rect: r,
                 child: _DashedBox(
+                  palette: _c,
                   dashed: receiving,
-                  color: receiving ? _green : (isSp ? _amber : _border),
+                  color: receiving ? _c.green : (isSp ? _c.amber : _c.border),
                   child: Row(
                     children: [
                       SizedBox(
                         width: 56,
-                        child: Text(isSp ? 'SP ▸' : '', style: _m(16, color: _amber)),
+                        child: Text(isSp ? 'SP ▸' : '', style: _m(16, color: _c.amber)),
                       ),
                       SizedBox(
                         width: 90,
                         child: Text(
                           Fmt.seg(offsets[i]),
-                          style: _m(20, weight: FontWeight.w500, color: _muted),
+                          style: _m(20, weight: FontWeight.w500, color: _c.muted),
                         ),
                       ),
-                      Text('${Fmt.byte(value)} ${Fmt.byte(value >> 8)}', style: _m(26)),
+                      // Bytes in memory order (low first), then the word they
+                      // make. The receiving cell keeps its old bytes until the
+                      // value chip arrives.
+                      AnimatedBuilder(
+                        animation: _travel,
+                        builder: (context, _) {
+                          final landed = !receiving || _writeLanded;
+                          final shown = landed ? value : before.read16(ss, offsets[i]);
+                          return Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(text: '${Fmt.byte(shown)} ${Fmt.byte(shown >> 8)}', style: _m(26)),
+                                TextSpan(
+                                  text: '  = ${Fmt.seg(shown)}h',
+                                  style: _m(17, weight: FontWeight.w500, color: _c.muted),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Text(
                           receiving && flow != null
                               ? 'receiving ${flow.value}h'
                               : (offsets[i] == 0xFFFE && value == 0 ? 'return to DOS' : ''),
-                          style: _t(15, color: receiving ? _green : _muted),
+                          style: _t(15, color: receiving ? _c.green : _c.muted),
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -655,7 +782,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         Positioned(
           left: 1310,
           top: 500,
-          child: Text('Low byte is stored first, high byte after it', style: _t(14, color: _muted)),
+          child: Text('Low byte is stored first, high byte after it', style: _t(14, color: _c.muted)),
         ),
       ],
     );
@@ -665,13 +792,13 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final p = widget.snapshot.trace?.portAccesses.firstOrNull;
     return _box(
       ChipLayout.boxes[DataNode.ports]!,
-      border: active ? _green : _border,
+      border: active ? _c.green : _c.border,
       width: active ? 3 : 1.5,
       child: Row(
         children: [
           Text(
             'I/O PORTS',
-            style: _t(15, weight: FontWeight.w700, color: _muted, spacing: 0.8),
+            style: _t(15, weight: FontWeight.w700, color: _c.muted, spacing: 0.8),
           ),
           const SizedBox(width: 16),
           Text(
@@ -689,20 +816,20 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final text = step?.decoderText ?? _lastAddressStep?.decoderText;
     return _box(
       ChipLayout.decoder,
-      border: text == null ? _border : _cyan,
+      border: text == null ? _c.border : _c.cyan,
       width: text == null ? 1.5 : 3,
-      fill: text == null ? _panel : const Color(0xFF0B2A33),
+      fill: text == null ? _c.panel : _c.addressFill,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             'ADDRESS DECODER',
-            style: _t(14, weight: FontWeight.w700, color: _cyan, spacing: 0.8),
+            style: _t(14, weight: FontWeight.w700, color: _c.cyan, spacing: 0.8),
           ),
           const Spacer(),
           Text(
             text ?? 'waiting for an address',
-            style: _m(22, weight: FontWeight.w600, color: text == null ? _muted : _text),
+            style: _m(22, weight: FontWeight.w600, color: text == null ? _c.muted : _c.text),
           ),
         ],
       ),
@@ -712,27 +839,29 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
 /// A rounded box whose border can be dashed (the receiving stack cell).
 final class _DashedBox extends StatelessWidget {
-  const _DashedBox({required this.child, required this.color, this.dashed = false});
+  const _DashedBox({required this.child, required this.color, required this.palette, this.dashed = false});
+  final ChipPalette palette;
   final Widget child;
   final Color color;
   final bool dashed;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _DashPainter(color, dashed),
+    painter: _DashPainter(color, dashed, palette),
     child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: child),
   );
 }
 
 final class _DashPainter extends CustomPainter {
-  _DashPainter(this.color, this.dashed);
+  _DashPainter(this.color, this.dashed, this._c);
+  final ChipPalette _c;
   final Color color;
   final bool dashed;
 
   @override
   void paint(Canvas canvas, Size size) {
     final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
-    canvas.drawRRect(rrect, Paint()..color = dashed && color == _green ? const Color(0xFF0D2A1E) : _panel);
+    canvas.drawRRect(rrect, Paint()..color = dashed && color == _c.green ? _c.activeFill : _c.panel);
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = dashed ? 3 : 1.5
@@ -748,14 +877,17 @@ final class _DashPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DashPainter old) => old.color != color || old.dashed != dashed;
+  bool shouldRepaint(_DashPainter old) => old.color != color || old.dashed != dashed || old._c != _c;
 }
 
 /// Idle buses as dark slate bars; the current step's routes as energy
 /// streams (repeating 56 px segments shifted by [phase]) with a soft glow
 /// made of wider low-opacity strokes.
 final class _BusPainter extends CustomPainter {
-  _BusPainter({required this.step, required this.phase, required this.lite, required this.stackRowY});
+  _BusPainter({required this.step, required this.phase, required this.lite, required this.stackRowY, required this.palette});
+
+  final ChipPalette palette;
+  ChipPalette get _c => palette;
 
   final PathStep? step;
   final double phase;
@@ -765,7 +897,7 @@ final class _BusPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final slate = Paint()
-      ..color = _slate
+      ..color = _c.slate
       ..strokeCap = StrokeCap.round;
     // Internal data bus.
     canvas.drawRRect(
@@ -777,7 +909,7 @@ final class _BusPainter extends CustomPainter {
     );
     // Stubs from every block to the bus.
     final stub = Paint()
-      ..color = _slate
+      ..color = _c.slate
       ..strokeWidth = 6
       ..style = PaintingStyle.stroke;
     for (final n in const [
@@ -805,7 +937,7 @@ final class _BusPainter extends CustomPainter {
     if (s == null) return;
     for (final f in s.flows) {
       final path = _route(f);
-      _stream(canvas, path, _streamColor(f.kind), width: f.kind == StreamKind.feed ? 5 : 12);
+      _stream(canvas, path, _c.stream(f.kind), width: f.kind == StreamKind.feed ? 5 : 12);
     }
   }
 
@@ -848,7 +980,8 @@ final class _BusPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BusPainter old) => old.phase != phase || !identical(old.step, step) || old.lite != lite || old.stackRowY != stackRowY;
+  bool shouldRepaint(_BusPainter old) =>
+      old.phase != phase || !identical(old.step, step) || old.lite != lite || old.stackRowY != stackRowY || old.palette != palette;
 }
 
 /// The route a flow takes on the diagram.
@@ -865,7 +998,10 @@ Path routeFor(PathFlow f, double? stackRowY) => switch (f.kind) {
 
 /// White value chips travelling along the active streams.
 final class _ChipPainter extends CustomPainter {
-  _ChipPainter({required this.step, required this.progress, required this.stackRowY});
+  _ChipPainter({required this.step, required this.progress, required this.stackRowY, required this.palette});
+
+  final ChipPalette palette;
+  ChipPalette get _c => palette;
 
   final PathStep? step;
   final double progress;
@@ -883,7 +1019,7 @@ final class _ChipPainter extends CustomPainter {
       final stop = ChipLayout.chipStop(f, metric.length, stackRowY);
       final onPath = metric.getTangentForOffset(stop * t)?.position;
       if (onPath == null) continue;
-      final color = _streamColor(f.kind);
+      final color = _c.stream(f.kind);
       // The chip rides just below the stream, tied to it by a short line,
       // so it never hides labels or box contents.
       const drop = Offset(0, 44);
@@ -927,13 +1063,15 @@ final class _ChipPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ChipPainter old) => old.progress != progress || !identical(old.step, step);
+  bool shouldRepaint(_ChipPainter old) => old.progress != progress || !identical(old.step, step) || old.palette != palette;
 }
 
 /// The data journey strip: one card per data transfer. The current card is
 /// green, earlier ones grey, later ones dashed. Tap a card to seek there.
 final class JourneyStrip extends StatefulWidget {
-  const JourneyStrip({super.key, required this.entries, required this.currentStep, required this.onSelect});
+  const JourneyStrip({super.key, required this.entries, required this.currentStep, required this.onSelect, this.light = false});
+
+  final bool light;
 
   final List<JourneyEntry> entries;
   final int currentStep;
@@ -944,6 +1082,8 @@ final class JourneyStrip extends StatefulWidget {
 }
 
 final class _JourneyStripState extends State<JourneyStrip> {
+  ChipPalette get _c => widget.light ? ChipPalette.lightPalette : ChipPalette.darkPalette;
+
   final _scroll = ScrollController();
 
   @override
@@ -983,7 +1123,7 @@ final class _JourneyStripState extends State<JourneyStrip> {
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     return Container(
-      color: _bg,
+      color: _c.bg,
       padding: EdgeInsets.fromLTRB(t.px(24), t.px(8), t.px(24), t.px(12)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -992,16 +1132,16 @@ final class _JourneyStripState extends State<JourneyStrip> {
             children: [
               Text(
                 'Data journey in this program',
-                style: t.sans(18, weight: FontWeight.w700, color: _text),
+                style: t.sans(18, weight: FontWeight.w700, color: _c.text),
               ),
               const Spacer(),
-              Text('pick any step to replay its flow through the chip', style: t.sans(14, color: _muted)),
+              Text('pick any step to replay its flow through the chip', style: t.sans(14, color: _c.muted)),
             ],
           ),
           SizedBox(height: t.px(8)),
           Expanded(
             child: widget.entries.isEmpty
-                ? Text('No data has moved yet.', style: t.sans(16, color: _muted))
+                ? Text('No data has moved yet.', style: t.sans(16, color: _c.muted))
                 : ListView.separated(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
@@ -1011,7 +1151,7 @@ final class _JourneyStripState extends State<JourneyStrip> {
                       final e = widget.entries[i];
                       final now = e.step == widget.currentStep;
                       final done = e.step < widget.currentStep;
-                      final color = now ? _green : (done ? _muted : const Color(0xFF667085));
+                      final color = now ? _c.green : (done ? _c.muted : _c.faint);
                       return GestureDetector(
                         onTap: () => widget.onSelect(e.step),
                         child: MouseRegion(
@@ -1019,8 +1159,9 @@ final class _JourneyStripState extends State<JourneyStrip> {
                           child: SizedBox(
                             width: t.px(360),
                             child: _DashedBox(
+                              palette: _c,
                               dashed: !now && !done,
-                              color: now ? _green : _border,
+                              color: now ? _c.green : _c.border,
                               child: Padding(
                                 padding: EdgeInsets.symmetric(vertical: t.px(6)),
                                 child: Column(
@@ -1033,7 +1174,7 @@ final class _JourneyStripState extends State<JourneyStrip> {
                                     ),
                                     Text(
                                       e.instruction,
-                                      style: t.mono(20, color: now ? _text : _muted),
+                                      style: t.mono(20, color: now ? _c.text : _c.muted),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     Text(

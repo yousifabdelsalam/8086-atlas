@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/widgets.dart';
@@ -340,15 +342,75 @@ final class HexGrid extends StatelessWidget {
 
 /// The stack: words around SS:SP, highest address at the bottom. The SP row is
 /// violet; the slot the next PUSH will fill is dashed with a note.
-final class StackPanel extends StatelessWidget {
-  const StackPanel({super.key, required this.snapshot, this.rows = 5, this.large = false, this.action});
+/// The whole stack as one column: free slots above, SP, and every word
+/// pushed so far down to the oldest one (the program's stack bottom). Fills
+/// its height with more free slots; scrolls (keeping SP in view) when the
+/// stack is deeper than the panel.
+final class StackPanel extends StatefulWidget {
+  const StackPanel({super.key, required this.snapshot, this.rows = 4, this.large = false, this.action});
 
   final LensSnapshot snapshot;
 
   /// Extra control in the title row (the projector's Stack/Screen switch).
   final Widget? action;
+
+  /// Fewest rows shown (more appear when there is room).
   final int rows;
   final bool large;
+
+  /// Deeper than this, SP is not on a real stack (it wrapped or was loaded
+  /// with an odd value): only a window around SP is shown.
+  static const maxDepth = 512;
+
+  @override
+  State<StackPanel> createState() => _StackPanelState();
+}
+
+final class _StackPanelState extends State<StackPanel> {
+  final ScrollController _scroll = ScrollController();
+  int? _lastSp;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  LensSnapshot get snapshot => widget.snapshot;
+  bool get large => widget.large;
+
+  /// Offsets top to bottom (lowest address first), and the index of SP.
+  (List<int>, int) _offsets(int sp, int fit) {
+    final bottom = snapshot.program.stackBottom;
+    final depth = ((bottom - sp) & 0xFFFF) ~/ 2;
+    final used = depth <= StackPanel.maxDepth && sp <= bottom ? depth + 1 : 2;
+    final free = math.max(2, math.max(widget.rows, fit) - used);
+    final out = <int>[
+      for (var i = free; i > 0; i--)
+        if (sp - 2 * i >= 0) sp - 2 * i,
+    ];
+    final spIndex = out.length;
+    for (var i = 0; i < used; i++) {
+      final o = sp + 2 * i;
+      if (o > 0xFFFF) break;
+      out.add(o);
+    }
+    return (out, spIndex);
+  }
+
+  void _keepSpVisible(int spIndex, double rowHeight) {
+    if (!_scroll.hasClients) return;
+    final view = _scroll.position.viewportDimension;
+    final target = spIndex * rowHeight;
+    final current = _scroll.offset;
+    if (target < current || target + rowHeight * 2 > current + view) {
+      _scroll.animateTo(
+        (target - rowHeight * 2).clamp(0.0, _scroll.position.maxScrollExtent),
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -357,26 +419,33 @@ final class StackPanel extends StatelessWidget {
     final regs = snapshot.registers;
     final ss = regs.seg(SegReg.ss);
     final sp = regs.get16(Reg16.sp);
-    final top = sp > 0xFFFE - 2 ? 0xFFFE : (sp + 2 > 0xFFFE ? 0xFFFE : sp + 2);
-    final offsets = <int>[];
-    var o = top;
-    for (var i = 0; i < rows && o >= 0; i++) {
-      offsets.insert(0, o);
-      o -= 2;
-    }
     final next = snapshot.nextInstruction ?? '';
     final nextPush = next.startsWith('PUSH') || next.startsWith('CALL') || next.startsWith('INT');
+    final rowHeight = t.px(large ? 64 : 54);
     return LensPanel(
       title: 'Stack',
       trailing:
-          action ??
+          widget.action ??
           Text(
             'SS:SP = ${Fmt.segOff(ss, sp)} · grows downward',
             style: t.sans(14, color: p.muted),
             overflow: TextOverflow.ellipsis,
           ),
-      child: Column(
-        children: [for (final off in offsets) Expanded(child: _row(t, off, sp, ss, nextPush && off == ((sp - 2) & 0xFFFF), next))],
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final fit = (box.maxHeight / rowHeight).floor();
+          final (offsets, spIndex) = _offsets(sp, fit);
+          if (sp != _lastSp) {
+            _lastSp = sp;
+            WidgetsBinding.instance.addPostFrameCallback((_) => _keepSpVisible(spIndex, rowHeight));
+          }
+          return ListView.builder(
+            controller: _scroll,
+            itemExtent: rowHeight,
+            itemCount: offsets.length,
+            itemBuilder: (context, i) => _row(t, offsets[i], sp, ss, nextPush && offsets[i] == ((sp - 2) & 0xFFFF), next),
+          );
+        },
       ),
     );
   }
