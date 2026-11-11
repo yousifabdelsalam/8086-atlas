@@ -32,6 +32,16 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   bool _blank = false;
   int _lastStep = -1;
 
+  /// The opened program (last file or the golden example) is assembled and
+  /// loaded right away, so the projector is ready without pressing F5.
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !AppScope.of(context).session.loaded) _assembleAndLoad();
+    });
+  }
+
   @override
   void dispose() {
     _focus.dispose();

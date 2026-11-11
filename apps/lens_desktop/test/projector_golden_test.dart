@@ -96,6 +96,23 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('the opened program is assembled on startup (no F5 needed)', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1920, 1080)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final services = testServices();
+    addTearDown(services.dispose);
+    await tester.runAsync(() => services.workspace.loadExample('lecture06_addressing.asm'));
+    expect(services.session.loaded, isFalse);
+    await tester.pumpWidget(LensDesktopApp(services: services));
+    await tester.pump();
+    await tester.pump();
+    expect(services.session.loaded, isTrue);
+    expect(services.session.snapshot.nextInstruction, 'MOV AX, 1234h');
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('arrow keys step forward and back everywhere', (tester) async {
     final services = await pumpGolden(tester); // at step 4
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
