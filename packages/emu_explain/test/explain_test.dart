@@ -254,4 +254,32 @@ void main() {
       }
     }
   });
+
+  group('movement', () {
+    test('ALU flags fly into their own cells; SP and jump targets fly too', () {
+      final (m, ex) = _load('ORG 100h\nMOV AL, 7Fh\nADD AL, 1\nPUSH AX\nJMP done\nNOP\ndone: RET');
+      _step(m);
+      final add = ex.beats(_step(m));
+      final flags = add.byKind(BeatKind.flags)!;
+      expect(flags.flights.map((f) => f.to), containsAll(['flags.OF', 'flags.SF', 'flags.AF']));
+      expect(flags.flights.every((f) => f.from == Anchors.alu), isTrue);
+      final push = ex.beats(_step(m));
+      final spMinus = push.beats[1];
+      expect(spMinus.flights.single.to, 'reg.SP');
+      expect(spMinus.flights.single.value, 'FFFC');
+      final jmp = ex.beats(_step(m));
+      expect(jmp.byKind(BeatKind.jump)!.flights.single.to, Anchors.pairCode);
+    });
+
+    test('a printed character flies onto the screen', () {
+      final (m, ex) = _load("ORG 100h\nMOV AH, 0Eh\nMOV AL, 'A'\nINT 10h\nRET");
+      _step(m);
+      _step(m);
+      final service = ex.beats(_step(m)).byKind(BeatKind.service)!;
+      expect(service.flights.single.value, "'A'");
+      expect(service.flights.single.from, 'reg.AX.lo');
+      expect(service.flights.single.to, Anchors.screen);
+    });
+  });
 }
+

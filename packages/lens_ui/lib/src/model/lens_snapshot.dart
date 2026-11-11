@@ -146,6 +146,8 @@ final class LensSnapshot {
     this.breakpoints = const {},
     this.memoryStart,
     this.revision = 0,
+    this.pendingRegisters = false,
+    this.pendingFlags = false,
   });
 
   final ProgramInfo program;
@@ -172,13 +174,59 @@ final class LensSnapshot {
   /// Bumps on every change so widgets can rebuild cheaply.
   final int revision;
 
+  /// Stage Mode: the step's register writes have not "landed" yet, so the
+  /// registers show their old values and no CHANGED chips.
+  final bool pendingRegisters;
+
+  /// Stage Mode: the flags have not been updated yet.
+  final bool pendingFlags;
+
+  /// The snapshot as it looks part-way through a step in Stage Mode: values
+  /// that have not landed are shown as they were *before* the step, so a
+  /// value never appears in its destination before its flight arrives.
+  LensSnapshot staged({required bool registers, required bool memory, required bool flags}) {
+    final t = trace;
+    if (t == null || (registers && memory && flags)) return this;
+    var regs = this.registers;
+    if (!registers || !flags) {
+      final values = {for (final r in CpuRegister.values) r: this.registers[r]};
+      if (!registers) {
+        for (final w in t.regWrites) {
+          values[w.register] = w.oldValue;
+        }
+      }
+      if (!flags) values[CpuRegister.flags] = t.flags.before;
+      regs = RegisterSnapshot.fromMap(values);
+    }
+    final writes = memory ? const <MemAccess>[] : t.memAccesses.where((a) => a.kind == AccessKind.write).toList();
+    return LensSnapshot(
+      program: program,
+      registers: regs,
+      memory: writes.isEmpty ? this.memory : _BeforeWrites(this.memory, writes),
+      status: status,
+      stepIndex: stepIndex,
+      totalSteps: totalSteps,
+      trace: trace,
+      insight: insight,
+      plan: plan,
+      nextInstruction: nextInstruction,
+      ranLine: ranLine,
+      nextLine: nextLine,
+      breakpoints: breakpoints,
+      memoryStart: memoryStart,
+      revision: revision,
+      pendingRegisters: !registers,
+      pendingFlags: !flags,
+    );
+  }
+
   bool get waitingForKey => status.state == MachineState.waitingForKey;
 
   int get csIp => physicalAddress(registers.seg(SegReg.cs), registers.ip);
   int get ssSp => physicalAddress(registers.seg(SegReg.ss), registers.get16(Reg16.sp));
 
   /// Registers changed by the last step.
-  Map<CpuRegister, RegWrite> get changed => {
+  Map<CpuRegister, RegWrite> get changed => pendingRegisters ? const {} : {
         for (final w in trace?.regWrites ?? const <RegWrite>[]) w.register: w,
       };
 
@@ -197,4 +245,30 @@ final class LensSnapshot {
     }
     return out;
   }
+}
+
+/// Memory with a step's writes undone (their old bytes), for [LensSnapshot.staged].
+final class _BeforeWrites implements MemoryView {
+  _BeforeWrites(this._live, List<MemAccess> writes) {
+    // Apply in reverse so the oldest value of a byte written twice wins.
+    for (final w in writes.reversed) {
+      for (var i = 0; i < w.oldBytes.length; i++) {
+        _old[(w.physical + i) & 0xFFFFF] = w.oldBytes[i];
+      }
+    }
+  }
+
+  final MemoryView _live;
+  final Map<int, int> _old = {};
+
+  @override
+  int read8(int physical) => _old[physical & 0xFFFFF] ?? _live.read8(physical);
+
+  @override
+  int read16(int segment, int offset) =>
+      read8(physicalAddress(segment, offset)) | (read8(physicalAddress(segment, offset + 1)) << 8);
+
+  @override
+  Uint8List readRange(int physical, int length) =>
+      Uint8List.fromList([for (var i = 0; i < length; i++) read8(physical + i)]);
 }

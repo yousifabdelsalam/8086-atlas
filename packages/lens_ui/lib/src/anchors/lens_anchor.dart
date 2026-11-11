@@ -1,21 +1,19 @@
 import 'package:flutter/widgets.dart';
 
-/// Keeps one [GlobalKey] per anchor id so overlays (Stage Mode light hole,
-/// flights) can find the on-screen rectangle of any element at any moment.
+/// Maps anchor ids to the widgets currently showing them, so overlays (Stage
+/// Mode light hole, flights) can find the on-screen rectangle of any element
+/// at any moment.
 ///
-/// Each id has one owner at a time; a second widget asking for the same id is
-/// simply not anchored (never a duplicate-key crash).
+/// Every [LensAnchor] owns its own [GlobalKey] for its whole life; the
+/// registry only records which anchor currently shows an id. The latest
+/// claim wins, and a release only removes the entry if the releasing anchor
+/// still holds it. That makes the order of rebuilds irrelevant: when rows of
+/// a grid shift and widgets swap ids within one frame, every id still ends up
+/// registered (and two widgets can never share a key).
 final class AnchorRegistry {
   final Map<String, ({GlobalKey key, Object owner})> _entries = {};
 
-  GlobalKey? claim(String id, Object owner) {
-    final existing = _entries[id];
-    if (existing != null && !identical(existing.owner, owner)) return null;
-    if (existing != null) return existing.key;
-    final key = GlobalKey(debugLabel: id);
-    _entries[id] = (key: key, owner: owner);
-    return key;
-  }
+  void register(String id, Object owner, GlobalKey key) => _entries[id] = (key: key, owner: owner);
 
   void release(String id, Object owner) {
     if (identical(_entries[id]?.owner, owner)) _entries.remove(id);
@@ -89,8 +87,9 @@ final class LensAnchor extends StatefulWidget {
 }
 
 final class _LensAnchorState extends State<LensAnchor> {
+  /// This anchor's own key, stable for its whole life.
+  final GlobalKey _key = GlobalKey();
   AnchorRegistry? _registry;
-  GlobalKey? _key;
   String? _id;
 
   @override
@@ -111,7 +110,7 @@ final class _LensAnchorState extends State<LensAnchor> {
     if (_id != null) _registry?.release(_id!, this);
     _registry = registry;
     _id = widget.id;
-    _key = registry?.claim(widget.id, this);
+    registry?.register(widget.id, this, _key);
   }
 
   @override
@@ -121,8 +120,5 @@ final class _LensAnchorState extends State<LensAnchor> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final key = _key;
-    return key == null ? widget.child : KeyedSubtree(key: key, child: widget.child);
-  }
+  Widget build(BuildContext context) => KeyedSubtree(key: _key, child: widget.child);
 }

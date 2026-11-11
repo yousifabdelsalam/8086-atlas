@@ -180,6 +180,12 @@ final class _Run implements ExprContext {
   Value? _entry;
   bool _ended = false;
 
+  /// Last instruction emitted (emit pass), to warn about programs that
+  /// never end.
+  (String, SourceLine)? _lastInstruction;
+
+  static const _endings = {'RET', 'RETN', 'RETF', 'IRET', 'HLT', 'JMP', 'INT'};
+
   // Emit-pass output.
   final Map<String, Uint8List> _bytes = {};
   final List<(String, int)> _relocations = [];
@@ -220,6 +226,23 @@ final class _Run implements ExprContext {
       }
       _computeLayout();
     }
+    _checkProgramEnd();
+  }
+
+  /// A program whose last instruction is not RET/INT/JMP/HLT keeps running
+  /// into whatever bytes follow (often 00 00 = ADD [BX+SI], AL).
+  void _checkProgramEnd() {
+    final last = _lastInstruction;
+    if (last == null || _endings.contains(last.$1)) return;
+    _warn(
+      last.$2,
+      'asm.no_program_end',
+      'The program has no ending: after this line the CPU keeps running '
+          'whatever bytes come next.',
+      hint: _settings.format == ProgramFormat.exe
+          ? 'End it with MOV AH, 4Ch then INT 21h.'
+          : 'End it with RET (or MOV AH, 4Ch then INT 21h).',
+    );
   }
 
   /// Records what every name *is* (variable of size n, label, constant…)
@@ -732,6 +755,7 @@ final class _Run implements ExprContext {
       operandTexts: texts,
     );
     final encoded = _encoder.encode(upper, operands, ctx);
+    if (_mode == _Mode.emit) _lastInstruction = (upper, sl);
     if (encoded.needsLongJcc) needLong.add(index);
     if (_settings.format == ProgramFormat.com &&
         _mode == _Mode.emit &&

@@ -274,7 +274,7 @@ final class FlagsStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final p = t.palette;
-    final changed = snapshot.trace?.flags.changed ?? 0;
+    final changed = snapshot.pendingFlags ? 0 : (snapshot.trace?.flags.changed ?? 0);
     return LensPanel(
       title: 'Flags',
       trailing: Text(changed == 0 ? 'unchanged by last instruction' : 'green = just changed',

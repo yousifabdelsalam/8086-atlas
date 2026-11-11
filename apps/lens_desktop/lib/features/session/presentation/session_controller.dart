@@ -79,7 +79,9 @@ final class SessionController extends ChangeNotifier {
         _message = 'Waiting for a key: type it now';
         return false;
       case StepStopped(:final status):
-        _message = 'The program has stopped ($status). Reset to run again.';
+        _message = status.state == MachineState.faulted && status.message != null
+            ? status.message
+            : 'The program has stopped ($status). Reset to run again.';
         return false;
       case StepFailed(:final failure):
         _message = '${failure.message} (details in Settings → Diagnostics)';

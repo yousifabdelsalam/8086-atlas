@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:lens_ui/lens_ui.dart';
 
 import '../../core/di/app_scope.dart';
+import '../settings/domain/app_settings.dart';
 import '../workspace/presentation/code_editor.dart';
 import 'top_bar.dart';
 
@@ -85,6 +86,12 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     setState(() => _view = _View.full);
     s.chip.exit();
     s.stage.toggle(reducedMotion: MediaQuery.of(context).disableAnimations);
+  }
+
+  /// Shows or hides the Stage Mode caption card (H); remembered in settings.
+  void _toggleCard() {
+    final settings = AppScope.of(context).settings;
+    settings.update((x) => x.copyWith(stageCardVisible: !x.stageCardVisible));
   }
 
   void _toggleChip() {
@@ -206,6 +213,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         _toggleChip();
       case LogicalKeyboardKey.keyB:
         setState(() => _blank = !_blank);
+      case LogicalKeyboardKey.keyH when s.stage.active:
+        _toggleCard();
       case LogicalKeyboardKey.keyE:
         setState(() => _editing = true);
       default:
@@ -233,7 +242,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       autofocus: true,
       onKeyEvent: _onKey,
       child: ListenableBuilder(
-        listenable: Listenable.merge([s.session, s.stage, s.chip, s.workspace, s.logStore]),
+        listenable: Listenable.merge([s.session, s.stage, s.chip, s.workspace, s.logStore, s.settings]),
         builder: (context, _) {
           final snapshot = s.session.snapshot;
           _autoSwitchBottomRight(snapshot);
@@ -295,6 +304,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           fileName: s.workspace.document.name,
           dirty: s.workspace.document.dirty,
           problems: s.logStore.unseenProblems,
+          cardVisible: s.settings.settings.stageCardVisible,
           actions: TopBarActions(
             onSpotlight: () {
               stage.exit();
@@ -305,6 +315,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
             onChip: _toggleChip,
             onTheme: s.settings.cycleTheme,
             onSettings: widget.onOpenSettings,
+            onToggleCard: _toggleCard,
           ),
         ),
         if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
@@ -322,6 +333,11 @@ final class _ProjectorPageState extends State<ProjectorPage> {
                   motion: stage.motion,
                   speed: s.session.stepsPerSecond.clamp(0.5, 4),
                   replayToken: stage.replayToken,
+                  onLanded: stage.landed,
+                  cardVisible: s.settings.settings.stageCardVisible,
+                  cardScale: s.settings.settings.stageCardScale,
+                  onCardScale: (v) => s.settings.update((x) => x.copyWith(stageCardScale: v)),
+                  onHideCard: _toggleCard,
                 ),
               ),
           ]),
@@ -372,56 +388,78 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     );
   }
 
+  /// The projector grid built from the visible panels only. Each column keeps
+  /// its proportions (640 / 680 / 520 and rows 650 / 278), so with everything
+  /// shown the rows line up exactly; a column with nothing visible disappears
+  /// and the others take its width.
   Widget _grid(BuildContext context, LensSnapshot snapshot, double gap) {
     final s = AppScope.of(context);
-    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(flex: 640, child: _left(context, snapshot)),
-      SizedBox(width: gap),
-      Expanded(
-        flex: 680 + 520,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Expanded(
-            flex: 650,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(flex: 680, child: RegistersPanel(snapshot: snapshot)),
-              SizedBox(width: gap),
-              Expanded(
-                flex: 520,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  SizedBox(height: LensTheme.of(context).px(132), child: FlagsStrip(snapshot: snapshot)),
-                  SizedBox(height: gap),
-                  Expanded(
-                    child: InsightCard(
-                      snapshot: snapshot,
-                      running: s.stage.active,
-                      onPredict: snapshot.nextInstruction == null
-                          ? null
-                          : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
-                    ),
-                  ),
-                ]),
-              ),
-            ]),
-          ),
-          SizedBox(height: gap),
-          Expanded(
-            flex: 278,
-            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Expanded(
-                flex: 680,
-                child: MemoryPanel(
-                  snapshot: snapshot,
-                  nextLength: s.session.nextLength,
-                  onSpotlight: () => setState(() => _view = _View.spotlight),
-                ),
-              ),
-              SizedBox(width: gap),
-              Expanded(flex: 520, child: _bottomRightPanel(context, snapshot)),
-            ]),
-          ),
-        ]),
-      ),
-    ]);
+    final t = LensTheme.of(context);
+    final shown = s.settings.settings;
+    // In Stage Mode the panels show values only once their flight has landed.
+    final staged = s.stage.active
+        ? snapshot.staged(
+            registers: s.stage.revealRegisters,
+            memory: s.stage.revealMemory,
+            flags: s.stage.revealFlags,
+          )
+        : snapshot;
+
+    Widget column(List<(int, Widget)> parts) {
+      final children = <Widget>[];
+      for (final (flex, child) in parts) {
+        if (children.isNotEmpty) children.add(SizedBox(height: gap));
+        children.add(Expanded(flex: flex, child: child));
+      }
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
+    }
+
+    final insight = InsightCard(
+      snapshot: snapshot,
+      running: s.stage.active,
+      onPredict: snapshot.nextInstruction == null
+          ? null
+          : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
+    );
+    final rightTop = <Widget>[
+      if (shown.shows(MainPanel.flags))
+        shown.shows(MainPanel.insight)
+            ? SizedBox(height: t.px(132), child: FlagsStrip(snapshot: staged))
+            : Expanded(child: Align(alignment: Alignment.topCenter, child: SizedBox(height: t.px(132), child: FlagsStrip(snapshot: staged)))),
+      if (shown.shows(MainPanel.flags) && shown.shows(MainPanel.insight)) SizedBox(height: gap),
+      if (shown.shows(MainPanel.insight)) Expanded(child: insight),
+    ];
+
+    final columns = <(int, Widget)>[
+      if (shown.shows(MainPanel.source)) (640, _left(context, snapshot)),
+      if (shown.shows(MainPanel.registers) || shown.shows(MainPanel.memory))
+        (680, column([
+          if (shown.shows(MainPanel.registers)) (650, RegistersPanel(snapshot: staged)),
+          if (shown.shows(MainPanel.memory))
+            (278, MemoryPanel(
+              snapshot: staged,
+              nextLength: s.session.nextLength,
+              onSpotlight: () => setState(() => _view = _View.spotlight),
+            )),
+        ])),
+      if (rightTop.isNotEmpty || shown.shows(MainPanel.stack))
+        (520, column([
+          if (rightTop.isNotEmpty) (650, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rightTop)),
+          if (shown.shows(MainPanel.stack)) (278, _bottomRightPanel(context, staged)),
+        ])),
+    ];
+    if (columns.isEmpty) {
+      return Center(
+        child: Text('Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
+            style: t.sans(22, color: t.palette.muted)),
+      );
+    }
+    final row = <Widget>[];
+    for (final (flex, child) in columns) {
+      if (row.isNotEmpty) row.add(SizedBox(width: gap));
+      row.add(Expanded(flex: flex, child: child));
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: row);
   }
 
   Widget _bottomRightPanel(BuildContext context, LensSnapshot snapshot) {

@@ -24,6 +24,7 @@ final class MachineSession implements EmulatorSession {
   Explainer _explainer = const Explainer();
   int? _total;
   bool _loaded = false;
+  LoadedProgram? _image;
   final Set<int> _breakpoints = {};
   LensSnapshot? _cache;
   int _revision = 0;
@@ -59,6 +60,7 @@ final class MachineSession implements EmulatorSession {
         _logger.failure(failure);
         _loaded = false;
       case Ok(:final value):
+        _image = value;
         _program = ProgramInfoMapper.map(assembly: assembly, loaded: value, fileName: fileName, sourceText: source);
         _explainer = Explainer(context: ProgramExplainContext(_program));
         _planner = DataPathPlanner(context: ProgramExplainContext(_program));
@@ -79,6 +81,8 @@ final class MachineSession implements EmulatorSession {
     _plannedJourney = cards;
     if (probe.load(assembly.toProgramImage()).isErr) return null;
     for (var i = 0; i < dryRunLimit; i++) {
+      final r = probe.registers;
+      if (!_canExecuteAt(r.seg(SegReg.cs), r.ip)) return probe.stepIndex;
       final o = probe.step();
       if (o is StepStopped) return probe.stepIndex;
       if (o is! StepExecuted) return null;
@@ -128,9 +132,31 @@ final class MachineSession implements EmulatorSession {
     _invalidate();
   }
 
+  /// True when CS:IP is inside the program's code, its PSP (where a final
+  /// RET lands on INT 20h), or a BIOS stub. Anything else means the CPU ran
+  /// past the last instruction into data or empty memory.
+  bool _canExecuteAt(int cs, int ip) {
+    final phys = physicalAddress(cs, ip);
+    for (final r in _program.regions) {
+      if (r.isCode && r.contains(phys)) return true;
+    }
+    final psp = _image?.pspSegment;
+    if (psp != null && phys >= psp << 4 && phys < (psp << 4) + 0x100) return true;
+    return cs == BiosLayout.stubSegment;
+  }
+
   @override
   StepOutcome step() {
     if (!_loaded) return StepStopped(_machine.status);
+    final r = _machine.registers;
+    if (_machine.status.state == MachineState.ready && !_canExecuteAt(r.seg(SegReg.cs), r.ip)) {
+      final next = _machine.peekNext().text;
+      final message = 'The program ran past its last instruction: ${Fmt.segOff(r.seg(SegReg.cs), r.ip)} is not part of your code '
+          '(those bytes would run as $next). End the program with RET (COM) or MOV AH, 4Ch then INT 21h.';
+      _logger.log(LogLevel.warning, message, failureCode: 'emu.ran_off_end', category: FailureCategory.emulator,
+          context: {'step': _machine.stepIndex});
+      return StepStopped(MachineStatus.faulted(message));
+    }
     final o = _machine.step();
     _invalidate();
     return o;

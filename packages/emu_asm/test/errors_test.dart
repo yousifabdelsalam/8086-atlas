@@ -112,4 +112,14 @@ void main() {
     expect(e.line, 5);
     expect(e.expandedFrom, 'macro BAD');
   });
+
+  test('a program without RET / INT 21h at the end gets a warning', () {
+    final out = const Assembler().assemble('ORG 100h\nMOV AX, 1234h\nPUSH AX\nPOP DX\n');
+    expect(out.ok, isTrue);
+    final w = out.warnings.single;
+    expect(w.code, 'asm.no_program_end');
+    expect(w.line, 4);
+    expect(w.hint, contains('RET'));
+    expect(const Assembler().assemble('ORG 100h\nMOV AX, 1\nRET').warnings, isEmpty);
+  });
 }

@@ -92,7 +92,7 @@ void main() {
     await tester.pump();
     final after = tester.getRect(caption);
     expect(after.topLeft.dx, lessThan(before.topLeft.dx));
-    expect(find.textContaining('Pinned here'), findsOneWidget);
+    expect(find.textContaining('Pinned ·'), findsOneWidget);
     await tester.pumpAndSettle();
   });
 
@@ -166,7 +166,7 @@ void main() {
     await tester.pumpWidget(LensDesktopApp(services: services));
     services.stage.replay();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 650));
+    await tester.pump(const Duration(milliseconds: 420));
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_beat4.png'));
     await tester.pumpAndSettle();
   });

@@ -22,6 +22,9 @@ final class StageController extends ChangeNotifier {
   bool _auto = false;
   Timer? _timer;
 
+  /// The beat whose movement has finished (its values landed), or -1.
+  int _landed = -1;
+
   /// Stage Mode turns itself off above this Run speed.
   static const maxStepsPerSecond = 4.0;
 
@@ -38,12 +41,41 @@ final class StageController extends ChangeNotifier {
     return _motion == MotionLevel.quick ? plan.quick : plan.beats;
   }
 
+  /// The overlay reports that [beat]'s flights have arrived.
+  void landed(int beat) {
+    if (!_active || beat != _beat || _landed == beat) return;
+    _landed = beat;
+    notifyListeners();
+  }
+
+  /// Whether the values written by kinds of beat in [kinds] are visible yet:
+  /// a register keeps its old value until the beat that writes it has
+  /// landed, so a value never appears before its flight arrives.
+  bool _revealed(Set<BeatKind> kinds, {Set<BeatKind>? orElse}) {
+    final beats = this.beats;
+    if (!_active || beats.isEmpty) return true;
+    var index = beats.indexWhere((b) => kinds.contains(b.kind));
+    if (index < 0 && orElse != null) index = beats.indexWhere((b) => orElse.contains(b.kind));
+    if (index < 0) index = beats.length - 1;
+    return _beat > index || (_beat == index && _landed == _beat);
+  }
+
+  static const _registerBeats = {
+    BeatKind.move, BeatKind.result, BeatKind.stack, BeatKind.jump, //
+    BeatKind.service, BeatKind.port, BeatKind.advance,
+  };
+
+  bool get revealRegisters => _revealed(_registerBeats);
+  bool get revealMemory => _revealed(const {BeatKind.write, BeatKind.service}, orElse: _registerBeats);
+  bool get revealFlags => _revealed(const {BeatKind.flags}, orElse: _registerBeats);
+
   /// [reducedMotion] follows the OS setting: Quick with no flights.
   void enter({bool reducedMotion = false}) {
     if (_session.running) _session.pause();
     if (_session.snapshot.plan == null && !_session.step()) return;
     _active = true;
     _beat = 0;
+    _landed = -1;
     if (reducedMotion) _motion = MotionLevel.quick;
     notifyListeners();
   }
@@ -61,8 +93,10 @@ final class StageController extends ChangeNotifier {
     if (!_active) return;
     if (_beat < beats.length - 1) {
       _beat++;
+      _landed = -1;
     } else if (_session.step()) {
       _beat = 0;
+      _landed = -1;
     } else {
       _setAuto(false);
     }
@@ -71,6 +105,7 @@ final class StageController extends ChangeNotifier {
 
   void previous() {
     if (!_active) return;
+    _landed = -1;
     if (_beat > 0) {
       _beat--;
     } else {
@@ -82,12 +117,14 @@ final class StageController extends ChangeNotifier {
 
   void replay() {
     _replay++;
+    _landed = -1;
     notifyListeners();
   }
 
   void setMotion(MotionLevel m) {
     _motion = m;
     _beat = 0;
+    _landed = -1;
     notifyListeners();
   }
 

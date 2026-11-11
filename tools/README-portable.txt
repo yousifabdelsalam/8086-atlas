@@ -39,6 +39,7 @@ KEYS
   Shift + F8 / Right  Step over a CALL or INT
   F9                  Run / pause
   S                   Stage Mode (dimmed screen, one moving "light")
+  H                   Stage Mode: hide / show the explanation card
   C                   Chip View (the 8086 data path)
   M                   Memory & Stack Spotlight
   E                   Edit the program
@@ -48,8 +49,16 @@ KEYS
   F2                  Breakpoint on the next line
   Ctrl+O / Ctrl+S     Open / save a .asm file
 
-In Stage Mode you can drag the caption card anywhere; double-click it to
-let it place itself again.
+In Stage Mode you can drag the caption card anywhere (double-click it to
+let it place itself again), resize it with its corner handle, and hide it
+with H or its x button.
+
+Too small to read on the projector? Settings -> Appearance & motion ->
+Panels lets you hide panels (for example Memory or Instruction insight);
+the rest grow into the space, then zoom with Ctrl +.
+
+Every program must end with RET (or MOV AH, 4Ch then INT 21h). Lens86
+warns when it does not, and stops instead of running past the end.
 
 Lecture examples are in the "examples" folder (or use the Examples
 button in the app).

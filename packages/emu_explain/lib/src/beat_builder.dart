@@ -38,7 +38,7 @@ final class BeatBuilder {
       case Family.lea:
         _address();
         if (f.dataRead != null) _read();
-        _result();
+        _result(flyFrom: f.dataRead != null ? Anchors.mem(f.dataRead!.physical) : Anchors.pairData);
       case Family.alu:
         _address();
         _operands();
@@ -228,15 +228,19 @@ final class BeatBuilder {
     ]);
   }
 
-  void _result() {
+  void _result({String? flyFrom}) {
     final w = f.mainWrite;
     final a = f.dataWrite;
     if (w != null) {
+      final value = Fmt.sized(Facts.partValue(w), Facts.partWidth(w));
       _beat(BeatKind.result, 'result', Anchors.reg(w.register), args: {
         'reg': Facts.partName(w),
-        'value': Fmt.sized(Facts.partValue(w), Facts.partWidth(w)),
+        'value': value,
         'old': Fmt.sized(Facts.partValue(w, old: true), Facts.partWidth(w)),
-      });
+      }, flights: [
+        if (flyFrom != null)
+          Flight(value: value.replaceAll('h', ''), from: flyFrom, to: Anchors.regPart(w.register, w.part)),
+      ]);
     } else if (a != null) {
       _beat(BeatKind.result, 'result_memory', Anchors.mem(a.physical), args: {
         'physical': Fmt.phys(a.physical),
@@ -266,7 +270,7 @@ final class BeatBuilder {
       ]);
     }
     if (w != null) {
-      _result();
+      _result(flyFrom: f.family == Family.move ? null : Anchors.alu);
     } else if (t.flags.changed != 0) {
       _flags();
     } else if (f.family == Family.halt) {
@@ -335,7 +339,15 @@ final class BeatBuilder {
     ];
     _beat(BeatKind.flags, 'flags', Anchors.flagsStrip, args: {
       'changes': names.isEmpty ? s('word.no_flag_changes') : names.join(', '),
-    });
+    }, flights: [
+      for (final info in Flag.displayOrder)
+        if (changed & info.mask != 0)
+          Flight(
+            value: '${info.name} ${t.flags.isSet(info.mask) ? 1 : 0}',
+            from: Anchors.alu,
+            to: Anchors.flag(info.name),
+          ),
+    ]);
   }
 
   // ------------------------------------------------------------------- stack
@@ -346,7 +358,7 @@ final class BeatBuilder {
     _beat(BeatKind.stack, 'sp_minus', Anchors.reg(CpuRegister.sp), args: {
       'before': Fmt.w(op.spBefore),
       'after': Fmt.w(op.spAfter),
-    });
+    }, flights: [Flight(value: Fmt.seg(op.spAfter), from: Anchors.alu, to: Anchors.reg(CpuRegister.sp))]);
     final write = t.memAccesses.where((a) => a.purpose == AccessPurpose.stack && a.kind == AccessKind.write).firstOrNull;
     _beat(BeatKind.address, 'stack_address', Anchors.pairStack, args: {
       'sp': Fmt.w(op.spAfter),
@@ -374,7 +386,7 @@ final class BeatBuilder {
     _beat(BeatKind.stack, 'sp_plus', Anchors.reg(CpuRegister.sp), args: {
       'before': Fmt.w(op.spBefore),
       'after': Fmt.w(op.spAfter),
-    });
+    }, flights: [Flight(value: Fmt.seg(op.spAfter), from: Anchors.alu, to: Anchors.reg(CpuRegister.sp))]);
     final dst = f.decoded.operands.firstOrNull;
     final to = dst == null ? Anchors.flagsStrip : f.anchorOf(dst);
     _beat(BeatKind.result, 'stack_result', to, args: {
@@ -425,7 +437,9 @@ final class BeatBuilder {
     _beat(BeatKind.jump, 'jump', _codeOf(flow.targetSegment, flow.targetOffset), args: {
       'target': target,
       'ip': Fmt.w(flow.targetOffset),
-    });
+    }, flights: [
+      Flight(value: Fmt.seg(flow.targetOffset), from: f.codeAnchor, to: Anchors.pairCode, kind: FlightKind.address),
+    ]);
   }
 
   void _test() {
@@ -540,10 +554,19 @@ final class BeatBuilder {
     if (service != null) {
       final screenChanged = t.screen?.cells.isNotEmpty ?? false;
       final insight = _serviceSentence(service);
+      final char = service.details['char'];
+      final fromDl = service.name.startsWith('int21.');
       _beat(BeatKind.service, 'service', screenChanged ? Anchors.screen : Anchors.reg(CpuRegister.ax), args: {
         'service': insight,
         'vector': Fmt.b(vector),
-      });
+      }, flights: [
+        if (screenChanged && char is int)
+          Flight(
+            value: char >= 0x20 && char < 0x7F ? "'${String.fromCharCode(char)}'" : Fmt.byte(char),
+            from: fromDl ? Anchors.reg8(Reg8.dl) : Anchors.reg8(Reg8.al),
+            to: Anchors.screen,
+          ),
+      ]);
     } else {
       _beat(BeatKind.jump, 'jump', Anchors.codeNext, args: {
         'target': Fmt.segOff(flow.targetSegment, flow.targetOffset),

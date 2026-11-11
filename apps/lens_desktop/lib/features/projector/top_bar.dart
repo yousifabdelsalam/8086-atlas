@@ -14,6 +14,7 @@ final class TopBarActions {
     required this.onChip,
     required this.onTheme,
     required this.onSettings,
+    this.onToggleCard,
   });
 
   final VoidCallback onSpotlight;
@@ -21,6 +22,7 @@ final class TopBarActions {
   final VoidCallback onChip;
   final VoidCallback onTheme;
   final VoidCallback onSettings;
+  final VoidCallback? onToggleCard;
 }
 
 /// 72 px ink bar: logo and file, step controls, speed and counter, and the
@@ -35,6 +37,7 @@ final class ProjectorTopBar extends StatelessWidget {
     required this.dirty,
     required this.problems,
     required this.actions,
+    this.cardVisible = true,
   });
 
   final SessionController session;
@@ -44,6 +47,9 @@ final class ProjectorTopBar extends StatelessWidget {
   final bool dirty;
   final int problems;
   final TopBarActions actions;
+
+  /// Stage Mode caption card currently shown.
+  final bool cardVisible;
 
   static const speeds = [0.5, 1.0, 2.0, 4.0, 8.0, 30.0, 120.0, 1000.0];
 
@@ -203,6 +209,8 @@ final class ProjectorTopBar extends StatelessWidget {
         LensButton(label: 'Next beat', shortcut: 'Space', primary: true, onPressed: stage.next),
         SizedBox(width: t.px(8)),
         LensButton(label: 'Replay beat', dark: true, onPressed: stage.replay),
+        SizedBox(width: t.px(8)),
+        LensButton(label: cardVisible ? 'Hide card' : 'Show card', shortcut: 'H', dark: true, onPressed: actions.onToggleCard),
         SizedBox(width: t.px(8)),
         LensButton(label: stage.auto ? 'Auto ✓' : 'Auto', dark: true, selected: stage.auto, onPressed: stage.toggleAuto),
         SizedBox(width: t.px(8)),

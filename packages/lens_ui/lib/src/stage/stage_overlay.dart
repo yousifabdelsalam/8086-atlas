@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:emu_explain/emu_explain.dart';
@@ -9,6 +10,12 @@ import '../theme/lens_theme.dart';
 
 /// Stage Mode: the dimmed screen with one moving "light", flights of values
 /// between anchors, and the caption card. Driven beat by beat by the caller.
+///
+/// Targets are resolved **live** every frame while anything moves (and
+/// checked every frame afterwards), so fast stepping, scrolling panels or a
+/// resized window can never leave the light or a flight behind. A missing
+/// anchor (hidden panel, memory scrolled away) falls back to a related one,
+/// so a flight is never silently dropped.
 ///
 /// Only transforms, opacity and plain painting are used (no blur, no
 /// shaders), so it stays smooth on weak integrated GPUs.
@@ -22,6 +29,11 @@ final class StageOverlay extends StatefulWidget {
     this.motion = MotionLevel.full,
     this.speed = 1.0,
     this.replayToken = 0,
+    this.cardVisible = true,
+    this.cardScale = 1.0,
+    this.onCardScale,
+    this.onHideCard,
+    this.onLanded,
   });
 
   final AnchorRegistry registry;
@@ -38,16 +50,44 @@ final class StageOverlay extends StatefulWidget {
   /// Change to replay the current beat.
   final int replayToken;
 
+  /// The caption card can be hidden (H) and resized (corner handle).
+  final bool cardVisible;
+  final double cardScale;
+  final ValueChanged<double>? onCardScale;
+  final VoidCallback? onHideCard;
+
+  /// Called when the current beat's movement has finished (its values have
+  /// landed), with the beat index.
+  final ValueChanged<int>? onLanded;
+
+  static const minCardScale = 0.6;
+  static const maxCardScale = 1.8;
+
   @override
   State<StageOverlay> createState() => _StageOverlayState();
 }
 
 final class _StageOverlayState extends State<StageOverlay> with TickerProviderStateMixin {
   late final AnimationController _hole = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
-  late final AnimationController _flight = AnimationController(vsync: this);
+  late final AnimationController _flight = AnimationController(vsync: this)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        _track();
+        widget.onLanded?.call(widget.beatIndex);
+      }
+    });
+
+  /// Cheap idle check (no frames scheduled unless something moved).
+  Timer? _tracker;
+
+  /// Hole rectangle when the current beat started (the light flies from here).
   Rect? _from;
-  Rect? _to;
-  List<(Flight, Rect, Rect)> _flights = const [];
+
+  /// Hole drawn on the last frame.
+  Rect? _shown;
+
+  /// Last resolved target, for change detection while idle.
+  Rect? _lastTarget;
 
   /// Caption position the doctor dragged to (null = automatic).
   Offset? _manual;
@@ -59,6 +99,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   @override
   void initState() {
     super.initState();
+    _tracker = Timer.periodic(const Duration(milliseconds: 250), (_) => _track());
     WidgetsBinding.instance.addPostFrameCallback((_) => _startBeat());
   }
 
@@ -67,93 +108,145 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     super.didUpdateWidget(old);
     if (old.beatIndex != widget.beatIndex ||
         old.replayToken != widget.replayToken ||
-        !identical(old.beats, widget.beats)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _startBeat());
+        !identical(old.beats, widget.beats) ||
+        old.motion != widget.motion) {
+      _startBeat();
     }
   }
 
+  // ----------------------------------------------------------- resolution
+
   Rect? _local(String id) {
     final box = context.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
+    if (box is! RenderBox || !box.hasSize || !box.attached) return null;
     final global = widget.registry.resolveGlobal(id);
     if (global == null) return null;
     return global.shift(-box.localToGlobal(Offset.zero));
   }
 
+  /// Related anchors to use when [id] is not on screen.
+  static List<String> _fallbacks(String id) {
+    if (id == Anchors.alu) return const [Anchors.insight, Anchors.flagsStrip];
+    if (id.startsWith('flags.')) return const [Anchors.flagsStrip, Anchors.alu, Anchors.insight];
+    if (id.startsWith('code.')) return const [Anchors.pairCode, Anchors.insight];
+    if (id.startsWith('mem.')) return const [Anchors.pairData, Anchors.insight];
+    if (id.startsWith('stack.')) return const [Anchors.pairStack, Anchors.insight];
+    if (id == Anchors.screen) return const ['reg.AX.lo', Anchors.insight];
+    if (id.startsWith('reg.CS') || id == Anchors.pairCode) return const [Anchors.pairCode, Anchors.insight];
+    if (id.startsWith('reg.SS') || id.startsWith('reg.SP')) return const [Anchors.pairStack, Anchors.insight];
+    return const [Anchors.insight];
+  }
+
+  Rect? _resolve(String id) {
+    final direct = _local(id);
+    if (direct != null) return direct;
+    for (final f in _fallbacks(id)) {
+      final r = _local(f);
+      if (r != null) return r;
+    }
+    return null;
+  }
+
+  Rect? _target() {
+    final beat = _beat;
+    return beat == null ? null : _resolve(beat.focus);
+  }
+
+  List<(Flight, Rect, Rect)> _flights() {
+    final beat = _beat;
+    if (beat == null || widget.motion != MotionLevel.full) return const [];
+    return [
+      for (final f in beat.flights)
+        if (_resolve(f.from) case final a?)
+          if (_resolve(f.to) case final b?)
+            if (a != b) (f, a, b),
+    ];
+  }
+
+  Rect? _currentHole() {
+    final to = _target() ?? _lastTarget;
+    final from = _from ?? to;
+    if (to == null || from == null) return to ?? from;
+    return Rect.lerp(from, to, Curves.easeInOutCubic.transform(_hole.value));
+  }
+
+  // ------------------------------------------------------------- animation
+
   void _startBeat() {
     if (!mounted) return;
-    final beat = _beat;
-    if (beat == null) return;
-    final target = _local(beat.focus);
-    final current = _currentHole();
-    setState(() {
-      _from = current ?? target;
-      _to = target ?? current;
-      _flights = widget.motion == MotionLevel.full
-          ? [
-              for (final f in beat.flights)
-                if (_local(f.from) case final a?)
-                  if (_local(f.to) case final b?) (f, a, b),
-            ]
-          : const [];
-    });
+    _from = _shown;
+    _lastTarget = null;
+    final hasFlights = widget.motion == MotionLevel.full && (_beat?.flights.isNotEmpty ?? false);
     final animate = widget.motion != MotionLevel.off;
     _hole
       ..duration = Duration(milliseconds: animate ? 450 : 1)
       ..forward(from: 0);
     _flight
-      ..duration = Duration(milliseconds: (700 / widget.speed.clamp(0.25, 4)).round() + 300)
+      ..duration = Duration(
+        milliseconds: !animate ? 1 : (hasFlights ? (700 / widget.speed.clamp(0.25, 4)).round() + 300 : 450),
+      )
       ..forward(from: 0);
+    setState(() {});
   }
 
-  Rect? _currentHole() {
-    final from = _from;
-    final to = _to;
-    if (from == null || to == null) return to ?? from;
-    return Rect.lerp(from, to, Curves.easeInOutCubic.transform(_hole.value));
+  /// While nothing animates, follow the target if the layout moves it
+  /// (scrolling, resizing, a panel switching).
+  void _track() {
+    if (!mounted || _hole.isAnimating || _flight.isAnimating) return;
+    final t = _target();
+    if (t != _lastTarget) setState(() => _lastTarget = t);
   }
 
   @override
   void dispose() {
+    _tracker?.cancel();
     _hole.dispose();
     _flight.dispose();
     super.dispose();
   }
+
+  // ------------------------------------------------------------------ build
 
   @override
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final beat = _beat;
     return LayoutBuilder(builder: (context, box) {
+      final target = _target() ?? _lastTarget;
+      final flights = _flights();
       return Stack(children: [
         Positioned.fill(
           child: IgnorePointer(
             child: AnimatedBuilder(
               animation: Listenable.merge([_hole, _flight]),
-              builder: (context, _) => CustomPaint(
-                painter: _StagePainter(
-                  hole: _currentHole(),
-                  flights: _flights,
-                  progress: _flight.value,
-                  scale: t.scale,
-                  lite: t.liteMode,
-                ),
-              ),
+              builder: (context, _) {
+                final hole = _currentHole();
+                _shown = hole;
+                return CustomPaint(
+                  painter: _StagePainter(
+                    hole: hole,
+                    flights: _flights(),
+                    progress: _flight.value,
+                    scale: t.scale,
+                    lite: t.liteMode,
+                  ),
+                );
+              },
             ),
           ),
         ),
-        if (beat != null)
+        if (beat != null && widget.cardVisible)
           Positioned.fill(
             child: CustomSingleChildLayout(
               delegate: _CaptionLayout(
                 avoid: [
-                  if (_to case final hole?) hole.inflate(t.px(48)),
-                  for (final (_, a, b) in _flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
+                  if (target != null) target.inflate(t.px(48)),
+                  for (final (_, a, b) in flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
                 ],
                 manual: _manual,
                 margin: t.px(24),
-                width: t.px(560),
-                preferRight: _to != null && _to!.center.dx < box.maxWidth / 2,
+                width: t.px(560) * widget.cardScale,
+                preferRight: target != null && target.center.dx < box.maxWidth / 2,
                 holder: _placed,
               ),
               child: GestureDetector(
@@ -162,12 +255,21 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
                 onDoubleTap: () => setState(() => _manual = null),
                 child: MouseRegion(
                   cursor: SystemMouseCursors.move,
-                  child: _CaptionCard(
-                    beat: beat,
-                    index: widget.beatIndex,
-                    count: widget.beats.length,
-                    instruction: widget.instruction,
-                    pinned: _manual != null,
+                  child: LensTheme(
+                    data: t.copyWith(scale: t.scale * widget.cardScale),
+                    child: _CaptionCard(
+                      beat: beat,
+                      index: widget.beatIndex,
+                      count: widget.beats.length,
+                      instruction: widget.instruction,
+                      pinned: _manual != null,
+                      onHide: widget.onHideCard,
+                      onResize: widget.onCardScale == null
+                          ? null
+                          : (dx) => widget.onCardScale!(
+                                (widget.cardScale + dx / (t.px(560))).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
+                              ),
+                    ),
                   ),
                 ),
               ),
@@ -266,18 +368,31 @@ final class _CaptionLayout extends SingleChildLayoutDelegate {
 }
 
 final class _CaptionCard extends StatelessWidget {
-  const _CaptionCard({required this.beat, required this.index, required this.count, required this.instruction, this.pinned = false});
+  const _CaptionCard({
+    required this.beat,
+    required this.index,
+    required this.count,
+    required this.instruction,
+    this.pinned = false,
+    this.onHide,
+    this.onResize,
+  });
+
   final bool pinned;
   final Beat beat;
   final int index;
   final int count;
   final String instruction;
+  final VoidCallback? onHide;
+
+  /// Horizontal drag of the corner handle, in pixels.
+  final ValueChanged<double>? onResize;
 
   @override
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final parts = instruction.split(' ');
-    return Container(
+    final card = Container(
       clipBehavior: Clip.hardEdge,
       padding: EdgeInsets.all(t.px(28)),
       decoration: BoxDecoration(
@@ -286,8 +401,11 @@ final class _CaptionCard extends StatelessWidget {
         border: Border.all(color: LensPalette.stageBorder, width: t.border),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Text('BEAT ${index + 1} OF $count · ${beat.name.toUpperCase()}',
-            style: t.sans(18, weight: FontWeight.w700, color: const Color(0xFFFDB022), spacing: 1.2)),
+        Padding(
+          padding: EdgeInsets.only(right: t.px(36)),
+          child: Text('BEAT ${index + 1} OF $count · ${beat.name.toUpperCase()}',
+              style: t.sans(18, weight: FontWeight.w700, color: const Color(0xFFFDB022), spacing: 1.2)),
+        ),
         SizedBox(height: t.px(10)),
         Text.rich(TextSpan(children: [
           TextSpan(text: '${parts.first} ', style: t.mono(30, weight: FontWeight.w700, color: const Color(0xFF84ADFF))),
@@ -300,13 +418,71 @@ final class _CaptionCard extends StatelessWidget {
         SizedBox(height: t.px(14)),
         Text(
           pinned
-              ? 'Pinned here · double-click to place it automatically'
-              : 'Drag this card anywhere · it moves itself off the lit part',
-          style: t.sans(16, color: const Color(0xFF98A2B3)),
+              ? 'Pinned · double-click to place it automatically · drag the corner to resize · H hides'
+              : 'Drag to move · drag the corner to resize · H hides',
+          style: t.sans(15, color: const Color(0xFF98A2B3)),
         ),
       ]),
     );
+    return Stack(children: [
+      card,
+      if (onHide != null)
+        Positioned(
+          top: t.px(10),
+          right: t.px(10),
+          child: GestureDetector(
+            onTap: onHide,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: Container(
+                width: t.px(34),
+                height: t.px(34),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: const Color(0xFF1D2939), borderRadius: BorderRadius.circular(t.px(8))),
+                child: Text('×', style: t.sans(22, weight: FontWeight.w700, color: const Color(0xFFE9EDF3))),
+              ),
+            ),
+          ),
+        ),
+      if (onResize != null)
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: GestureDetector(
+            onPanUpdate: (d) => onResize!((d.delta.dx + d.delta.dy) / 2),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.resizeDownRight,
+              child: SizedBox(
+                width: t.px(30),
+                height: t.px(30),
+                child: CustomPaint(painter: _GripPainter(t.scale)),
+              ),
+            ),
+          ),
+        ),
+    ]);
   }
+}
+
+/// Three diagonal lines in the bottom-right corner (resize grip).
+final class _GripPainter extends CustomPainter {
+  _GripPainter(this.scale);
+  final double scale;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = Paint()
+      ..color = const Color(0xFF98A2B3)
+      ..strokeWidth = 2 * scale
+      ..strokeCap = StrokeCap.round;
+    for (var i = 1; i <= 3; i++) {
+      final d = size.width * i / 4;
+      canvas.drawLine(Offset(size.width - d, size.height - 4 * scale), Offset(size.width - 4 * scale, size.height - d), p);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GripPainter old) => old.scale != scale;
 }
 
 /// Paints the dim layer with its elliptical hole, then the flights.
@@ -339,12 +515,16 @@ final class _StagePainter extends CustomPainter {
           ..color = const Color(0x8CFFFFFF),
       );
     }
-    for (final (flight, from, to) in flights) {
-      _paintFlight(canvas, flight, from, to);
+    // Once the values have landed the chips disappear, so the destination
+    // shows its new value.
+    if (progress >= 1) return;
+    for (var i = 0; i < flights.length; i++) {
+      final (flight, from, to) = flights[i];
+      _paintFlight(canvas, flight, from, to, labelBelow: i.isOdd);
     }
   }
 
-  void _paintFlight(Canvas canvas, Flight flight, Rect from, Rect to) {
+  void _paintFlight(Canvas canvas, Flight flight, Rect from, Rect to, {bool labelBelow = false}) {
     final color = flight.kind == FlightKind.address ? _cyan : _green;
     final a = from.center;
     final b = to.center;
@@ -370,7 +550,24 @@ final class _StagePainter extends CustomPainter {
     final travel = Curves.easeInOutCubic.transform(((progress - 0.3) / 0.7).clamp(0.0, 1.0));
     final tangent = metric.getTangentForOffset(metric.length * travel);
     if (tangent == null) return;
-    final chip = Rect.fromCenter(center: tangent.position, width: 64 * scale, height: 56 * scale);
+    final text = TextPainter(
+      text: TextSpan(
+        text: flight.value,
+        style: TextStyle(
+          fontFamily: LensFonts.mono,
+          package: LensFonts.package,
+          fontSize: (flight.value.length > 2 ? 24 : 30) * scale,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFF054F31),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final chip = Rect.fromCenter(
+      center: tangent.position,
+      width: math.max(64 * scale, text.width + 24 * scale),
+      height: 56 * scale,
+    );
     final rrect = RRect.fromRectAndRadius(chip, Radius.circular(10 * scale));
     if (!lite) {
       // Soft glow: two wider strokes at low opacity (no blur filters).
@@ -393,19 +590,6 @@ final class _StagePainter extends CustomPainter {
           ..strokeWidth = 3 * scale
           ..color = color,
       );
-    final text = TextPainter(
-      text: TextSpan(
-        text: flight.value,
-        style: TextStyle(
-          fontFamily: LensFonts.mono,
-          package: LensFonts.package,
-          fontSize: (flight.value.length > 2 ? 22 : 30) * scale,
-          fontWeight: FontWeight.w700,
-          color: const Color(0xFF054F31),
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
     text.paint(canvas, chip.center - Offset(text.width / 2, text.height / 2));
     final label = flight.label;
     if (label != null) {
@@ -422,12 +606,15 @@ final class _StagePainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      lp.paint(canvas, Offset(chip.right + 8 * scale, chip.center.dy - lp.height / 2));
+      // Alternate above / below so crossing chips never mix their labels.
+      final y = labelBelow ? chip.bottom + 4 * scale : chip.top - lp.height - 4 * scale;
+      final box = Rect.fromLTWH(chip.center.dx - lp.width / 2 - 6 * scale, y - 2 * scale, lp.width + 12 * scale, lp.height + 4 * scale);
+      canvas.drawRRect(RRect.fromRectAndRadius(box, Radius.circular(6 * scale)), Paint()..color = const Color(0xE60B1220));
+      lp.paint(canvas, Offset(chip.center.dx - lp.width / 2, y));
     }
   }
 
   @override
   bool shouldRepaint(_StagePainter old) =>
-      old.hole != hole || old.progress != progress || !identical(old.flights, flights) || old.lite != lite;
+      old.hole != hole || old.progress != progress || old.flights.length != flights.length || old.lite != lite;
 }
-

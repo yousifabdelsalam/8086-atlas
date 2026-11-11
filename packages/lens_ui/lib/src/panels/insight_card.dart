@@ -1,6 +1,7 @@
 import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/widgets.dart';
 
+import '../anchors/lens_anchor.dart';
 import '../model/lens_snapshot.dart';
 import '../theme/lens_theme.dart';
 import '../widgets/common.dart';
@@ -36,13 +37,13 @@ final class InsightCard extends StatelessWidget {
     final header = insight == null
         ? 'READY'
         : '${running ? 'RUNNING' : 'JUST RAN'}${insight.line == null ? '' : ' · LINE ${insight.line}'}';
-    return LensPanel(
+    return LensAnchor(id: Anchors.insight, child: LensPanel(
       title: 'Instruction insight',
       borderColor: insight == null ? null : p.changed,
       borderWidth: insight == null ? null : t.border * 1.4,
       trailing: LensChip(header, color: p.changed, background: p.changedTint),
       child: insight == null ? _empty(t) : _body(context, t, insight),
-    );
+    ));
   }
 
   Widget _empty(LensThemeData t) => Align(
@@ -73,7 +74,9 @@ final class InsightCard extends StatelessWidget {
       Text(insight.title, style: t.sans(19, height: 1.3)),
       SizedBox(height: t.px(10)),
       Expanded(
-        child: ListView(
+        // The calculation lines are where the ALU "works" in the projector
+        // view: Stage Mode flies operands here.
+        child: LensAnchor(id: Anchors.alu, child: ListView(
           padding: EdgeInsets.zero,
           children: [
             for (var i = 0; i < insight.lines.length; i++)
@@ -122,7 +125,7 @@ final class InsightCard extends StatelessWidget {
                 child: Text('⚠ $n', style: t.sans(16, color: p.lost)),
               ),
           ],
-        ),
+        )),
       ),
       SizedBox(height: t.px(6)),
       Wrap(spacing: t.px(8), runSpacing: t.px(6), children: [

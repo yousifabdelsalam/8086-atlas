@@ -33,6 +33,9 @@ abstract final class Anchors {
   static const codeNext = 'code.next';
 
   static const alu = 'alu';
+
+  /// The whole instruction insight card (last-resort flight target).
+  static const insight = 'insight';
   static const flagsStrip = 'flags';
   static String flag(String name) => 'flags.$name';
   static const adder = 'adder';

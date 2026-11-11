@@ -98,6 +98,55 @@ final class _AppearanceTab extends StatelessWidget {
               ]),
             );
         return ListView(children: [
+          row(
+            'Panels',
+            'Hide panels you do not need: the others take their space. Then zoom in '
+                '(Ctrl +) to make everything bigger.',
+            Wrap(spacing: t.px(8), runSpacing: t.px(8), children: [
+              for (final panel in MainPanel.values)
+                LensButton(
+                  label: '${s.shows(panel) ? '✓' : '○'}  ${panel.label}',
+                  compact: true,
+                  selected: s.shows(panel),
+                  onPressed: () => controller.update((x) => x.toggle(panel)),
+                ),
+              LensButton(
+                label: 'Show all',
+                compact: true,
+                onPressed: s.hiddenPanels.isEmpty ? null : () => controller.update((x) => x.copyWith(hiddenPanels: {})),
+              ),
+            ]),
+          ),
+          row(
+            'Stage Mode card',
+            'The explanation card in Stage Mode. You can also resize it with its corner handle and hide it with H.',
+            Row(children: [
+              LensButton(
+                label: s.stageCardVisible ? 'Shown' : 'Hidden',
+                compact: true,
+                selected: s.stageCardVisible,
+                onPressed: () => controller.update((x) => x.copyWith(stageCardVisible: !x.stageCardVisible)),
+              ),
+              SizedBox(width: t.px(16)),
+              LensButton(
+                label: '−',
+                compact: true,
+                onPressed: s.stageCardScale <= StageOverlay.minCardScale
+                    ? null
+                    : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale - 0.1)),
+              ),
+              SizedBox(width: t.px(12)),
+              Text('${(s.stageCardScale * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
+              SizedBox(width: t.px(12)),
+              LensButton(
+                label: '+',
+                compact: true,
+                onPressed: s.stageCardScale >= StageOverlay.maxCardScale
+                    ? null
+                    : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale + 0.1)),
+              ),
+            ]),
+          ),
           row('Theme', 'Projector Light is tuned for washed-out projectors.',
               LensSegmented<LensThemeKind>(
                 values: LensThemeKind.values,
@@ -169,6 +218,7 @@ final class _AboutTab extends StatelessWidget {
     ('F9', 'Run / pause'),
     ('Space', 'Next beat (Stage Mode)'),
     ('S', 'Stage Mode'),
+    ('H', 'Stage Mode: hide / show the explanation card'),
     ('M', 'Memory & Stack Spotlight'),
     ('C', 'Chip View (data path)'),
     ('Esc', 'Back to full view'),

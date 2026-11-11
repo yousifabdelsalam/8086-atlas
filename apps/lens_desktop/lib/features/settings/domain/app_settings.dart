@@ -4,6 +4,20 @@ import 'package:lens_ui/lens_ui.dart';
 /// Lite mode: automatic (switches on when frames are slow), or forced.
 enum LiteSetting { auto, on, off }
 
+/// The panels of the projector view that can be hidden to give the others
+/// more room (and bigger text at a higher zoom).
+enum MainPanel {
+  source('Source code'),
+  registers('CPU registers'),
+  flags('Flags'),
+  insight('Instruction insight'),
+  memory('Memory'),
+  stack('Stack & screen');
+
+  const MainPanel(this.label);
+  final String label;
+}
+
 /// User preferences. Immutable; change with [copyWith].
 final class AppSettings {
   const AppSettings({
@@ -14,6 +28,9 @@ final class AppSettings {
     this.speed = 1.0,
     this.terminalLevel = LogLevel.info,
     this.lastFile,
+    this.hiddenPanels = const {},
+    this.stageCardScale = 1.0,
+    this.stageCardVisible = true,
   });
 
   /// Unknown or broken values fall back to defaults instead of failing.
@@ -22,6 +39,7 @@ final class AppSettings {
         values.where((v) => v.name == name).firstOrNull ?? fallback;
     double number(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
     const d = AppSettings();
+    final hidden = json['hiddenPanels'];
     return AppSettings(
       theme: pick(LensThemeKind.values, json['theme'], d.theme),
       zoom: number(json['zoom'], d.zoom).clamp(minZoom, maxZoom),
@@ -30,6 +48,11 @@ final class AppSettings {
       speed: number(json['speed'], d.speed).clamp(0.25, 1000),
       terminalLevel: pick(LogLevel.values, json['terminalLevel'], d.terminalLevel),
       lastFile: json['lastFile'] as String?,
+      hiddenPanels: hidden is List
+          ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)}
+          : const {},
+      stageCardScale: number(json['stageCardScale'], d.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
+      stageCardVisible: json['stageCardVisible'] is bool ? json['stageCardVisible']! as bool : d.stageCardVisible,
     );
   }
 
@@ -47,8 +70,18 @@ final class AppSettings {
   final LogLevel terminalLevel;
   final String? lastFile;
 
+  /// Projector panels the doctor switched off; the others take their space.
+  final Set<MainPanel> hiddenPanels;
+
+  /// Size of the Stage Mode caption card (corner handle), and whether it
+  /// is shown (H).
+  final double stageCardScale;
+  final bool stageCardVisible;
+
   static const minZoom = 1.0;
   static const maxZoom = 2.0;
+
+  bool shows(MainPanel panel) => !hiddenPanels.contains(panel);
 
   AppSettings copyWith({
     LensThemeKind? theme,
@@ -58,6 +91,9 @@ final class AppSettings {
     double? speed,
     LogLevel? terminalLevel,
     String? lastFile,
+    Set<MainPanel>? hiddenPanels,
+    double? stageCardScale,
+    bool? stageCardVisible,
   }) =>
       AppSettings(
         theme: theme ?? this.theme,
@@ -67,6 +103,14 @@ final class AppSettings {
         speed: speed ?? this.speed,
         terminalLevel: terminalLevel ?? this.terminalLevel,
         lastFile: lastFile ?? this.lastFile,
+        hiddenPanels: hiddenPanels ?? this.hiddenPanels,
+        stageCardScale: (stageCardScale ?? this.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
+        stageCardVisible: stageCardVisible ?? this.stageCardVisible,
+      );
+
+  /// Shows or hides one panel.
+  AppSettings toggle(MainPanel panel) => copyWith(
+        hiddenPanels: shows(panel) ? {...hiddenPanels, panel} : ({...hiddenPanels}..remove(panel)),
       );
 
   Map<String, Object?> toJson() => {
@@ -77,8 +121,10 @@ final class AppSettings {
         'speed': speed,
         'terminalLevel': terminalLevel.name,
         'lastFile': lastFile,
+        'hiddenPanels': [for (final p in hiddenPanels) p.name],
+        'stageCardScale': stageCardScale,
+        'stageCardVisible': stageCardVisible,
       };
-
 }
 
 /// Persists [AppSettings].

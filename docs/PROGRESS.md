@@ -47,3 +47,11 @@
 - Verified by unzipping into a fresh folder and running it: starts, reports `portable: true`, auto-loads the golden program, writes its log next to the exe.
 - Known limit: Windows' 260-character path limit — keep the folder near the top of a drive (documented in the README).
 - Not included: student web app and live sync (M6) — needs a local network decision for the halls.
+
+## 1.0 update — teaching feedback
+
+- Programs without RET stop at their end with an explanation (and an assembler warning) instead of running `ADD [BX+SI], AL` from empty memory.
+- Stage Mode: values land only when their flight arrives; ALU, flags, SP, jump and screen output now animate; targets tracked live with fallbacks; anchor registry fixed (memory cells were losing their anchors when rows shifted).
+- Stage card: resizable (corner handle, Settings), hideable (H, × button, Settings), remembered.
+- Settings → Panels hides any projector panel; the rest reflow.
+- Tests: 283 in total, including the user's program and the staged reveal; package rebuilt and verified from a fresh unzip.

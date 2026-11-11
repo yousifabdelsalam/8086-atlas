@@ -22,6 +22,7 @@ The app starts with the last opened file, or the golden lecture program.
 | F9 | Run / pause |
 | Space | Next beat (Stage Mode) |
 | S / C / M | Stage Mode / Chip View / Memory spotlight |
+| H | Stage Mode: hide / show the explanation card |
 | Esc | Back to full view |
 | B | Blank the projector |
 | E | Edit the program |
