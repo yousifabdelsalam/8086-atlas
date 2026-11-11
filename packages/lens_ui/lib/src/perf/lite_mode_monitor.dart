@@ -3,11 +3,7 @@ import 'package:flutter/scheduler.dart';
 /// Switches Lite mode on when frames stay slower than [budget] for [window]
 /// (brief: 20 ms for 2 s). Only watches while [start]ed.
 final class LiteModeMonitor {
-  LiteModeMonitor({
-    required this.onSlow,
-    this.budget = const Duration(milliseconds: 20),
-    this.window = const Duration(seconds: 2),
-  });
+  LiteModeMonitor({required this.onSlow, this.budget = const Duration(milliseconds: 20), this.window = const Duration(seconds: 2)});
 
   final void Function(Duration averageFrame) onSlow;
   final Duration budget;

@@ -133,9 +133,7 @@ final class StageController extends ChangeNotifier {
   void _setAuto(bool on) {
     _auto = on;
     _timer?.cancel();
-    _timer = on
-        ? Timer.periodic(Duration(milliseconds: (1800 / _session.stepsPerSecond.clamp(0.5, 4)).round()), (_) => next())
-        : null;
+    _timer = on ? Timer.periodic(Duration(milliseconds: (1800 / _session.stepsPerSecond.clamp(0.5, 4)).round()), (_) => next()) : null;
     notifyListeners();
   }
 

@@ -145,10 +145,10 @@ final class LensPalette {
   );
 
   static LensPalette of(LensThemeKind kind) => switch (kind) {
-        LensThemeKind.projectorLight => projectorLight,
-        LensThemeKind.labDark => labDark,
-        LensThemeKind.highContrast => highContrast,
-      };
+    LensThemeKind.projectorLight => projectorLight,
+    LensThemeKind.labDark => labDark,
+    LensThemeKind.highContrast => highContrast,
+  };
 }
 
 /// Fonts bundled in this package.
@@ -161,11 +161,7 @@ abstract final class LensFonts {
 /// Theme data for every Lens86 widget: palette, scale and stroke weights.
 @immutable
 final class LensThemeData {
-  const LensThemeData({
-    this.kind = LensThemeKind.projectorLight,
-    this.scale = 1.0,
-    this.liteMode = false,
-  });
+  const LensThemeData({this.kind = LensThemeKind.projectorLight, this.scale = 1.0, this.liteMode = false});
 
   final LensThemeKind kind;
 
@@ -194,36 +190,31 @@ final class LensThemeData {
   }
 
   /// UI text (IBM Plex Sans). Never below 14 px at scale 1.
-  TextStyle sans(double size, {FontWeight weight = FontWeight.w400, Color? color, double? height, double? spacing}) =>
-      TextStyle(
-        fontFamily: LensFonts.sans,
-        package: LensFonts.package,
-        fontSize: (size < 14 ? 14 : size) * scale,
-        fontWeight: _w(weight),
-        color: color ?? palette.ink,
-        height: height,
-        letterSpacing: spacing,
-      );
+  TextStyle sans(double size, {FontWeight weight = FontWeight.w400, Color? color, double? height, double? spacing}) => TextStyle(
+    fontFamily: LensFonts.sans,
+    package: LensFonts.package,
+    fontSize: (size < 14 ? 14 : size) * scale,
+    fontWeight: _w(weight),
+    color: color ?? palette.ink,
+    height: height,
+    letterSpacing: spacing,
+  );
 
   /// Code, values and addresses (JetBrains Mono).
   TextStyle mono(double size, {FontWeight weight = FontWeight.w500, Color? color, double? height}) => TextStyle(
-        fontFamily: LensFonts.mono,
-        package: LensFonts.package,
-        fontSize: (size < 14 ? 14 : size) * scale,
-        fontWeight: _w(weight),
-        color: color ?? palette.ink,
-        height: height,
-      );
+    fontFamily: LensFonts.mono,
+    package: LensFonts.package,
+    fontSize: (size < 14 ? 14 : size) * scale,
+    fontWeight: _w(weight),
+    color: color ?? palette.ink,
+    height: height,
+  );
 
-  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode}) => LensThemeData(
-        kind: kind ?? this.kind,
-        scale: scale ?? this.scale,
-        liteMode: liteMode ?? this.liteMode,
-      );
+  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode}) =>
+      LensThemeData(kind: kind ?? this.kind, scale: scale ?? this.scale, liteMode: liteMode ?? this.liteMode);
 
   @override
-  bool operator ==(Object other) =>
-      other is LensThemeData && other.kind == kind && other.scale == scale && other.liteMode == liteMode;
+  bool operator ==(Object other) => other is LensThemeData && other.kind == kind && other.scale == scale && other.liteMode == liteMode;
 
   @override
   int get hashCode => Object.hash(kind, scale, liteMode);
@@ -235,8 +226,7 @@ final class LensTheme extends InheritedWidget {
 
   final LensThemeData data;
 
-  static LensThemeData of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<LensTheme>()?.data ?? const LensThemeData();
+  static LensThemeData of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<LensTheme>()?.data ?? const LensThemeData();
 
   @override
   bool updateShouldNotify(LensTheme oldWidget) => oldWidget.data != data;

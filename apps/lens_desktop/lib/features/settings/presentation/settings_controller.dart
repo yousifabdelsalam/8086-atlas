@@ -18,10 +18,10 @@ final class SettingsController extends ChangeNotifier {
   AppSettings get settings => _settings;
 
   bool get liteActive => switch (_settings.lite) {
-        LiteSetting.on => true,
-        LiteSetting.off => false,
-        LiteSetting.auto => _autoLite,
-      };
+    LiteSetting.on => true,
+    LiteSetting.off => false,
+    LiteSetting.auto => _autoLite,
+  };
 
   Future<void> load() async {
     switch (await _repository.load()) {
@@ -34,11 +34,39 @@ final class SettingsController extends ChangeNotifier {
   }
 
   void update(AppSettings Function(AppSettings) change) {
-    _settings = change(_settings);
+    final next = change(_settings);
+    if (next == _settings) return;
+    _settings = next;
     notifyListeners();
-    _repository.save(_settings).then((r) {
-      if (r case Err(:final failure)) _logger.failure(failure);
-    });
+    _scheduleSave();
+  }
+
+  /// One write at a time: changes that arrive while a write is running (a
+  /// drag sends dozens per second) are folded into one more write of the
+  /// latest settings. Two writes racing on the same temporary file is what
+  /// produced "file is being used by another process".
+  bool _saving = false;
+  bool _dirty = false;
+
+  /// Completes when every pending change is on disk (used by tests).
+  Future<void> get saved async {
+    while (_saving) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
+  void _scheduleSave() {
+    _dirty = true;
+    if (!_saving) _drain();
+  }
+
+  Future<void> _drain() async {
+    _saving = true;
+    while (_dirty) {
+      _dirty = false;
+      if (await _repository.save(_settings) case Err(:final failure)) _logger.failure(failure);
+    }
+    _saving = false;
   }
 
   void setTheme(LensThemeKind kind) => update((s) => s.copyWith(theme: kind));
@@ -51,8 +79,7 @@ final class SettingsController extends ChangeNotifier {
   void reportSlowFrames(Duration average) {
     if (_settings.lite != LiteSetting.auto || _autoLite) return;
     _autoLite = true;
-    _logger.warning('Frames took ${average.inMilliseconds} ms on average; Lite mode switched on.',
-        {'budgetMs': 20});
+    _logger.warning('Frames took ${average.inMilliseconds} ms on average; Lite mode switched on.', {'budgetMs': 20});
     notifyListeners();
   }
 }

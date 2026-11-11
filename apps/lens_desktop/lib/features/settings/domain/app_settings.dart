@@ -1,6 +1,8 @@
 import 'package:lens_common/lens_common.dart';
 import 'package:lens_ui/lens_ui.dart';
 
+import '../../projector/layout/panel_layout.dart';
+
 /// Lite mode: automatic (switches on when frames are slow), or forced.
 enum LiteSetting { auto, on, off }
 
@@ -31,12 +33,12 @@ final class AppSettings {
     this.hiddenPanels = const {},
     this.stageCardScale = 1.0,
     this.stageCardVisible = true,
+    this.layouts = const {},
   });
 
   /// Unknown or broken values fall back to defaults instead of failing.
   factory AppSettings.fromJson(Map<String, Object?> json) {
-    T pick<T extends Enum>(List<T> values, Object? name, T fallback) =>
-        values.where((v) => v.name == name).firstOrNull ?? fallback;
+    T pick<T extends Enum>(List<T> values, Object? name, T fallback) => values.where((v) => v.name == name).firstOrNull ?? fallback;
     double number(Object? v, double fallback) => v is num ? v.toDouble() : fallback;
     const d = AppSettings();
     final hidden = json['hiddenPanels'];
@@ -48,11 +50,16 @@ final class AppSettings {
       speed: number(json['speed'], d.speed).clamp(0.25, 1000),
       terminalLevel: pick(LogLevel.values, json['terminalLevel'], d.terminalLevel),
       lastFile: json['lastFile'] as String?,
-      hiddenPanels: hidden is List
-          ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)}
-          : const {},
+      hiddenPanels: hidden is List ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)} : const {},
       stageCardScale: number(json['stageCardScale'], d.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
       stageCardVisible: json['stageCardVisible'] is bool ? json['stageCardVisible']! as bool : d.stageCardVisible,
+      layouts: switch (json['layouts']) {
+        final Map<String, Object?> m => {
+          for (final e in m.entries)
+            if (e.value case final Map<String, Object?> o) e.key: LayoutOverride.fromJson(o),
+        },
+        _ => const {},
+      },
     );
   }
 
@@ -78,6 +85,10 @@ final class AppSettings {
   final double stageCardScale;
   final bool stageCardVisible;
 
+  /// Panel sizes the doctor set by dragging the dividers, per arrangement
+  /// of visible panels. Empty = automatic.
+  final Map<String, LayoutOverride> layouts;
+
   static const minZoom = 1.0;
   static const maxZoom = 2.0;
 
@@ -94,37 +105,42 @@ final class AppSettings {
     Set<MainPanel>? hiddenPanels,
     double? stageCardScale,
     bool? stageCardVisible,
-  }) =>
-      AppSettings(
-        theme: theme ?? this.theme,
-        zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
-        motion: motion ?? this.motion,
-        lite: lite ?? this.lite,
-        speed: speed ?? this.speed,
-        terminalLevel: terminalLevel ?? this.terminalLevel,
-        lastFile: lastFile ?? this.lastFile,
-        hiddenPanels: hiddenPanels ?? this.hiddenPanels,
-        stageCardScale: (stageCardScale ?? this.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
-        stageCardVisible: stageCardVisible ?? this.stageCardVisible,
-      );
+    Map<String, LayoutOverride>? layouts,
+  }) => AppSettings(
+    theme: theme ?? this.theme,
+    zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
+    motion: motion ?? this.motion,
+    lite: lite ?? this.lite,
+    speed: speed ?? this.speed,
+    terminalLevel: terminalLevel ?? this.terminalLevel,
+    lastFile: lastFile ?? this.lastFile,
+    hiddenPanels: hiddenPanels ?? this.hiddenPanels,
+    stageCardScale: (stageCardScale ?? this.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
+    stageCardVisible: stageCardVisible ?? this.stageCardVisible,
+    layouts: layouts ?? this.layouts,
+  );
+
+  /// Stores (or with null, forgets) the divider sizes of one arrangement.
+  AppSettings withLayout(String signature, LayoutOverride? override) =>
+      copyWith(layouts: override == null ? ({...layouts}..remove(signature)) : {...layouts, signature: override});
 
   /// Shows or hides one panel.
-  AppSettings toggle(MainPanel panel) => copyWith(
-        hiddenPanels: shows(panel) ? {...hiddenPanels, panel} : ({...hiddenPanels}..remove(panel)),
-      );
+  AppSettings toggle(MainPanel panel) =>
+      copyWith(hiddenPanels: shows(panel) ? {...hiddenPanels, panel} : ({...hiddenPanels}..remove(panel)));
 
   Map<String, Object?> toJson() => {
-        'theme': theme.name,
-        'zoom': zoom,
-        'motion': motion.name,
-        'lite': lite.name,
-        'speed': speed,
-        'terminalLevel': terminalLevel.name,
-        'lastFile': lastFile,
-        'hiddenPanels': [for (final p in hiddenPanels) p.name],
-        'stageCardScale': stageCardScale,
-        'stageCardVisible': stageCardVisible,
-      };
+    'theme': theme.name,
+    'zoom': zoom,
+    'motion': motion.name,
+    'lite': lite.name,
+    'speed': speed,
+    'terminalLevel': terminalLevel.name,
+    'lastFile': lastFile,
+    'hiddenPanels': [for (final p in hiddenPanels) p.name],
+    'stageCardScale': stageCardScale,
+    'stageCardVisible': stageCardVisible,
+    'layouts': {for (final e in layouts.entries) e.key: e.value.toJson()},
+  };
 }
 
 /// Persists [AppSettings].

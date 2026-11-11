@@ -16,13 +16,7 @@ final class SourceRow {
 /// A variable for the watch list and memory tints.
 @immutable
 final class VariableInfo {
-  const VariableInfo({
-    required this.name,
-    required this.physical,
-    required this.size,
-    required this.count,
-    required this.offset,
-  });
+  const VariableInfo({required this.name, required this.physical, required this.size, required this.count, required this.offset});
 
   final String name;
   final int physical;
@@ -82,13 +76,7 @@ final class ProgramInfo {
     this.labels = const {},
   });
 
-  static const empty = ProgramInfo(
-    fileName: 'untitled.asm',
-    formatLabel: 'COM · ORG 100h',
-    byteCount: 0,
-    errorCount: 0,
-    rows: [],
-  );
+  static const empty = ProgramInfo(fileName: 'untitled.asm', formatLabel: 'COM · ORG 100h', byteCount: 0, errorCount: 0, rows: []);
 
   final String fileName;
 
@@ -226,14 +214,11 @@ final class LensSnapshot {
   int get ssSp => physicalAddress(registers.seg(SegReg.ss), registers.get16(Reg16.sp));
 
   /// Registers changed by the last step.
-  Map<CpuRegister, RegWrite> get changed => pendingRegisters ? const {} : {
-        for (final w in trace?.regWrites ?? const <RegWrite>[]) w.register: w,
-      };
+  Map<CpuRegister, RegWrite> get changed =>
+      pendingRegisters ? const {} : {for (final w in trace?.regWrites ?? const <RegWrite>[]) w.register: w};
 
   /// Registers used to build an address in the last step.
-  Set<CpuRegister> get addressRole => {
-        for (final r in trace?.readsWithRole(RegRole.address) ?? const <RegRead>[]) r.register,
-      };
+  Set<CpuRegister> get addressRole => {for (final r in trace?.readsWithRole(RegRole.address) ?? const <RegRead>[]) r.register};
 
   /// Physical addresses touched by the last data access.
   Set<int> get lastAccess {
@@ -265,10 +250,8 @@ final class _BeforeWrites implements MemoryView {
   int read8(int physical) => _old[physical & 0xFFFFF] ?? _live.read8(physical);
 
   @override
-  int read16(int segment, int offset) =>
-      read8(physicalAddress(segment, offset)) | (read8(physicalAddress(segment, offset + 1)) << 8);
+  int read16(int segment, int offset) => read8(physicalAddress(segment, offset)) | (read8(physicalAddress(segment, offset + 1)) << 8);
 
   @override
-  Uint8List readRange(int physical, int length) =>
-      Uint8List.fromList([for (var i = 0; i < length; i++) read8(physical + i)]);
+  Uint8List readRange(int physical, int length) => Uint8List.fromList([for (var i = 0; i < length; i++) read8(physical + i)]);
 }

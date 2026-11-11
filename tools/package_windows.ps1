@@ -13,7 +13,7 @@
   powershell -ExecutionPolicy Bypass -File tools\package_windows.ps1
 #>
 param(
-  [string]$Version = '1.0',
+  [string]$Version = '1.1',
   [switch]$SkipBuild
 )
 

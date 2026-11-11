@@ -17,30 +17,25 @@ final class FileLogSink implements LogSink {
   static const keepFiles = 7;
 
   /// Opens (or creates) today's file in [directory].
-  static Result<FileLogSink> open(
-    Directory directory, {
-    DateTime? now,
-    void Function(Object error)? onBroken,
-  }) {
-    return Result.guard(() {
-      directory.createSync(recursive: true);
-      final day = now ?? DateTime.now();
-      final name = 'lens86-${day.year}${twoDigits(day.month)}${twoDigits(day.day)}.log';
-      final file = File('${directory.path}${Platform.pathSeparator}$name');
-      _prune(directory, keep: keepFiles);
-      return FileLogSink._(file, file.openWrite(mode: FileMode.append), onBroken);
-    }, category: FailureCategory.storage, context: 'Opening the log file');
+  static Result<FileLogSink> open(Directory directory, {DateTime? now, void Function(Object error)? onBroken}) {
+    return Result.guard(
+      () {
+        directory.createSync(recursive: true);
+        final day = now ?? DateTime.now();
+        final name = 'lens86-${day.year}${twoDigits(day.month)}${twoDigits(day.day)}.log';
+        final file = File('${directory.path}${Platform.pathSeparator}$name');
+        _prune(directory, keep: keepFiles);
+        return FileLogSink._(file, file.openWrite(mode: FileMode.append), onBroken);
+      },
+      category: FailureCategory.storage,
+      context: 'Opening the log file',
+    );
   }
 
   static String twoDigits(int v) => v.toString().padLeft(2, '0');
 
   static void _prune(Directory dir, {required int keep}) {
-    final logs = dir
-        .listSync()
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.log'))
-        .toList()
-      ..sort((a, b) => b.path.compareTo(a.path));
+    final logs = dir.listSync().whereType<File>().where((f) => f.path.endsWith('.log')).toList()..sort((a, b) => b.path.compareTo(a.path));
     for (final old in logs.skip(keep)) {
       try {
         old.deleteSync();

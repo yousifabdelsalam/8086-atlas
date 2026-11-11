@@ -12,7 +12,13 @@ import '../widgets/common.dart';
 enum ByteFormat { hex, dec, bin, words }
 
 /// Background and ring for one memory cell.
-({Color background, Color? ring, Color text, bool filled}) cellStyle(LensThemeData t, LensSnapshot s, int phys, Set<int> ipBytes, Set<int> touched) {
+({Color background, Color? ring, Color text, bool filled}) cellStyle(
+  LensThemeData t,
+  LensSnapshot s,
+  int phys,
+  Set<int> ipBytes,
+  Set<int> touched,
+) {
   final p = t.palette;
   if (ipBytes.contains(phys)) {
     return (background: p.code, ring: null, text: p.panel, filled: true);
@@ -88,61 +94,73 @@ final class _MemoryPanelState extends State<MemoryPanel> {
     final touched = widget.snapshot.lastAccess;
     return LensPanel(
       padding: EdgeInsets.fromLTRB(t.px(20), t.px(12), t.px(20), t.px(10)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Text('Memory', style: t.sans(21, weight: FontWeight.w700)),
-          SizedBox(width: t.px(14)),
-          Text('Go to', style: t.sans(15, color: p.muted)),
-          SizedBox(width: t.px(8)),
-          SizedBox(
-            width: t.px(170),
-            child: AddressField(controller: _controller, onSubmit: _go),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text('Memory', style: t.sans(21, weight: FontWeight.w700)),
+              SizedBox(width: t.px(14)),
+              Text('Go to', style: t.sans(15, color: p.muted)),
+              SizedBox(width: t.px(8)),
+              SizedBox(
+                width: t.px(170),
+                child: AddressField(controller: _controller, onSubmit: _go),
+              ),
+              SizedBox(width: t.px(10)),
+              Expanded(
+                child: Text(
+                  _error ?? 'try: variable name, [BX+SI], 07122h',
+                  style: t.sans(14, color: _error == null ? p.muted : p.lost),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (widget.onSpotlight != null) LensButton(label: 'Spotlight', shortcut: 'M', compact: true, onPressed: widget.onSpotlight),
+            ],
           ),
-          SizedBox(width: t.px(10)),
+          SizedBox(height: t.px(8)),
           Expanded(
-            child: Text(
-              _error ?? 'try: variable name, [BX+SI], 07122h',
-              style: t.sans(14, color: _error == null ? p.muted : p.lost),
-              overflow: TextOverflow.ellipsis,
+            child: HexGrid(
+              snapshot: widget.snapshot,
+              segment: start.segment,
+              firstOffset: firstOffset & 0xFFFF,
+              rows: widget.rows,
+              ip: ip,
+              touched: touched,
             ),
           ),
-          if (widget.onSpotlight != null) LensButton(label: 'Spotlight', shortcut: 'M', compact: true, onPressed: widget.onSpotlight),
-        ]),
-        SizedBox(height: t.px(8)),
-        Expanded(
-          child: HexGrid(
-            snapshot: widget.snapshot,
-            segment: start.segment,
-            firstOffset: firstOffset & 0xFFFF,
-            rows: widget.rows,
-            ip: ip,
-            touched: touched,
+          SizedBox(height: t.px(6)),
+          Wrap(
+            spacing: t.px(16),
+            runSpacing: t.px(4),
+            children: [
+              _legend(t, p.code, 'IP → next instruction', filled: true),
+              _legend(t, p.changed, 'last memory access'),
+              _legend(t, p.codeTint, 'code', filled: true),
+              _legend(t, p.addressTint, 'data', filled: true),
+            ],
           ),
-        ),
-        SizedBox(height: t.px(6)),
-        Wrap(spacing: t.px(16), runSpacing: t.px(4), children: [
-          _legend(t, p.code, 'IP → next instruction', filled: true),
-          _legend(t, p.changed, 'last memory access'),
-          _legend(t, p.codeTint, 'code', filled: true),
-          _legend(t, p.addressTint, 'data', filled: true),
-        ]),
-      ]),
+        ],
+      ),
     );
   }
 
-  Widget _legend(LensThemeData t, Color c, String text, {bool filled = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: t.px(14),
-          height: t.px(14),
-          decoration: BoxDecoration(
-            color: filled ? c : null,
-            border: filled ? null : Border.all(color: c, width: t.px(2.5)),
-            borderRadius: BorderRadius.circular(t.px(3)),
-          ),
+  Widget _legend(LensThemeData t, Color c, String text, {bool filled = false}) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: t.px(14),
+        height: t.px(14),
+        decoration: BoxDecoration(
+          color: filled ? c : null,
+          border: filled ? null : Border.all(color: c, width: t.px(2.5)),
+          borderRadius: BorderRadius.circular(t.px(3)),
         ),
-        SizedBox(width: t.px(6)),
-        Text(text, style: t.sans(14, color: t.palette.muted)),
-      ]);
+      ),
+      SizedBox(width: t.px(6)),
+      Text(text, style: t.sans(14, color: t.palette.muted)),
+    ],
+  );
 }
 
 /// The monospace "Go to" box used by the memory panel and the spotlight.
@@ -218,10 +236,10 @@ final class HexGrid extends StatelessWidget {
   final double cellSize;
 
   String _cell(int v) => switch (format) {
-        ByteFormat.hex || ByteFormat.words => Fmt.byte(v),
-        ByteFormat.dec => '$v',
-        ByteFormat.bin => v.toRadixString(2).padLeft(8, '0'),
-      };
+    ByteFormat.hex || ByteFormat.words => Fmt.byte(v),
+    ByteFormat.dec => '$v',
+    ByteFormat.bin => v.toRadixString(2).padLeft(8, '0'),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -229,41 +247,65 @@ final class HexGrid extends StatelessWidget {
     final p = t.palette;
     final mem = snapshot.memory;
     final label = '${snapshot.registers.seg(SegReg.ds) == segment ? 'DS' : Fmt.seg(segment)}:offset';
-    return LayoutBuilder(builder: (context, box) {
-      return Column(children: [
-        Row(children: [
-          SizedBox(width: t.px(84), child: Text(label, style: t.mono(14, color: p.muted), overflow: TextOverflow.clip, softWrap: false)),
-          for (var c = 0; c < 16; c++)
-            Expanded(child: Center(child: Text(c.toRadixString(16).toUpperCase(), style: t.mono(14, color: p.muted)))),
-          if (ascii) SizedBox(width: t.px(220), child: Text('ASCII', style: t.mono(14, color: p.muted))),
-        ]),
-        SizedBox(height: t.px(4)),
-        for (var r = 0; r < rows; r++)
-          Expanded(
-            child: Row(children: [
-              SizedBox(
-                width: t.px(84),
-                child: Text(Fmt.seg(firstOffset + r * 16), style: t.mono(cellSize, weight: FontWeight.w700)),
-              ),
-              for (var c = 0; c < 16; c++) _byteCell(t, mem, (firstOffset + r * 16 + c) & 0xFFFF),
-              if (ascii)
+    return LayoutBuilder(
+      builder: (context, box) {
+        return Column(
+          children: [
+            Row(
+              children: [
                 SizedBox(
-                  width: t.px(220),
+                  width: t.px(84),
                   child: Text(
-                    String.fromCharCodes([
-                      for (var c = 0; c < 16; c++)
-                        () {
-                          final v = mem.read8(physicalAddress(segment, firstOffset + r * 16 + c));
-                          return v >= 0x20 && v < 0x7F ? v : 0x00B7;
-                        }(),
-                    ]),
-                    style: t.mono(cellSize - 2, color: p.muted),
+                    label,
+                    style: t.mono(14, color: p.muted),
+                    overflow: TextOverflow.clip,
+                    softWrap: false,
                   ),
                 ),
-            ]),
-          ),
-      ]);
-    });
+                for (var c = 0; c < 16; c++)
+                  Expanded(
+                    child: Center(
+                      child: Text(c.toRadixString(16).toUpperCase(), style: t.mono(14, color: p.muted)),
+                    ),
+                  ),
+                if (ascii)
+                  SizedBox(
+                    width: t.px(220),
+                    child: Text('ASCII', style: t.mono(14, color: p.muted)),
+                  ),
+              ],
+            ),
+            SizedBox(height: t.px(4)),
+            for (var r = 0; r < rows; r++)
+              Expanded(
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: t.px(84),
+                      child: Text(Fmt.seg(firstOffset + r * 16), style: t.mono(cellSize, weight: FontWeight.w700)),
+                    ),
+                    for (var c = 0; c < 16; c++) _byteCell(t, mem, (firstOffset + r * 16 + c) & 0xFFFF),
+                    if (ascii)
+                      SizedBox(
+                        width: t.px(220),
+                        child: Text(
+                          String.fromCharCodes([
+                            for (var c = 0; c < 16; c++)
+                              () {
+                                final v = mem.read8(physicalAddress(segment, firstOffset + r * 16 + c));
+                                return v >= 0x20 && v < 0x7F ? v : 0x00B7;
+                              }(),
+                          ]),
+                          style: t.mono(cellSize - 2, color: p.muted),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _byteCell(LensThemeData t, MemoryView mem, int offset) {
@@ -284,7 +326,10 @@ final class HexGrid extends StatelessWidget {
             ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(_cell(v), style: t.mono(cellSize, weight: FontWeight.w700, color: s.ring != null ? t.palette.changed : s.text)),
+              child: Text(
+                _cell(v),
+                style: t.mono(cellSize, weight: FontWeight.w700, color: s.ring != null ? t.palette.changed : s.text),
+              ),
             ),
           ),
         ),
@@ -323,11 +368,16 @@ final class StackPanel extends StatelessWidget {
     final nextPush = next.startsWith('PUSH') || next.startsWith('CALL') || next.startsWith('INT');
     return LensPanel(
       title: 'Stack',
-      trailing: action ?? Text('SS:SP = ${Fmt.segOff(ss, sp)} · grows downward', style: t.sans(14, color: p.muted), overflow: TextOverflow.ellipsis),
-      child: Column(children: [
-        for (final off in offsets)
-          Expanded(child: _row(t, off, sp, ss, nextPush && off == ((sp - 2) & 0xFFFF), next)),
-      ]),
+      trailing:
+          action ??
+          Text(
+            'SS:SP = ${Fmt.segOff(ss, sp)} · grows downward',
+            style: t.sans(14, color: p.muted),
+            overflow: TextOverflow.ellipsis,
+          ),
+      child: Column(
+        children: [for (final off in offsets) Expanded(child: _row(t, off, sp, ss, nextPush && off == ((sp - 2) & 0xFFFF), next))],
+      ),
     );
   }
 
@@ -339,8 +389,8 @@ final class StackPanel extends StatelessWidget {
     final note = isSp
         ? (off == 0xFFFE && value == 0 ? 'return to DOS (PSP:0000)' : 'top of stack')
         : nextSlot
-            ? '${next.split(' ').first} will write here'
-            : '';
+        ? '${next.split(' ').first} will write here'
+        : '';
     return Padding(
       padding: EdgeInsets.symmetric(vertical: t.px(3)),
       child: LensAnchor(
@@ -355,22 +405,37 @@ final class StackPanel extends StatelessWidget {
               width: isSp ? t.emphasis : t.border,
             ),
           ),
-          child: Row(children: [
-            SizedBox(
-              width: t.px(64),
-              child: Text(isSp ? 'SP ▸' : (nextSlot ? 'next' : ''),
-                  style: t.mono(16, weight: FontWeight.w700, color: p.stack)),
-            ),
-            SizedBox(width: t.px(80), child: Text(Fmt.seg(off), style: t.mono(large ? 22 : 18, color: p.muted))),
-            SizedBox(
-              width: t.px(90),
-              child: Text(
-                above && !nextSlot ? '· · · ·' : (nextSlot ? '????' : Fmt.seg(value)),
-                style: t.mono(large ? 28 : 24, weight: FontWeight.w700, color: isSp || nextSlot ? p.stack : p.ink),
+          child: Row(
+            children: [
+              SizedBox(
+                width: t.px(64),
+                child: Text(
+                  isSp ? 'SP ▸' : (nextSlot ? 'next' : ''),
+                  style: t.mono(16, weight: FontWeight.w700, color: p.stack),
+                ),
               ),
-            ),
-            Expanded(child: Text(note, style: t.sans(15, color: p.muted), overflow: TextOverflow.ellipsis)),
-          ]),
+              SizedBox(
+                width: t.px(80),
+                child: Text(Fmt.seg(off), style: t.mono(large ? 22 : 18, color: p.muted)),
+              ),
+              SizedBox(
+                width: t.px(large ? 120 : 104),
+                child: Text(
+                  above && !nextSlot ? '· · · ·' : (nextSlot ? '????' : Fmt.seg(value)),
+                  maxLines: 1,
+                  softWrap: false,
+                  style: t.mono(large ? 28 : 24, weight: FontWeight.w700, color: isSp || nextSlot ? p.stack : p.ink),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  note,
+                  style: t.sans(15, color: p.muted),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -384,10 +449,22 @@ final class TextScreenPanel extends StatelessWidget {
   final Widget? action;
 
   static const _cga = [
-    Color(0xFF000000), Color(0xFF0000AA), Color(0xFF00AA00), Color(0xFF00AAAA),
-    Color(0xFFAA0000), Color(0xFFAA00AA), Color(0xFFAA5500), Color(0xFFAAAAAA),
-    Color(0xFF555555), Color(0xFF5555FF), Color(0xFF55FF55), Color(0xFF55FFFF),
-    Color(0xFFFF5555), Color(0xFFFF55FF), Color(0xFFFFFF55), Color(0xFFFFFFFF),
+    Color(0xFF000000),
+    Color(0xFF0000AA),
+    Color(0xFF00AA00),
+    Color(0xFF00AAAA),
+    Color(0xFFAA0000),
+    Color(0xFFAA00AA),
+    Color(0xFFAA5500),
+    Color(0xFFAAAAAA),
+    Color(0xFF555555),
+    Color(0xFF5555FF),
+    Color(0xFF55FF55),
+    Color(0xFF55FFFF),
+    Color(0xFFFF5555),
+    Color(0xFFFF55FF),
+    Color(0xFFFFFF55),
+    Color(0xFFFFFFFF),
   ];
 
   @override
@@ -397,11 +474,14 @@ final class TextScreenPanel extends StatelessWidget {
     final screen = TextScreen.read(snapshot.memory);
     return LensPanel(
       title: 'Screen',
-      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-        if (snapshot.waitingForKey) LensChip('WAITING FOR A KEY · type now', color: p.panel, background: p.address),
-        if (!snapshot.waitingForKey && action == null) Text('80×25 text · B800:0000', style: t.sans(14, color: p.muted)),
-        if (action != null) ...[SizedBox(width: t.px(8)), action!],
-      ]),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (snapshot.waitingForKey) LensChip('WAITING FOR A KEY · type now', color: p.panel, background: p.address),
+          if (!snapshot.waitingForKey && action == null) Text('80×25 text · B800:0000', style: t.sans(14, color: p.muted)),
+          if (action != null) ...[SizedBox(width: t.px(8)), action!],
+        ],
+      ),
       child: LensAnchor(
         id: Anchors.screen,
         child: Container(
@@ -411,25 +491,27 @@ final class TextScreenPanel extends StatelessWidget {
             fit: BoxFit.contain,
             alignment: Alignment.topLeft,
             child: RichText(
-              text: TextSpan(children: [
-                for (var r = 0; r < 25; r++) ...[
-                  for (var c = 0; c < 80; c++)
-                    TextSpan(
-                      text: _glyph(screen.cells[r][c].char, r == screen.cursorRow && c == screen.cursorColumn),
-                      style: TextStyle(
-                        fontFamily: LensFonts.mono,
-                        package: LensFonts.package,
-                        fontSize: 16,
-                        height: 1.2,
-                        color: _cga[screen.cells[r][c].foreground],
-                        backgroundColor: r == screen.cursorRow && c == screen.cursorColumn
-                            ? const Color(0xFFAAAAAA)
-                            : _cga[screen.cells[r][c].background],
+              text: TextSpan(
+                children: [
+                  for (var r = 0; r < 25; r++) ...[
+                    for (var c = 0; c < 80; c++)
+                      TextSpan(
+                        text: _glyph(screen.cells[r][c].char, r == screen.cursorRow && c == screen.cursorColumn),
+                        style: TextStyle(
+                          fontFamily: LensFonts.mono,
+                          package: LensFonts.package,
+                          fontSize: 16,
+                          height: 1.2,
+                          color: _cga[screen.cells[r][c].foreground],
+                          backgroundColor: r == screen.cursorRow && c == screen.cursorColumn
+                              ? const Color(0xFFAAAAAA)
+                              : _cga[screen.cells[r][c].background],
+                        ),
                       ),
-                    ),
-                  if (r < 24) const TextSpan(text: '\n'),
+                    if (r < 24) const TextSpan(text: '\n'),
+                  ],
                 ],
-              ]),
+              ),
             ),
           ),
         ),

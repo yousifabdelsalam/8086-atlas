@@ -33,62 +33,82 @@ final class RegistersPanel extends StatelessWidget {
     final gap = t.px(12);
     return LensPanel(
       title: 'CPU registers',
-      trailing: Wrap(spacing: t.px(8), runSpacing: t.px(4), alignment: WrapAlignment.end, children: [
-        LensChip('CHANGED', color: p.changed, background: p.changedTint),
-        LensChip('USED FOR ADDRESS', color: p.addressText, background: p.addressTint),
-      ]),
-      child: LayoutBuilder(builder: (context, box) {
-        return SingleChildScrollView(
-          physics: const ClampingScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _caption(t, 'GENERAL PURPOSE — 16-bit, split into High / Low bytes'),
-              Row(children: [
-                Expanded(child: _general(context, CpuRegister.ax)),
-                SizedBox(width: gap),
-                Expanded(child: _general(context, CpuRegister.bx)),
-              ]),
-              SizedBox(height: gap),
-              Row(children: [
-                Expanded(child: _general(context, CpuRegister.cx)),
-                SizedBox(width: gap),
-                Expanded(child: _general(context, CpuRegister.dx)),
-              ]),
-              SizedBox(height: gap),
-              _caption(t, 'POINTER & INDEX'),
-              Row(children: [
-                for (final r in const [CpuRegister.sp, CpuRegister.bp, CpuRegister.si, CpuRegister.di]) ...[
-                  Expanded(child: _pointer(context, r)),
-                  if (r != CpuRegister.di) SizedBox(width: gap),
-                ],
-              ]),
-              SizedBox(height: gap),
-              Row(children: [
-                Expanded(child: _caption(t, 'SEGMENT : OFFSET → PHYSICAL (seg × 10h + offset)')),
-                Padding(
-                  padding: EdgeInsets.only(bottom: t.px(6)),
-                  child: Row(children: [
-                    Text('ES ', style: t.mono(15, color: t.palette.muted)),
-                    LensAnchor(
-                      id: Anchors.reg(CpuRegister.es),
-                      child: Text(Fmt.seg(snapshot.registers.seg(SegReg.es)), style: t.mono(16, weight: FontWeight.w700)),
-                    ),
-                  ]),
+      trailing: Wrap(
+        spacing: t.px(8),
+        runSpacing: t.px(4),
+        alignment: WrapAlignment.end,
+        children: [
+          LensChip('CHANGED', color: p.changed, background: p.changedTint),
+          LensChip('USED FOR ADDRESS', color: p.addressText, background: p.addressTint),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          return SingleChildScrollView(
+            physics: const ClampingScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _caption(t, 'GENERAL PURPOSE — 16-bit, split into High / Low bytes'),
+                Row(
+                  children: [
+                    Expanded(child: _general(context, CpuRegister.ax)),
+                    SizedBox(width: gap),
+                    Expanded(child: _general(context, CpuRegister.bx)),
+                  ],
                 ),
-              ]),
-              _pairs(context),
-            ],
-          ),
-        );
-      }),
+                SizedBox(height: gap),
+                Row(
+                  children: [
+                    Expanded(child: _general(context, CpuRegister.cx)),
+                    SizedBox(width: gap),
+                    Expanded(child: _general(context, CpuRegister.dx)),
+                  ],
+                ),
+                SizedBox(height: gap),
+                _caption(t, 'POINTER & INDEX'),
+                Row(
+                  children: [
+                    for (final r in const [CpuRegister.sp, CpuRegister.bp, CpuRegister.si, CpuRegister.di]) ...[
+                      Expanded(child: _pointer(context, r)),
+                      if (r != CpuRegister.di) SizedBox(width: gap),
+                    ],
+                  ],
+                ),
+                SizedBox(height: gap),
+                Row(
+                  children: [
+                    Expanded(child: _caption(t, 'SEGMENT : OFFSET → PHYSICAL (seg × 10h + offset)')),
+                    Padding(
+                      padding: EdgeInsets.only(bottom: t.px(6)),
+                      child: Row(
+                        children: [
+                          Text('ES ', style: t.mono(15, color: t.palette.muted)),
+                          LensAnchor(
+                            id: Anchors.reg(CpuRegister.es),
+                            child: Text(Fmt.seg(snapshot.registers.seg(SegReg.es)), style: t.mono(16, weight: FontWeight.w700)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                _pairs(context),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
   Widget _caption(LensThemeData t, String text) => Padding(
-        padding: EdgeInsets.only(bottom: t.px(6)),
-        child: Text(text, style: t.sans(14, weight: FontWeight.w700, color: t.palette.muted, spacing: 0.8)),
-      );
+    padding: EdgeInsets.only(bottom: t.px(6)),
+    child: Text(
+      text,
+      style: t.sans(14, weight: FontWeight.w700, color: t.palette.muted, spacing: 0.8),
+    ),
+  );
 
   ({Color border, double width, Color background, Widget? chip}) _state(LensThemeData t, CpuRegister r) {
     final p = t.palette;
@@ -98,7 +118,12 @@ final class RegistersPanel extends StatelessWidget {
         border: p.changed,
         width: t.emphasis,
         background: p.changedTint,
-        chip: LensChip('CHANGED · was ${Fmt.seg(changed.oldValue)}', color: p.changed, background: p.panel.withValues(alpha: 0.7), maxLines: 2),
+        chip: LensChip(
+          'CHANGED · was ${Fmt.seg(changed.oldValue)}',
+          color: p.changed,
+          background: p.panel.withValues(alpha: 0.7),
+          maxLines: 2,
+        ),
       );
     }
     if (snapshot.addressRole.contains(r)) {
@@ -120,19 +145,23 @@ final class RegistersPanel extends StatelessWidget {
     final letter = r.label[0];
     final valueSize = compact ? 28.0 : 32.0;
     Widget byteBox(String name, int v, RegPart part) => Expanded(
-          child: LensAnchor(
-            id: Anchors.regPart(r, part),
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(1)),
-              decoration: BoxDecoration(color: p.subtle.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(t.px(8))),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-                Text(name, style: t.mono(14, color: p.muted)),
-                SizedBox(width: t.px(8)),
-                Text(Fmt.byte(v), style: t.mono(valueSize, weight: FontWeight.w700)),
-              ]),
-            ),
+      child: LensAnchor(
+        id: Anchors.regPart(r, part),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(1)),
+          decoration: BoxDecoration(color: p.subtle.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(t.px(8))),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(name, style: t.mono(14, color: p.muted)),
+              SizedBox(width: t.px(8)),
+              Text(Fmt.byte(v), style: t.mono(valueSize, weight: FontWeight.w700)),
+            ],
           ),
-        );
+        ),
+      ),
+    );
     return LensAnchor(
       id: Anchors.reg(r),
       child: Container(
@@ -142,27 +171,47 @@ final class RegistersPanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(t.px(12)),
           border: Border.all(color: s.border, width: s.width),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-            Text(r.label, style: t.mono(26, weight: FontWeight.w700)),
-            SizedBox(width: t.px(8)),
-            Flexible(child: Text(_roles[r]!, style: t.sans(15, color: p.muted), overflow: TextOverflow.ellipsis)),
-            if (s.chip != null) ...[SizedBox(width: t.px(6)), Expanded(flex: 2, child: Align(alignment: Alignment.centerRight, child: s.chip))],
-          ]),
-          SizedBox(height: t.px(4)),
-          Row(children: [
-            byteBox('${letter}H', value >> 8, RegPart.high),
-            SizedBox(width: t.px(8)),
-            byteBox('${letter}L', value & 0xFF, RegPart.low),
-          ]),
-          SizedBox(height: t.px(4)),
-          Text(
-            'dec $value · ${_binary(value)}',
-            style: t.mono(14, color: p.muted),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Text(r.label, style: t.mono(26, weight: FontWeight.w700)),
+                SizedBox(width: t.px(8)),
+                Flexible(
+                  child: Text(
+                    _roles[r]!,
+                    style: t.sans(15, color: p.muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (s.chip != null) ...[
+                  SizedBox(width: t.px(6)),
+                  Expanded(
+                    flex: 2,
+                    child: Align(alignment: Alignment.centerRight, child: s.chip),
+                  ),
+                ],
+              ],
+            ),
+            SizedBox(height: t.px(4)),
+            Row(
+              children: [
+                byteBox('${letter}H', value >> 8, RegPart.high),
+                SizedBox(width: t.px(8)),
+                byteBox('${letter}L', value & 0xFF, RegPart.low),
+              ],
+            ),
+            SizedBox(height: t.px(4)),
+            Text(
+              'dec $value · ${_binary(value)}',
+              style: t.mono(14, color: p.muted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -186,20 +235,28 @@ final class RegistersPanel extends StatelessWidget {
           borderRadius: BorderRadius.circular(t.px(12)),
           border: Border.all(color: isSp && s.chip == null ? p.stack.withValues(alpha: 0.5) : s.border, width: s.width),
         ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(r.label, style: t.mono(22, weight: FontWeight.w700)),
-            SizedBox(width: t.px(6)),
-            Flexible(
-              child: Text(
-                s.chip == null ? _roles[r]! : (snapshot.changed[r] == null ? 'ADDRESS' : 'CHANGED'),
-                style: s.chip == null ? t.sans(14, color: p.muted) : t.sans(14, weight: FontWeight.w700, color: s.border),
-                overflow: TextOverflow.ellipsis,
-              ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(r.label, style: t.mono(22, weight: FontWeight.w700)),
+                SizedBox(width: t.px(6)),
+                Flexible(
+                  child: Text(
+                    s.chip == null ? _roles[r]! : (snapshot.changed[r] == null ? 'ADDRESS' : 'CHANGED'),
+                    style: s.chip == null ? t.sans(14, color: p.muted) : t.sans(14, weight: FontWeight.w700, color: s.border),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
             ),
-          ]),
-          Text(Fmt.seg(snapshot.registers[r]), style: t.mono(compact ? 24 : 28, weight: FontWeight.w700, color: isSp ? p.stack : null)),
-        ]),
+            Text(
+              Fmt.seg(snapshot.registers[r]),
+              style: t.mono(compact ? 24 : 28, weight: FontWeight.w700, color: isSp ? p.stack : null),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -226,41 +283,75 @@ final class RegistersPanel extends StatelessWidget {
             ),
             child: Semantics(
               label: '$label $note',
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Row(children: [
-                  Text(label, style: t.mono(22, weight: FontWeight.w700, color: color)),
-                  SizedBox(width: t.px(8)),
-                  Expanded(
-                    child: Text(note, style: t.sans(14, color: p.muted), overflow: TextOverflow.ellipsis, textAlign: TextAlign.right),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        label,
+                        style: t.mono(22, weight: FontWeight.w700, color: color),
+                      ),
+                      SizedBox(width: t.px(8)),
+                      Expanded(
+                        child: Text(
+                          note,
+                          style: t.sans(14, color: p.muted),
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.right,
+                        ),
+                      ),
+                    ],
                   ),
-                ]),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Row(children: [
-                    LensAnchor(id: Anchors.reg(segRegister), child: Text(Fmt.seg(segValue), style: t.mono(26, weight: FontWeight.w700))),
-                    Text(':${offset == null ? '----' : Fmt.seg(offset)}', style: t.mono(26, weight: FontWeight.w700)),
-                    Text(' → ', style: t.mono(20, color: p.muted)),
-                    Text(phys == null ? '-----h' : Fmt.phys(phys), style: t.mono(24, weight: FontWeight.w700, color: p.physical)),
-                  ]),
-                ),
-              ]),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        LensAnchor(
+                          id: Anchors.reg(segRegister),
+                          child: Text(Fmt.seg(segValue), style: t.mono(26, weight: FontWeight.w700)),
+                        ),
+                        Text(':${offset == null ? '----' : Fmt.seg(offset)}', style: t.mono(26, weight: FontWeight.w700)),
+                        Text(' → ', style: t.mono(20, color: p.muted)),
+                        Text(
+                          phys == null ? '-----h' : Fmt.phys(phys),
+                          style: t.mono(24, weight: FontWeight.w700, color: p.physical),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       );
     }
 
-    return Column(children: [
-      Row(children: [
-        pair(Anchors.pairCode, 'CS:IP', 'next instr.', p.code, p.codeTint, SegReg.cs, r.ip, CpuRegister.cs),
-        SizedBox(width: t.px(10)),
-        pair(Anchors.pairData, '${dsSeg.label}:EA', 'data read', p.address, p.addressTint, dsSeg, ea,
-            dsSeg == SegReg.ds ? CpuRegister.ds : dsSeg.register),
-        SizedBox(width: t.px(10)),
-        pair(Anchors.pairStack, 'SS:SP', 'stack top', p.stack, p.stackTint, SegReg.ss, r.get16(Reg16.sp), CpuRegister.ss),
-      ]),
-    ]);
+    return Column(
+      children: [
+        Row(
+          children: [
+            pair(Anchors.pairCode, 'CS:IP', 'next instr.', p.code, p.codeTint, SegReg.cs, r.ip, CpuRegister.cs),
+            SizedBox(width: t.px(10)),
+            pair(
+              Anchors.pairData,
+              '${dsSeg.label}:EA',
+              'data read',
+              p.address,
+              p.addressTint,
+              dsSeg,
+              ea,
+              dsSeg == SegReg.ds ? CpuRegister.ds : dsSeg.register,
+            ),
+            SizedBox(width: t.px(10)),
+            pair(Anchors.pairStack, 'SS:SP', 'stack top', p.stack, p.stackTint, SegReg.ss, r.get16(Reg16.sp), CpuRegister.ss),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -277,41 +368,53 @@ final class FlagsStrip extends StatelessWidget {
     final changed = snapshot.pendingFlags ? 0 : (snapshot.trace?.flags.changed ?? 0);
     return LensPanel(
       title: 'Flags',
-      trailing: Text(changed == 0 ? 'unchanged by last instruction' : 'green = just changed',
-          style: t.sans(14, color: changed == 0 ? p.muted : p.changed)),
+      trailing: Text(
+        changed == 0 ? 'unchanged by last instruction' : 'green = just changed',
+        style: t.sans(14, color: changed == 0 ? p.muted : p.changed),
+      ),
       child: LensAnchor(
         id: Anchors.flagsStrip,
-        child: Row(children: [
-          for (final f in Flag.displayOrder) ...[
-            Expanded(
-              child: LensAnchor(
-                id: Anchors.flag(f.name),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: snapshot.registers.flag(f.mask) ? p.ink : p.panel,
-                    borderRadius: BorderRadius.circular(t.px(10)),
-                    border: Border.all(
-                      color: changed & f.mask != 0 ? p.changed : p.border,
-                      width: changed & f.mask != 0 ? t.emphasis : t.border,
+        child: Row(
+          children: [
+            for (final f in Flag.displayOrder) ...[
+              Expanded(
+                child: LensAnchor(
+                  id: Anchors.flag(f.name),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: snapshot.registers.flag(f.mask) ? p.ink : p.panel,
+                      borderRadius: BorderRadius.circular(t.px(10)),
+                      border: Border.all(
+                        color: changed & f.mask != 0 ? p.changed : p.border,
+                        width: changed & f.mask != 0 ? t.emphasis : t.border,
+                      ),
                     ),
-                  ),
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(vertical: t.px(4), horizontal: t.px(4)),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text(f.name, style: t.mono(20, weight: FontWeight.w700, color: snapshot.registers.flag(f.mask) ? p.panel : p.ink)),
-                        Text(snapshot.registers.flag(f.mask) ? '1' : '0',
-                            style: t.mono(18, color: snapshot.registers.flag(f.mask) ? p.panel : p.muted)),
-                      ]),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: t.px(4), horizontal: t.px(4)),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              f.name,
+                              style: t.mono(20, weight: FontWeight.w700, color: snapshot.registers.flag(f.mask) ? p.panel : p.ink),
+                            ),
+                            Text(
+                              snapshot.registers.flag(f.mask) ? '1' : '0',
+                              style: t.mono(18, color: snapshot.registers.flag(f.mask) ? p.panel : p.muted),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            if (f.name != 'CF') SizedBox(width: t.px(6)),
+              if (f.name != 'CF') SizedBox(width: t.px(6)),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }

@@ -8,12 +8,7 @@ import '../domain/workspace.dart';
 
 /// The document, its last assembly result, and file operations.
 final class WorkspaceController extends ChangeNotifier {
-  WorkspaceController({
-    required this._assembler,
-    required this._files,
-    required this._examples,
-    required this._logger,
-  });
+  WorkspaceController({required this._assembler, required this._files, required this._examples, required this._logger});
 
   final AssemblerService _assembler;
   final SourceFileRepository _files;
@@ -124,8 +119,10 @@ final class WorkspaceController extends ChangeNotifier {
           );
         }
         if (value.ok) {
-          _logger.info('Assembled ${_document.name}: ${value.assembly!.codeSize} bytes, '
-              '${value.warnings.length} warning(s)');
+          _logger.info(
+            'Assembled ${_document.name}: ${value.assembly!.codeSize} bytes, '
+            '${value.warnings.length} warning(s)',
+          );
         }
         notifyListeners();
         return value.assembly;

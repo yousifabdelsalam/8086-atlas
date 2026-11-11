@@ -63,33 +63,14 @@ abstract final class ChipLayout {
     switch (n) {
       case DataNode.ax || DataNode.bx || DataNode.cx || DataNode.dx:
         return [Offset(r.center.dx, r.bottom), Offset(r.center.dx, busY)];
-      case DataNode.alu ||
-          DataNode.sp ||
-          DataNode.bp ||
-          DataNode.si ||
-          DataNode.di ||
-          DataNode.flags:
+      case DataNode.alu || DataNode.sp || DataNode.bp || DataNode.si || DataNode.di || DataNode.flags:
         return [Offset(r.center.dx, r.top), Offset(r.center.dx, busY)];
-      case DataNode.cs ||
-          DataNode.ds ||
-          DataNode.ss ||
-          DataNode.es ||
-          DataNode.ip:
-        return [
-          Offset(r.center.dx, r.top),
-          Offset(r.center.dx, 606),
-          const Offset(372, 606),
-          const Offset(372, busY),
-        ];
+      case DataNode.cs || DataNode.ds || DataNode.ss || DataNode.es || DataNode.ip:
+        return [Offset(r.center.dx, r.top), Offset(r.center.dx, 606), const Offset(372, 606), const Offset(372, busY)];
       case DataNode.instruction:
         return [Offset(1150, r.bottom), const Offset(1150, busY)];
       case DataNode.adder:
-        return [
-          Offset(r.center.dx, r.top),
-          Offset(r.center.dx, 596),
-          const Offset(1240, 596),
-          const Offset(1240, busY),
-        ];
+        return [Offset(r.center.dx, r.top), Offset(r.center.dx, 596), const Offset(1240, 596), const Offset(1240, busY)];
       case DataNode.code || DataNode.data || DataNode.ports:
         final y = r.center.dy;
         return [Offset(r.left, y), Offset(1270, y), const Offset(1270, busY)];
@@ -100,12 +81,7 @@ abstract final class ChipLayout {
   }
 
   /// Route of a data flow: block → bus → block.
-  static Path dataRoute(
-    DataNode from,
-    DataNode to, {
-    double? fromRowY,
-    double? toRowY,
-  }) {
+  static Path dataRoute(DataNode from, DataNode to, {double? fromRowY, double? toRowY}) {
     final points = dataPoints(from, to, fromRowY: fromRowY, toRowY: toRowY);
     final path = Path()..moveTo(points.first.dx, points.first.dy);
     for (final p in points.skip(1)) {
@@ -115,12 +91,7 @@ abstract final class ChipLayout {
   }
 
   /// Corner points of a data flow: block → bus → block.
-  static List<Offset> dataPoints(
-    DataNode from,
-    DataNode to, {
-    double? fromRowY,
-    double? toRowY,
-  }) => [
+  static List<Offset> dataPoints(DataNode from, DataNode to, {double? fromRowY, double? toRowY}) => [
     ...entry(from, rowY: fromRowY),
     ...entry(to, rowY: toRowY).reversed,
   ];
@@ -155,12 +126,7 @@ abstract final class ChipLayout {
         ..lineTo(adder.left + 60, adder.bottom);
       return path;
     }
-    if (const {
-      DataNode.ax,
-      DataNode.bx,
-      DataNode.cx,
-      DataNode.dx,
-    }.contains(from)) {
+    if (const {DataNode.ax, DataNode.bx, DataNode.cx, DataNode.dx}.contains(from)) {
       path
         ..moveTo(r.center.dx, r.bottom)
         ..lineTo(r.center.dx, 342)

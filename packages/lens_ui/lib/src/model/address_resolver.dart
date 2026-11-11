@@ -33,8 +33,14 @@ final class AddressResolver {
 
   static const _segs = {'ES': SegReg.es, 'CS': SegReg.cs, 'SS': SegReg.ss, 'DS': SegReg.ds};
   static const _regs = {
-    'AX': Reg16.ax, 'BX': Reg16.bx, 'CX': Reg16.cx, 'DX': Reg16.dx,
-    'SP': Reg16.sp, 'BP': Reg16.bp, 'SI': Reg16.si, 'DI': Reg16.di,
+    'AX': Reg16.ax,
+    'BX': Reg16.bx,
+    'CX': Reg16.cx,
+    'DX': Reg16.dx,
+    'SP': Reg16.sp,
+    'BP': Reg16.bp,
+    'SI': Reg16.si,
+    'DI': Reg16.di,
   };
 
   ResolvedAddress? resolve(String input) {

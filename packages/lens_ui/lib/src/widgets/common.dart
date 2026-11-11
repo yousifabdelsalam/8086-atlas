@@ -42,8 +42,19 @@ final class LensPanel extends StatelessWidget {
               padding: EdgeInsets.only(bottom: t.px(10)),
               child: Row(
                 children: [
-                  Flexible(child: Text(title!, style: t.sans(21, weight: FontWeight.w700), overflow: TextOverflow.ellipsis)),
-                  if (trailing != null) ...[SizedBox(width: t.px(12)), Expanded(child: Align(alignment: Alignment.centerRight, child: trailing))],
+                  Flexible(
+                    child: Text(
+                      title!,
+                      style: t.sans(21, weight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (trailing != null) ...[
+                    SizedBox(width: t.px(12)),
+                    Expanded(
+                      child: Align(alignment: Alignment.centerRight, child: trailing),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -56,7 +67,17 @@ final class LensPanel extends StatelessWidget {
 
 /// Small rounded label, e.g. "CHANGED · was 0000".
 final class LensChip extends StatelessWidget {
-  const LensChip(this.text, {super.key, this.color, this.background, this.size = 14, this.mono = false, this.bold = true, this.dashed = false, this.maxLines = 1});
+  const LensChip(
+    this.text, {
+    super.key,
+    this.color,
+    this.background,
+    this.size = 14,
+    this.mono = false,
+    this.bold = true,
+    this.dashed = false,
+    this.maxLines = 1,
+  });
 
   final String text;
   final Color? color;
@@ -76,10 +97,7 @@ final class LensChip extends StatelessWidget {
         : t.sans(size, color: c, weight: bold ? FontWeight.w700 : FontWeight.w500, spacing: 0.4);
     return Container(
       padding: EdgeInsets.symmetric(horizontal: t.px(8), vertical: t.px(3)),
-      decoration: BoxDecoration(
-        color: background ?? t.palette.subtle,
-        borderRadius: BorderRadius.circular(t.px(6)),
-      ),
+      decoration: BoxDecoration(color: background ?? t.palette.subtle, borderRadius: BorderRadius.circular(t.px(6))),
       child: Text(text, style: style, maxLines: maxLines, overflow: TextOverflow.ellipsis),
     );
   }
@@ -149,11 +167,11 @@ final class _LensButtonState extends State<LensButton> {
     final content = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (widget.icon != null) ...[
-          Icon(widget.icon, size: t.px(20), color: fg),
-          SizedBox(width: t.px(8)),
-        ],
-        Text(widget.label, style: t.sans(widget.compact ? 15 : 18, weight: FontWeight.w600, color: fg)),
+        if (widget.icon != null) ...[Icon(widget.icon, size: t.px(20), color: fg), SizedBox(width: t.px(8))],
+        Text(
+          widget.label,
+          style: t.sans(widget.compact ? 15 : 18, weight: FontWeight.w600, color: fg),
+        ),
         if (widget.shortcut != null) ...[
           SizedBox(width: t.px(8)),
           Text(widget.shortcut!, style: t.mono(14, color: fg.withValues(alpha: 0.75))),
@@ -186,7 +204,14 @@ final class _LensButtonState extends State<LensButton> {
 
 /// Segmented toggle (Hex/Dec/Bin, Full/Quick/Off…).
 final class LensSegmented<T> extends StatelessWidget {
-  const LensSegmented({super.key, required this.values, required this.selected, required this.label, required this.onChanged, this.dark = false});
+  const LensSegmented({
+    super.key,
+    required this.values,
+    required this.selected,
+    required this.label,
+    required this.onChanged,
+    this.dark = false,
+  });
 
   final List<T> values;
   final T selected;
@@ -221,7 +246,11 @@ final class LensSegmented<T> extends StatelessWidget {
                   ),
                   child: Text(
                     label(v),
-                    style: t.sans(16, weight: FontWeight.w600, color: v == selected ? (dark ? p.topBar : p.panel) : (dark ? const Color(0xFFE9EDF3) : p.ink)),
+                    style: t.sans(
+                      16,
+                      weight: FontWeight.w600,
+                      color: v == selected ? (dark ? p.topBar : p.panel) : (dark ? const Color(0xFFE9EDF3) : p.ink),
+                    ),
                   ),
                 ),
               ),

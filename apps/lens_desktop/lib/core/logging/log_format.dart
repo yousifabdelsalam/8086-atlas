@@ -10,8 +10,7 @@ abstract final class LogFormat {
   static String level(LogLevel l) => l.name.toUpperCase().padRight(7);
 
   static String line(LogRecord r) {
-    final buffer = StringBuffer()
-      ..write('${r.time.toIso8601String()} ${level(r.level)} [${r.source}]');
+    final buffer = StringBuffer()..write('${r.time.toIso8601String()} ${level(r.level)} [${r.source}]');
     if (r.failureCode != null) buffer.write(' ${r.failureCode}');
     if (r.category != null) buffer.write(' (${r.category!.name})');
     buffer.write(' ${r.message}');

@@ -48,12 +48,7 @@ final class AppServices {
       paths: paths,
       errors: errors,
       settings: SettingsController(JsonSettingsRepository(paths.settings), logger.child('settings')),
-      workspace: WorkspaceController(
-        assembler: assembler,
-        files: files,
-        examples: examples,
-        logger: logger.child('workspace'),
-      ),
+      workspace: WorkspaceController(assembler: assembler, files: files, examples: examples, logger: logger.child('workspace')),
       session: session,
       stage: StageController(session),
       chip: ChipController(session),

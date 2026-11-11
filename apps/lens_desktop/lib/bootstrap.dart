@@ -20,42 +20,47 @@ Future<void> bootstrap() async {
   ErrorReporter? reporter;
   Logger? logger;
 
-  await runZonedGuarded(() async {
-    WidgetsFlutterBinding.ensureInitialized();
+  await runZonedGuarded(
+    () async {
+      WidgetsFlutterBinding.ensureInitialized();
 
-    final sinks = <LogSink>[logStore, if (kDebugMode) const _DebugPrintSink()];
-    final file = FileLogSink.open(paths.logs, onBroken: (e) => logger?.warning('Log file stopped: $e'));
-    if (file case Ok(:final value)) sinks.add(value);
-    logger = Logger('desktop', sink: CompositeLogSink(sinks));
-    if (file case Err(:final failure)) logger!.failure(failure);
+      final sinks = <LogSink>[logStore, if (kDebugMode) const _DebugPrintSink()];
+      final file = FileLogSink.open(paths.logs, onBroken: (e) => logger?.warning('Log file stopped: $e'));
+      if (file case Ok(:final value)) sinks.add(value);
+      logger = Logger('desktop', sink: CompositeLogSink(sinks));
+      if (file case Err(:final failure)) logger!.failure(failure);
 
-    reporter = ErrorReporter(logger!.child('errors'))..install();
-    logger!.info('Lens86 1.0 starting', {'data': paths.root.path, 'portable': paths.portable});
+      reporter = ErrorReporter(logger!.child('errors'))..install();
+      logger!.info('Lens86 1.1 starting', {'data': paths.root.path, 'portable': paths.portable});
 
-    final services = AppServices.create(logger: logger!, logStore: logStore, paths: paths, errors: reporter!);
-    await services.settings.load();
-    final last = services.settings.settings.lastFile;
-    final loaded = last != null && await services.workspace.openPath(last);
-    if (!loaded) await services.workspace.loadExample('lecture06_addressing.asm');
+      final services = AppServices.create(logger: logger!, logStore: logStore, paths: paths, errors: reporter!);
+      await services.settings.load();
+      final last = services.settings.settings.lastFile;
+      final loaded = last != null && await services.workspace.openPath(last);
+      if (!loaded) await services.workspace.loadExample('lecture06_addressing.asm');
 
-    runApp(LensDesktopApp(services: services));
-  }, (error, stack) {
-    final r = reporter;
-    if (r != null) {
-      r.report(error, stack, context: 'Uncaught (zone)');
-    } else {
-      // Before logging exists: keep the record in the store at least.
-      logStore.add(LogRecord(
-        sequence: 0,
-        time: DateTime.now(),
-        level: LogLevel.fatal,
-        source: 'desktop.startup',
-        message: 'Startup failed: $error',
-        error: error,
-        stackTrace: stack,
-      ));
-    }
-  });
+      runApp(LensDesktopApp(services: services));
+    },
+    (error, stack) {
+      final r = reporter;
+      if (r != null) {
+        r.report(error, stack, context: 'Uncaught (zone)');
+      } else {
+        // Before logging exists: keep the record in the store at least.
+        logStore.add(
+          LogRecord(
+            sequence: 0,
+            time: DateTime.now(),
+            level: LogLevel.fatal,
+            source: 'desktop.startup',
+            message: 'Startup failed: $error',
+            error: error,
+            stackTrace: stack,
+          ),
+        );
+      }
+    },
+  );
 }
 
 final class _DebugPrintSink implements LogSink {

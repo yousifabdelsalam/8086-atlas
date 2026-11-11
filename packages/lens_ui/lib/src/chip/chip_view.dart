@@ -27,14 +27,7 @@ Color _streamColor(StreamKind k) => switch (k) {
 /// Chip View (key C): a simplified, labelled 8086 data path on a dark stage.
 /// Values travel as chips along "energy streams" built from the step trace.
 final class ChipView extends StatefulWidget {
-  const ChipView({
-    super.key,
-    required this.snapshot,
-    required this.plan,
-    required this.stepIndex,
-    this.replayToken = 0,
-    this.speed = 1.0,
-  });
+  const ChipView({super.key, required this.snapshot, required this.plan, required this.stepIndex, this.replayToken = 0, this.speed = 1.0});
 
   final LensSnapshot snapshot;
   final DataPathPlan? plan;
@@ -48,13 +41,9 @@ final class ChipView extends StatefulWidget {
   State<ChipView> createState() => _ChipViewState();
 }
 
-final class _ChipViewState extends State<ChipView>
-    with TickerProviderStateMixin {
+final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin {
   /// Shifts the stream segments (transform-only animation, loops forever).
-  late final AnimationController _phase = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 900),
-  )..repeat();
+  late final AnimationController _phase = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat();
 
   /// Moves the value chips along the active streams.
   late final AnimationController _travel = AnimationController(vsync: this);
@@ -74,18 +63,14 @@ final class _ChipViewState extends State<ChipView>
   @override
   void didUpdateWidget(ChipView old) {
     super.didUpdateWidget(old);
-    if (old.stepIndex != widget.stepIndex ||
-        old.replayToken != widget.replayToken ||
-        !identical(old.plan, widget.plan)) {
+    if (old.stepIndex != widget.stepIndex || old.replayToken != widget.replayToken || !identical(old.plan, widget.plan)) {
       _restart();
     }
   }
 
   void _restart() {
     _travel
-      ..duration = Duration(
-        milliseconds: (1200 / widget.speed.clamp(0.5, 4)).round(),
-      )
+      ..duration = Duration(milliseconds: (1200 / widget.speed.clamp(0.5, 4)).round())
       ..forward(from: 0);
   }
 
@@ -118,9 +103,7 @@ final class _ChipViewState extends State<ChipView>
     final receivingRow = _receivingStackRow(step);
 
     return LensTheme(
-      data: LensTheme.of(
-        context,
-      ).copyWith(scale: 1, kind: LensThemeKind.labDark),
+      data: LensTheme.of(context).copyWith(scale: 1, kind: LensThemeKind.labDark),
       child: ColoredBox(
         color: _bg,
         child: FittedBox(
@@ -134,20 +117,11 @@ final class _ChipViewState extends State<ChipView>
                   child: AnimatedBuilder(
                     animation: _phase,
                     builder: (context, _) => CustomPaint(
-                      painter: _BusPainter(
-                        step: step,
-                        phase: _phase.value,
-                        lite: lite,
-                        stackRowY: receivingRow,
-                      ),
+                      painter: _BusPainter(step: step, phase: _phase.value, lite: lite, stackRowY: receivingRow),
                     ),
                   ),
                 ),
-                _frame(
-                  ChipLayout.processor,
-                  '8086 MICROPROCESSOR',
-                  legend: true,
-                ),
+                _frame(ChipLayout.processor, '8086 MICROPROCESSOR', legend: true),
                 _frame(ChipLayout.memory, 'MEMORY'),
                 _control(step),
                 for (final n in const [
@@ -167,13 +141,7 @@ final class _ChipViewState extends State<ChipView>
                     target: targets.contains(n),
                     feed: feeds.contains(n),
                   ),
-                for (final n in const [
-                  DataNode.cs,
-                  DataNode.ds,
-                  DataNode.ss,
-                  DataNode.es,
-                  DataNode.ip,
-                ])
+                for (final n in const [DataNode.cs, DataNode.ds, DataNode.ss, DataNode.es, DataNode.ip])
                   _register(
                     n,
                     active: active.contains(n),
@@ -198,11 +166,7 @@ final class _ChipViewState extends State<ChipView>
                     child: AnimatedBuilder(
                       animation: _travel,
                       builder: (context, _) => CustomPaint(
-                        painter: _ChipPainter(
-                          step: step,
-                          progress: _travel.value,
-                          stackRowY: receivingRow,
-                        ),
+                        painter: _ChipPainter(step: step, progress: _travel.value, stackRowY: receivingRow),
                       ),
                     ),
                   ),
@@ -218,12 +182,7 @@ final class _ChipViewState extends State<ChipView>
   /// Y of the stack row that receives or gives the value this step.
   double? _receivingStackRow(PathStep? step) {
     final f = step?.flows
-        .where(
-          (x) =>
-              x.to == DataNode.stack ||
-              x.from == DataNode.stack ||
-              (x.kind == StreamKind.address && x.to == DataNode.stack),
-        )
+        .where((x) => x.to == DataNode.stack || x.from == DataNode.stack || (x.kind == StreamKind.address && x.to == DataNode.stack))
         .firstOrNull;
     final phys = f?.physical;
     if (phys == null) return null;
@@ -245,43 +204,36 @@ final class _ChipViewState extends State<ChipView>
 
   // ------------------------------------------------------------ building
 
-  Widget _frame(Rect r, String title, {bool legend = false}) =>
-      Positioned.fromRect(
-        rect: r,
-        child: IgnorePointer(
-          child: Container(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(color: _border, width: 1.5),
-            ),
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            alignment: Alignment.topLeft,
-            child: Row(
-              children: [
-                Text(
-                  title,
-                  style: _t(18, weight: FontWeight.w700, spacing: 1.2),
-                ),
-                const Spacer(),
-                if (legend) ...[
-                  _legend('DATA MOVING', _green),
-                  const SizedBox(width: 10),
-                  _legend('ADDRESS', _cyan),
-                  const SizedBox(width: 10),
-                  _legend('USED FOR ADDRESS', _amber),
-                ],
-              ],
-            ),
-          ),
+  Widget _frame(Rect r, String title, {bool legend = false}) => Positioned.fromRect(
+    rect: r,
+    child: IgnorePointer(
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: _border, width: 1.5),
         ),
-      );
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+        alignment: Alignment.topLeft,
+        child: Row(
+          children: [
+            Text(title, style: _t(18, weight: FontWeight.w700, spacing: 1.2)),
+            const Spacer(),
+            if (legend) ...[
+              _legend('DATA MOVING', _green),
+              const SizedBox(width: 10),
+              _legend('ADDRESS', _cyan),
+              const SizedBox(width: 10),
+              _legend('USED FOR ADDRESS', _amber),
+            ],
+          ],
+        ),
+      ),
+    ),
+  );
 
   Widget _legend(String text, Color c) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-    decoration: BoxDecoration(
-      color: c.withValues(alpha: 0.14),
-      borderRadius: BorderRadius.circular(6),
-    ),
+    decoration: BoxDecoration(color: c.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(6)),
     child: Text(
       text,
       style: _t(14, weight: FontWeight.w700, color: c),
@@ -297,12 +249,7 @@ final class _ChipViewState extends State<ChipView>
     ),
   );
 
-  TextStyle _t(
-    double size, {
-    FontWeight weight = FontWeight.w500,
-    Color color = _text,
-    double? spacing,
-  }) => TextStyle(
+  TextStyle _t(double size, {FontWeight weight = FontWeight.w500, Color color = _text, double? spacing}) => TextStyle(
     fontFamily: LensFonts.sans,
     package: LensFonts.package,
     fontSize: size,
@@ -311,25 +258,10 @@ final class _ChipViewState extends State<ChipView>
     letterSpacing: spacing,
   );
 
-  TextStyle _m(
-    double size, {
-    FontWeight weight = FontWeight.w700,
-    Color color = _text,
-  }) => TextStyle(
-    fontFamily: LensFonts.mono,
-    package: LensFonts.package,
-    fontSize: size,
-    fontWeight: weight,
-    color: color,
-  );
+  TextStyle _m(double size, {FontWeight weight = FontWeight.w700, Color color = _text}) =>
+      TextStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: size, fontWeight: weight, color: color);
 
-  Widget _box(
-    Rect r, {
-    required Widget child,
-    Color border = _border,
-    double width = 1.5,
-    Color fill = _panel,
-  }) => Positioned.fromRect(
+  Widget _box(Rect r, {required Widget child, Color border = _border, double width = 1.5, Color fill = _panel}) => Positioned.fromRect(
     rect: r,
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
@@ -345,9 +277,7 @@ final class _ChipViewState extends State<ChipView>
   Widget _control(PathStep? step) {
     final plan = widget.plan;
     final trace = widget.snapshot.trace;
-    final opcode = trace == null
-        ? ''
-        : '${Fmt.bytes(trace.bytes.take(3).toList())} = ';
+    final opcode = trace == null ? '' : '${Fmt.bytes(trace.bytes.take(3).toList())} = ';
     return _box(
       ChipLayout.control,
       child: Row(
@@ -358,12 +288,7 @@ final class _ChipViewState extends State<ChipView>
             children: [
               Text(
                 'CONTROL UNIT · INSTRUCTION DECODER',
-                style: _t(
-                  14,
-                  weight: FontWeight.w700,
-                  color: _muted,
-                  spacing: 0.8,
-                ),
+                style: _t(14, weight: FontWeight.w700, color: _muted, spacing: 0.8),
               ),
               Text.rich(
                 TextSpan(
@@ -385,14 +310,9 @@ final class _ChipViewState extends State<ChipView>
           if (plan != null)
             for (var i = 0; i < plan.steps.length; i++) ...[
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: i == widget.stepIndex
-                      ? const Color(0xFFFFFFFF)
-                      : const Color(0xFF0B1220),
+                  color: i == widget.stepIndex ? const Color(0xFFFFFFFF) : const Color(0xFF0B1220),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _border),
                 ),
@@ -401,9 +321,7 @@ final class _ChipViewState extends State<ChipView>
                   style: _t(
                     15,
                     weight: FontWeight.w600,
-                    color: i == widget.stepIndex
-                        ? const Color(0xFF0B1220)
-                        : (i < widget.stepIndex ? _text : _muted),
+                    color: i == widget.stepIndex ? const Color(0xFF0B1220) : (i < widget.stepIndex ? _text : _muted),
                   ),
                 ),
               ),
@@ -446,33 +364,17 @@ final class _ChipViewState extends State<ChipView>
     };
   }
 
-  Widget _register(
-    DataNode n, {
-    required bool active,
-    required bool source,
-    required bool target,
-    required bool feed,
-    bool small = false,
-  }) {
+  Widget _register(DataNode n, {required bool active, required bool source, required bool target, required bool feed, bool small = false}) {
     final changed = widget.snapshot.changed;
-    final reg = CpuRegister.values.firstWhere(
-      (r) => r.name == n.name,
-      orElse: () => CpuRegister.ip,
-    );
+    final reg = CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
     final was = changed[reg];
-    final border = feed
-        ? _amber
-        : (source || target || active ? _green : _border);
-    final tag = source
-        ? 'SOURCE'
-        : (target ? 'RECEIVING' : (feed ? 'ADDRESS' : null));
+    final border = feed ? _amber : (source || target || active ? _green : _border);
+    final tag = source ? 'SOURCE' : (target ? 'RECEIVING' : (feed ? 'ADDRESS' : null));
     return _box(
       ChipLayout.boxes[n]!,
       border: border,
       width: border == _border ? 1.5 : 3,
-      fill: feed
-          ? const Color(0xFF2A2008)
-          : (source || target ? const Color(0xFF0D2A1E) : _panel),
+      fill: feed ? const Color(0xFF2A2008) : (source || target ? const Color(0xFF0D2A1E) : _panel),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -491,14 +393,8 @@ final class _ChipViewState extends State<ChipView>
               const Spacer(),
               if (tag != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 1,
-                  ),
-                  decoration: BoxDecoration(
-                    color: border.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(5),
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(color: border.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
                   child: Text(
                     small ? tag.substring(0, 3) : tag,
                     style: _t(14, weight: FontWeight.w700, color: border),
@@ -513,13 +409,7 @@ final class _ChipViewState extends State<ChipView>
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(
-                  Fmt.seg(_value(n)),
-                  style: _m(
-                    small ? 30 : 38,
-                    weight: FontWeight.w700,
-                  ).copyWith(height: 1.1),
-                ),
+                Text(Fmt.seg(_value(n)), style: _m(small ? 30 : 38, weight: FontWeight.w700).copyWith(height: 1.1)),
                 if (was != null && was.changed && !small) ...[
                   const SizedBox(width: 8),
                   Text(
@@ -540,8 +430,7 @@ final class _ChipViewState extends State<ChipView>
     final flags = widget.snapshot.trace?.flags;
     final set = [
       for (final f in Flag.displayOrder)
-        if ((flags?.changed ?? 0) & f.mask != 0)
-          '${f.name} ${flags!.isSet(f.mask) ? 1 : 0}',
+        if ((flags?.changed ?? 0) & f.mask != 0) '${f.name} ${flags!.isSet(f.mask) ? 1 : 0}',
     ];
     return _box(
       ChipLayout.boxes[DataNode.alu]!,
@@ -550,10 +439,7 @@ final class _ChipViewState extends State<ChipView>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            'ALU${alu == null ? ' · idle' : ' · ${alu.mnemonic.text}'}',
-            style: _m(22),
-          ),
+          Text('ALU${alu == null ? ' · idle' : ' · ${alu.mnemonic.text}'}', style: _m(22)),
           const Spacer(),
           Text(
             alu == null
@@ -590,11 +476,7 @@ final class _ChipViewState extends State<ChipView>
   PathStep? get _lastAddressStep {
     final plan = widget.plan;
     if (plan == null) return null;
-    for (
-      var i = widget.stepIndex.clamp(0, plan.steps.length - 1);
-      i >= 0;
-      i--
-    ) {
+    for (var i = widget.stepIndex.clamp(0, plan.steps.length - 1); i >= 0; i--) {
       if (plan.steps[i].adderText != null) return plan.steps[i];
     }
     return null;
@@ -623,56 +505,33 @@ final class _ChipViewState extends State<ChipView>
             )
           else ...[
             FittedBox(
-              child: Text(
-                parts.take(parts.length - 1).join(' = '),
-                style: _m(20, weight: FontWeight.w500),
-              ),
+              child: Text(parts.take(parts.length - 1).join(' = '), style: _m(20, weight: FontWeight.w500)),
             ),
-            Text(
-              '= ${parts.last}',
-              style: _m(26, color: _cyan).copyWith(height: 1.1),
-            ),
+            Text('= ${parts.last}', style: _m(26, color: _cyan).copyWith(height: 1.1)),
           ],
         ],
       ),
     );
   }
 
-  Widget _bytesRow(
-    String title,
-    int physical,
-    int highlightStart,
-    int highlightLength,
-    Color color,
-    bool active,
-  ) {
+  Widget _bytesRow(String title, int physical, int highlightStart, int highlightLength, Color color, bool active) {
     final mem = widget.snapshot.memory;
     final start = physical - 3;
     return Positioned.fromRect(
-      rect: title.startsWith('CODE')
-          ? ChipLayout.boxes[DataNode.code]!
-          : ChipLayout.boxes[DataNode.data]!,
+      rect: title.startsWith('CODE') ? ChipLayout.boxes[DataNode.code]! : ChipLayout.boxes[DataNode.data]!,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
           color: _panel,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: active ? _green : _border,
-            width: active ? 3 : 1.5,
-          ),
+          border: Border.all(color: active ? _green : _border, width: active ? 3 : 1.5),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
               title,
-              style: _t(
-                14,
-                weight: FontWeight.w700,
-                color: _muted,
-                spacing: 0.8,
-              ),
+              style: _t(14, weight: FontWeight.w700, color: _muted, spacing: 0.8),
             ),
             const Spacer(),
             Row(
@@ -680,16 +539,9 @@ final class _ChipViewState extends State<ChipView>
                 Text('… ', style: _m(20, color: _muted)),
                 for (var i = 0; i < 9; i++) ...[
                   Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 1,
-                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                     decoration: BoxDecoration(
-                      color:
-                          start + i >= highlightStart &&
-                              start + i < highlightStart + highlightLength
-                          ? color
-                          : null,
+                      color: start + i >= highlightStart && start + i < highlightStart + highlightLength ? color : null,
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(Fmt.byte(mem.read8(start + i)), style: _m(20)),
@@ -710,26 +562,13 @@ final class _ChipViewState extends State<ChipView>
     final cs = t?.csBefore ?? widget.snapshot.registers.seg(SegReg.cs);
     final ip = t?.ipBefore ?? widget.snapshot.registers.ip;
     final phys = physicalAddress(cs, ip);
-    return _bytesRow(
-      'CODE · ${Fmt.segOff(cs, ip)}',
-      phys,
-      phys,
-      t?.bytes.length ?? 1,
-      const Color(0xFF1A56DB),
-      false,
-    );
+    return _bytesRow('CODE · ${Fmt.segOff(cs, ip)}', phys, phys, t?.bytes.length ?? 1, const Color(0xFF1A56DB), false);
   }
 
   Widget _dataRow(PathStep? step) {
     final access = widget.snapshot.trace?.operandAccesses.firstOrNull;
-    final active =
-        step?.flows.any(
-          (f) => f.from == DataNode.data || f.to == DataNode.data,
-        ) ??
-        false;
-    final name = access == null
-        ? null
-        : widget.snapshot.program.variableAt(access.physical)?.name;
+    final active = step?.flows.any((f) => f.from == DataNode.data || f.to == DataNode.data) ?? false;
+    final name = access == null ? null : widget.snapshot.program.variableAt(access.physical)?.name;
     if (access == null) {
       // No data access this step: show the program's first variable.
       final ds = widget.snapshot.registers.seg(SegReg.ds);
@@ -744,14 +583,7 @@ final class _ChipViewState extends State<ChipView>
           false,
         );
       }
-      return _bytesRow(
-        'DATA · DS:0100',
-        physicalAddress(ds, 0x103),
-        -1,
-        0,
-        _green,
-        false,
-      );
+      return _bytesRow('DATA · DS:0100', physicalAddress(ds, 0x103), -1, 0, _green, false);
     }
     return _bytesRow(
       'DATA · ${name == null ? '' : '$name at '}${Fmt.segOff(access.segment, access.offset)}',
@@ -767,9 +599,7 @@ final class _ChipViewState extends State<ChipView>
     final ss = widget.snapshot.registers.seg(SegReg.ss);
     final sp = widget.snapshot.registers.get16(Reg16.sp);
     final offsets = _stackOffsets();
-    final flow = step?.flows
-        .where((f) => f.to == DataNode.stack && f.kind == StreamKind.data)
-        .firstOrNull;
+    final flow = step?.flows.where((f) => f.to == DataNode.stack && f.kind == StreamKind.data).firstOrNull;
     return Stack(
       children: [
         Positioned(
@@ -796,10 +626,7 @@ final class _ChipViewState extends State<ChipView>
                     children: [
                       SizedBox(
                         width: 56,
-                        child: Text(
-                          isSp ? 'SP ▸' : '',
-                          style: _m(16, color: _amber),
-                        ),
+                        child: Text(isSp ? 'SP ▸' : '', style: _m(16, color: _amber)),
                       ),
                       SizedBox(
                         width: 90,
@@ -808,18 +635,13 @@ final class _ChipViewState extends State<ChipView>
                           style: _m(20, weight: FontWeight.w500, color: _muted),
                         ),
                       ),
-                      Text(
-                        '${Fmt.byte(value)} ${Fmt.byte(value >> 8)}',
-                        style: _m(26),
-                      ),
+                      Text('${Fmt.byte(value)} ${Fmt.byte(value >> 8)}', style: _m(26)),
                       const SizedBox(width: 14),
                       Expanded(
                         child: Text(
                           receiving && flow != null
                               ? 'receiving ${flow.value}h'
-                              : (offsets[i] == 0xFFFE && value == 0
-                                    ? 'return to DOS'
-                                    : ''),
+                              : (offsets[i] == 0xFFFE && value == 0 ? 'return to DOS' : ''),
                           style: _t(15, color: receiving ? _green : _muted),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -833,10 +655,7 @@ final class _ChipViewState extends State<ChipView>
         Positioned(
           left: 1310,
           top: 500,
-          child: Text(
-            'Low byte is stored first, high byte after it',
-            style: _t(14, color: _muted),
-          ),
+          child: Text('Low byte is stored first, high byte after it', style: _t(14, color: _muted)),
         ),
       ],
     );
@@ -883,11 +702,7 @@ final class _ChipViewState extends State<ChipView>
           const Spacer(),
           Text(
             text ?? 'waiting for an address',
-            style: _m(
-              22,
-              weight: FontWeight.w600,
-              color: text == null ? _muted : _text,
-            ),
+            style: _m(22, weight: FontWeight.w600, color: text == null ? _muted : _text),
           ),
         ],
       ),
@@ -897,11 +712,7 @@ final class _ChipViewState extends State<ChipView>
 
 /// A rounded box whose border can be dashed (the receiving stack cell).
 final class _DashedBox extends StatelessWidget {
-  const _DashedBox({
-    required this.child,
-    required this.color,
-    this.dashed = false,
-  });
+  const _DashedBox({required this.child, required this.color, this.dashed = false});
   final Widget child;
   final Color color;
   final bool dashed;
@@ -909,10 +720,7 @@ final class _DashedBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: _DashPainter(color, dashed),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: child,
-    ),
+    child: Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: child),
   );
 }
 
@@ -923,15 +731,8 @@ final class _DashPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(12),
-    );
-    canvas.drawRRect(
-      rrect,
-      Paint()
-        ..color = dashed && color == _green ? const Color(0xFF0D2A1E) : _panel,
-    );
+    final rrect = RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12));
+    canvas.drawRRect(rrect, Paint()..color = dashed && color == _green ? const Color(0xFF0D2A1E) : _panel);
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = dashed ? 3 : 1.5
@@ -942,28 +743,19 @@ final class _DashPainter extends CustomPainter {
     }
     final metric = (Path()..addRRect(rrect)).computeMetrics().first;
     for (var d = 0.0; d < metric.length; d += 16) {
-      canvas.drawPath(
-        metric.extractPath(d, math.min(d + 9, metric.length)),
-        paint,
-      );
+      canvas.drawPath(metric.extractPath(d, math.min(d + 9, metric.length)), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_DashPainter old) =>
-      old.color != color || old.dashed != dashed;
+  bool shouldRepaint(_DashPainter old) => old.color != color || old.dashed != dashed;
 }
 
 /// Idle buses as dark slate bars; the current step's routes as energy
 /// streams (repeating 56 px segments shifted by [phase]) with a soft glow
 /// made of wider low-opacity strokes.
 final class _BusPainter extends CustomPainter {
-  _BusPainter({
-    required this.step,
-    required this.phase,
-    required this.lite,
-    required this.stackRowY,
-  });
+  _BusPainter({required this.step, required this.phase, required this.lite, required this.stackRowY});
 
   final PathStep? step;
   final double phase;
@@ -978,12 +770,7 @@ final class _BusPainter extends CustomPainter {
     // Internal data bus.
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-        Rect.fromLTRB(
-          ChipLayout.busLeft,
-          ChipLayout.busY - 9,
-          ChipLayout.busRight,
-          ChipLayout.busY + 9,
-        ),
+        Rect.fromLTRB(ChipLayout.busLeft, ChipLayout.busY - 9, ChipLayout.busRight, ChipLayout.busY + 9),
         const Radius.circular(9),
       ),
       slate,
@@ -1009,11 +796,7 @@ final class _BusPainter extends CustomPainter {
       final e = ChipLayout.entry(n);
       canvas.drawLine(e.first, e.last, stub);
     }
-    canvas.drawLine(
-      const Offset(372, ChipLayout.busY),
-      const Offset(372, 606),
-      stub,
-    );
+    canvas.drawLine(const Offset(372, ChipLayout.busY), const Offset(372, 606), stub);
     canvas.drawLine(const Offset(1270, 101), const Offset(1270, 566), stub);
     // Address bus.
     canvas.drawPath(ChipLayout.addressRoute(), stub..strokeWidth = 12);
@@ -1022,12 +805,7 @@ final class _BusPainter extends CustomPainter {
     if (s == null) return;
     for (final f in s.flows) {
       final path = _route(f);
-      _stream(
-        canvas,
-        path,
-        _streamColor(f.kind),
-        width: f.kind == StreamKind.feed ? 5 : 12,
-      );
+      _stream(canvas, path, _streamColor(f.kind), width: f.kind == StreamKind.feed ? 5 : 12);
     }
   }
 
@@ -1070,11 +848,7 @@ final class _BusPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_BusPainter old) =>
-      old.phase != phase ||
-      !identical(old.step, step) ||
-      old.lite != lite ||
-      old.stackRowY != stackRowY;
+  bool shouldRepaint(_BusPainter old) => old.phase != phase || !identical(old.step, step) || old.lite != lite || old.stackRowY != stackRowY;
 }
 
 /// The route a flow takes on the diagram.
@@ -1091,11 +865,7 @@ Path routeFor(PathFlow f, double? stackRowY) => switch (f.kind) {
 
 /// White value chips travelling along the active streams.
 final class _ChipPainter extends CustomPainter {
-  _ChipPainter({
-    required this.step,
-    required this.progress,
-    required this.stackRowY,
-  });
+  _ChipPainter({required this.step, required this.progress, required this.stackRowY});
 
   final PathStep? step;
   final double progress;
@@ -1140,17 +910,10 @@ final class _ChipPainter extends CustomPainter {
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      final rect = Rect.fromCenter(
-        center: pos,
-        width: text.width + 32,
-        height: 60,
-      );
+      final rect = Rect.fromCenter(center: pos, width: text.width + 32, height: 60);
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(12));
       canvas
-        ..drawRRect(
-          rrect.inflate(6),
-          Paint()..color = color.withValues(alpha: 0.18),
-        )
+        ..drawRRect(rrect.inflate(6), Paint()..color = color.withValues(alpha: 0.18))
         ..drawRRect(rrect, Paint()..color = const Color(0xFFFFFFFF))
         ..drawRRect(
           rrect,
@@ -1164,19 +927,13 @@ final class _ChipPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ChipPainter old) =>
-      old.progress != progress || !identical(old.step, step);
+  bool shouldRepaint(_ChipPainter old) => old.progress != progress || !identical(old.step, step);
 }
 
 /// The data journey strip: one card per data transfer. The current card is
 /// green, earlier ones grey, later ones dashed. Tap a card to seek there.
 final class JourneyStrip extends StatefulWidget {
-  const JourneyStrip({
-    super.key,
-    required this.entries,
-    required this.currentStep,
-    required this.onSelect,
-  });
+  const JourneyStrip({super.key, required this.entries, required this.currentStep, required this.onSelect});
 
   final List<JourneyEntry> entries;
   final int currentStep;
@@ -1200,28 +957,17 @@ final class _JourneyStripState extends State<JourneyStrip> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => _reveal(animate: false),
-    );
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(animate: false));
   }
 
   void _reveal({bool animate = true}) {
     if (!_scroll.hasClients) return;
     final t = LensTheme.of(context);
-    final index = widget.entries.lastIndexWhere(
-      (e) => e.step <= widget.currentStep,
-    );
+    final index = widget.entries.lastIndexWhere((e) => e.step <= widget.currentStep);
     if (index < 0) return;
-    final target = (index * t.px(372) - t.px(372)).clamp(
-      0.0,
-      _scroll.position.maxScrollExtent,
-    );
+    final target = (index * t.px(372) - t.px(372)).clamp(0.0, _scroll.position.maxScrollExtent);
     if (animate) {
-      _scroll.animateTo(
-        target,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+      _scroll.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     } else {
       _scroll.jumpTo(target);
     }
@@ -1249,19 +995,13 @@ final class _JourneyStripState extends State<JourneyStrip> {
                 style: t.sans(18, weight: FontWeight.w700, color: _text),
               ),
               const Spacer(),
-              Text(
-                'pick any step to replay its flow through the chip',
-                style: t.sans(14, color: _muted),
-              ),
+              Text('pick any step to replay its flow through the chip', style: t.sans(14, color: _muted)),
             ],
           ),
           SizedBox(height: t.px(8)),
           Expanded(
             child: widget.entries.isEmpty
-                ? Text(
-                    'No data has moved yet.',
-                    style: t.sans(16, color: _muted),
-                  )
+                ? Text('No data has moved yet.', style: t.sans(16, color: _muted))
                 : ListView.separated(
                     controller: _scroll,
                     scrollDirection: Axis.horizontal,
@@ -1271,9 +1011,7 @@ final class _JourneyStripState extends State<JourneyStrip> {
                       final e = widget.entries[i];
                       final now = e.step == widget.currentStep;
                       final done = e.step < widget.currentStep;
-                      final color = now
-                          ? _green
-                          : (done ? _muted : const Color(0xFF667085));
+                      final color = now ? _green : (done ? _muted : const Color(0xFF667085));
                       return GestureDetector(
                         onTap: () => widget.onSelect(e.step),
                         child: MouseRegion(
@@ -1284,37 +1022,23 @@ final class _JourneyStripState extends State<JourneyStrip> {
                               dashed: !now && !done,
                               color: now ? _green : _border,
                               child: Padding(
-                                padding: EdgeInsets.symmetric(
-                                  vertical: t.px(6),
-                                ),
+                                padding: EdgeInsets.symmetric(vertical: t.px(6)),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
                                       'STEP ${e.step} · ${now ? 'NOW' : (done ? 'DONE' : 'LATER')}',
-                                      style: t.sans(
-                                        14,
-                                        weight: FontWeight.w700,
-                                        color: color,
-                                        spacing: 0.6,
-                                      ),
+                                      style: t.sans(14, weight: FontWeight.w700, color: color, spacing: 0.6),
                                     ),
                                     Text(
                                       e.instruction,
-                                      style: t.mono(
-                                        20,
-                                        color: now ? _text : _muted,
-                                      ),
+                                      style: t.mono(20, color: now ? _text : _muted),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                     Text(
                                       e.summary,
-                                      style: t.mono(
-                                        15,
-                                        weight: FontWeight.w500,
-                                        color: color,
-                                      ),
+                                      style: t.mono(15, weight: FontWeight.w500, color: color),
                                       overflow: TextOverflow.ellipsis,
                                     ),
                                   ],

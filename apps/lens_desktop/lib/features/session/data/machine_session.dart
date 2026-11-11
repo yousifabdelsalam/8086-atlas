@@ -49,10 +49,7 @@ final class MachineSession implements EmulatorSession {
 
   @override
   Result<LoadedProgram> load(Assembly assembly, {required String fileName, required String source}) {
-    final devices = [
-      for (final name in assembly.options.devices)
-        ?DeviceCatalog.create(name),
-    ];
+    final devices = [for (final name in assembly.options.devices) ?DeviceCatalog.create(name)];
     _machine = Machine(logger: _logger.child('emu'), devices: devices);
     final result = _machine.load(assembly.toProgramImage());
     switch (result) {
@@ -67,6 +64,7 @@ final class MachineSession implements EmulatorSession {
         _pastJourney.clear();
         _breakpoints.removeWhere((l) => !_program.rows.any((r) => r.line == l && r.offset != null));
         _loaded = true;
+        _endLogged = false;
         _total = _dryRun(assembly);
     }
     _invalidate();
@@ -101,7 +99,11 @@ final class MachineSession implements EmulatorSession {
     if (trace == null) return null;
     if (!identical(trace, _plannedTrace)) {
       _plannedTrace = trace;
-      final r = Result.guard(() => _planner.plan(trace), category: FailureCategory.explain, context: 'Chip View plan for ${trace.decoded.text}');
+      final r = Result.guard(
+        () => _planner.plan(trace),
+        category: FailureCategory.explain,
+        context: 'Chip View plan for ${trace.decoded.text}',
+      );
       if (r case Err(:final failure)) _logger.failure(failure);
       _plan = r.valueOrNull;
     }
@@ -132,6 +134,9 @@ final class MachineSession implements EmulatorSession {
     _invalidate();
   }
 
+  /// The end-of-program note was logged for the loaded program.
+  bool _endLogged = false;
+
   /// True when CS:IP is inside the program's code, its PSP (where a final
   /// RET lands on INT 20h), or a BIOS stub. Anything else means the CPU ran
   /// past the last instruction into data or empty memory.
@@ -151,10 +156,21 @@ final class MachineSession implements EmulatorSession {
     final r = _machine.registers;
     if (_machine.status.state == MachineState.ready && !_canExecuteAt(r.seg(SegReg.cs), r.ip)) {
       final next = _machine.peekNext().text;
-      final message = 'The program ran past its last instruction: ${Fmt.segOff(r.seg(SegReg.cs), r.ip)} is not part of your code '
-          '(those bytes would run as $next). End the program with RET (COM) or MOV AH, 4Ch then INT 21h.';
-      _logger.log(LogLevel.warning, message, failureCode: 'emu.ran_off_end', category: FailureCategory.emulator,
-          context: {'step': _machine.stepIndex});
+      final message =
+          'End of program: the last instruction has run. There is no RET, so the CPU would carry on into '
+          '${Fmt.segOff(r.seg(SegReg.cs), r.ip)} and run whatever is there ($next). End programs with RET (COM) '
+          'or MOV AH, 4Ch then INT 21h.';
+      // A teaching moment, not an error: logged once per program.
+      if (!_endLogged) {
+        _endLogged = true;
+        _logger.log(
+          LogLevel.info,
+          message,
+          failureCode: 'emu.ran_off_end',
+          category: FailureCategory.emulator,
+          context: {'step': _machine.stepIndex},
+        );
+      }
       return StepStopped(MachineStatus.faulted(message));
     }
     final o = _machine.step();

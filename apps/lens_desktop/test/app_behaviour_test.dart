@@ -48,12 +48,7 @@ void main() {
       final previous = FlutterError.onError;
       addTearDown(() => FlutterError.onError = previous);
       ErrorReporter(Logger('t', sink: store)).install();
-      FlutterError.reportError(
-        FlutterErrorDetails(
-          exception: StateError('layout broke'),
-          library: 'rendering library',
-        ),
-      );
+      FlutterError.reportError(FlutterErrorDetails(exception: StateError('layout broke'), library: 'rendering library'));
       final r = store.records.single;
       expect(r.level, LogLevel.error);
       expect(r.category, FailureCategory.ui);
@@ -63,10 +58,7 @@ void main() {
 
     test('FileLogSink writes lines to today\'s file', () async {
       final dir = Directory.systemTemp.createTempSync('lens86_logs');
-      final sink = FileLogSink.open(
-        dir,
-        now: DateTime(2026, 11, 11),
-      ).valueOrNull!;
+      final sink = FileLogSink.open(dir, now: DateTime(2026, 11, 11)).valueOrNull!;
       Logger('t', sink: sink).warning('disk works');
       await sink.close();
       final text = File('${dir.path}/lens86-20261111.log').readAsStringSync();
@@ -89,17 +81,12 @@ void main() {
     test('round-trips and survives a corrupt file', () async {
       final dir = Directory.systemTemp.createTempSync('lens86_settings');
       final repo = JsonSettingsRepository(File('${dir.path}/settings.json'));
-      await repo.save(
-        const AppSettings(theme: LensThemeKind.labDark, zoom: 1.5),
-      );
+      await repo.save(const AppSettings(theme: LensThemeKind.labDark, zoom: 1.5));
       final loaded = (await repo.load()).valueOrNull!;
       expect(loaded.theme, LensThemeKind.labDark);
       expect(loaded.zoom, 1.5);
       File('${dir.path}/settings.json').writeAsStringSync('{oops');
-      expect(
-        (await repo.load()).failureOrNull?.code,
-        'storage.settings_corrupt',
-      );
+      expect((await repo.load()).failureOrNull?.code, 'storage.settings_corrupt');
     });
   });
 
@@ -108,9 +95,7 @@ void main() {
       final s = testServices();
       s.workspace.edit('ORG 100h\nMOV DS, 100');
       expect(await s.workspace.assemble(), isNull);
-      final r = s.logStore.records.firstWhere(
-        (r) => r.failureCode == 'asm.segment_immediate',
-      );
+      final r = s.logStore.records.firstWhere((r) => r.failureCode == 'asm.segment_immediate');
       expect(r.category, FailureCategory.assembler);
       expect(r.message, contains('Fix: MOV AX, 100 then MOV DS, AX'));
     });
@@ -136,11 +121,7 @@ void main() {
       final s = testServices();
       s.workspace.edit('ORG 100h\nMOV AH, 1\nINT 21h\nRET');
       final asm = await s.workspace.assemble();
-      s.session.load(
-        asm!,
-        fileName: 'k.asm',
-        source: s.workspace.document.text,
-      );
+      s.session.load(asm!, fileName: 'k.asm', source: s.workspace.document.text);
       s.session.step();
       expect(s.session.step(), isFalse);
       expect(s.session.snapshot.waitingForKey, isTrue);
@@ -179,23 +160,13 @@ void main() {
       final store = LogStore();
       final log = Logger('app', sink: store);
       log.info('hello info');
-      log.failure(
-        UnexpectedFailure.from(
-          StateError('kaboom'),
-          StackTrace.current,
-          context: 'Test',
-        ),
-      );
+      log.failure(UnexpectedFailure.from(StateError('kaboom'), StackTrace.current, context: 'Test'));
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             body: LensTheme(
               data: const LensThemeData(scale: 0.8),
-              child: DiagnosticsTerminal(
-                store: store,
-                logger: log,
-                logFolder: Directory.systemTemp,
-              ),
+              child: DiagnosticsTerminal(store: store, logger: log, logFolder: Directory.systemTemp),
             ),
           ),
         ),

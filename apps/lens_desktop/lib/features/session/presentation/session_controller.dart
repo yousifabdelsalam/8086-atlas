@@ -32,6 +32,10 @@ final class SessionController extends ChangeNotifier {
   bool get loaded => _session.loaded;
   double get stepsPerSecond => _stepsPerSecond;
   String? get message => _message;
+
+  /// The message is a stop or warning (shown in amber), not a success.
+  bool get messageIsNotice => _notice;
+  bool _notice = false;
   LensSnapshot get snapshot => _session.snapshot;
   DataPathPlan? get pathPlan => _session.pathPlan;
   List<JourneyEntry> get journey => _session.journey;
@@ -66,6 +70,7 @@ final class SessionController extends ChangeNotifier {
   }
 
   bool _apply(StepOutcome outcome) {
+    _notice = false;
     switch (outcome) {
       case StepExecuted():
         _message = switch (_session.snapshot.status.state) {
@@ -79,6 +84,7 @@ final class SessionController extends ChangeNotifier {
         _message = 'Waiting for a key: type it now';
         return false;
       case StepStopped(:final status):
+        _notice = true;
         _message = status.state == MachineState.faulted && status.message != null
             ? status.message
             : 'The program has stopped ($status). Reset to run again.';

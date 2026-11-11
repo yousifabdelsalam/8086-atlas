@@ -15,8 +15,7 @@ final class JsonSettingsRepository implements SettingsRepository {
   @override
   Future<Result<AppSettings>> load() async {
     if (!await file.exists()) return const Ok(AppSettings());
-    final text = await Result.guardAsync(file.readAsString,
-        category: FailureCategory.storage, context: 'Reading settings');
+    final text = await Result.guardAsync(file.readAsString, category: FailureCategory.storage, context: 'Reading settings');
     return text.flatMap((value) {
       try {
         final json = jsonDecode(value);
@@ -29,21 +28,28 @@ final class JsonSettingsRepository implements SettingsRepository {
   }
 
   @override
-  Future<Result<void>> save(AppSettings settings) => Result.guardAsync(() async {
-        await file.parent.create(recursive: true);
-        final tmp = File('${file.path}.tmp');
-        await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(settings.toJson()));
-        await tmp.rename(file.path);
-      }, category: FailureCategory.storage, context: 'Saving settings');
+  Future<Result<void>> save(AppSettings settings) => Result.guardAsync(
+    () async {
+      await file.parent.create(recursive: true);
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(settings.toJson()), flush: true);
+      // Antivirus, indexers or Deep Freeze can hold the file for a moment.
+      for (var attempt = 1; ; attempt++) {
+        try {
+          await tmp.rename(file.path);
+          return;
+        } on FileSystemException {
+          if (attempt >= 5) rethrow;
+          await Future<void>.delayed(Duration(milliseconds: 40 * attempt));
+        }
+      }
+    },
+    category: FailureCategory.storage,
+    context: 'Saving settings',
+  );
 }
 
 final class SettingsFailure extends Failure {
   const SettingsFailure(String message, Object cause, StackTrace stackTrace)
-      : super(
-          code: 'storage.settings_corrupt',
-          message: message,
-          category: FailureCategory.storage,
-          cause: cause,
-          stackTrace: stackTrace,
-        );
+    : super(code: 'storage.settings_corrupt', message: message, category: FailureCategory.storage, cause: cause, stackTrace: stackTrace);
 }

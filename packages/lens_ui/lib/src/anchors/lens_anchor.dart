@@ -68,8 +68,7 @@ final class AnchorScope extends InheritedWidget {
 
   final AnchorRegistry registry;
 
-  static AnchorRegistry? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<AnchorScope>()?.registry;
+  static AnchorRegistry? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<AnchorScope>()?.registry;
 
   @override
   bool updateShouldNotify(AnchorScope oldWidget) => oldWidget.registry != registry;

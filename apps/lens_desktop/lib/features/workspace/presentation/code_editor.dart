@@ -14,24 +14,179 @@ final class AsmHighlightController extends TextEditingController {
     multiLine: true,
   );
   static const _registers = {
-    'AX', 'BX', 'CX', 'DX', 'AL', 'AH', 'BL', 'BH', 'CL', 'CH', 'DL', 'DH',
-    'SI', 'DI', 'BP', 'SP', 'CS', 'DS', 'ES', 'SS',
+    'AX',
+    'BX',
+    'CX',
+    'DX',
+    'AL',
+    'AH',
+    'BL',
+    'BH',
+    'CL',
+    'CH',
+    'DL',
+    'DH',
+    'SI',
+    'DI',
+    'BP',
+    'SP',
+    'CS',
+    'DS',
+    'ES',
+    'SS',
   };
   static const _directives = {
-    'ORG', 'DB', 'DW', 'DD', 'EQU', 'PROC', 'ENDP', 'SEGMENT', 'ENDS', 'END', 'MACRO', 'ENDM',
-    'LOCAL', 'INCLUDE', 'ASSUME', 'OFFSET', 'PTR', 'BYTE', 'WORD', 'DWORD', 'DUP', 'SHORT', 'FAR',
-    'NEAR', '.MODEL', '.DATA', '.CODE', '.STACK', 'LABEL', 'EVEN', 'ALIGN', 'SEG',
+    'ORG',
+    'DB',
+    'DW',
+    'DD',
+    'EQU',
+    'PROC',
+    'ENDP',
+    'SEGMENT',
+    'ENDS',
+    'END',
+    'MACRO',
+    'ENDM',
+    'LOCAL',
+    'INCLUDE',
+    'ASSUME',
+    'OFFSET',
+    'PTR',
+    'BYTE',
+    'WORD',
+    'DWORD',
+    'DUP',
+    'SHORT',
+    'FAR',
+    'NEAR',
+    '.MODEL',
+    '.DATA',
+    '.CODE',
+    '.STACK',
+    'LABEL',
+    'EVEN',
+    'ALIGN',
+    'SEG',
   };
   static final _mnemonics = <String>{
-    'MOV', 'ADD', 'ADC', 'SUB', 'SBB', 'CMP', 'AND', 'OR', 'XOR', 'TEST', 'INC', 'DEC', 'NEG', 'NOT',
-    'MUL', 'IMUL', 'DIV', 'IDIV', 'SHL', 'SAL', 'SHR', 'SAR', 'ROL', 'ROR', 'RCL', 'RCR', 'PUSH',
-    'POP', 'PUSHF', 'POPF', 'CALL', 'RET', 'RETF', 'JMP', 'LOOP', 'LOOPE', 'LOOPZ', 'LOOPNE', 'LOOPNZ',
-    'JCXZ', 'INT', 'INTO', 'IRET', 'IN', 'OUT', 'LEA', 'LDS', 'LES', 'XCHG', 'XLAT', 'XLATB', 'CBW', 'CWD',
-    'NOP', 'HLT', 'CLC', 'STC', 'CMC', 'CLD', 'STD', 'CLI', 'STI', 'LAHF', 'SAHF', 'DAA', 'DAS', 'AAA',
-    'AAS', 'AAM', 'AAD', 'MOVSB', 'MOVSW', 'CMPSB', 'CMPSW', 'STOSB', 'STOSW', 'LODSB', 'LODSW',
-    'SCASB', 'SCASW', 'REP', 'REPE', 'REPZ', 'REPNE', 'REPNZ', 'LOCK', 'WAIT',
-    'JO', 'JNO', 'JB', 'JC', 'JNAE', 'JAE', 'JNB', 'JNC', 'JE', 'JZ', 'JNE', 'JNZ', 'JBE', 'JNA',
-    'JA', 'JNBE', 'JS', 'JNS', 'JP', 'JPE', 'JNP', 'JPO', 'JL', 'JNGE', 'JGE', 'JNL', 'JLE', 'JNG', 'JG', 'JNLE',
+    'MOV',
+    'ADD',
+    'ADC',
+    'SUB',
+    'SBB',
+    'CMP',
+    'AND',
+    'OR',
+    'XOR',
+    'TEST',
+    'INC',
+    'DEC',
+    'NEG',
+    'NOT',
+    'MUL',
+    'IMUL',
+    'DIV',
+    'IDIV',
+    'SHL',
+    'SAL',
+    'SHR',
+    'SAR',
+    'ROL',
+    'ROR',
+    'RCL',
+    'RCR',
+    'PUSH',
+    'POP',
+    'PUSHF',
+    'POPF',
+    'CALL',
+    'RET',
+    'RETF',
+    'JMP',
+    'LOOP',
+    'LOOPE',
+    'LOOPZ',
+    'LOOPNE',
+    'LOOPNZ',
+    'JCXZ',
+    'INT',
+    'INTO',
+    'IRET',
+    'IN',
+    'OUT',
+    'LEA',
+    'LDS',
+    'LES',
+    'XCHG',
+    'XLAT',
+    'XLATB',
+    'CBW',
+    'CWD',
+    'NOP',
+    'HLT',
+    'CLC',
+    'STC',
+    'CMC',
+    'CLD',
+    'STD',
+    'CLI',
+    'STI',
+    'LAHF',
+    'SAHF',
+    'DAA',
+    'DAS',
+    'AAA',
+    'AAS',
+    'AAM',
+    'AAD',
+    'MOVSB',
+    'MOVSW',
+    'CMPSB',
+    'CMPSW',
+    'STOSB',
+    'STOSW',
+    'LODSB',
+    'LODSW',
+    'SCASB',
+    'SCASW',
+    'REP',
+    'REPE',
+    'REPZ',
+    'REPNE',
+    'REPNZ',
+    'LOCK',
+    'WAIT',
+    'JO',
+    'JNO',
+    'JB',
+    'JC',
+    'JNAE',
+    'JAE',
+    'JNB',
+    'JNC',
+    'JE',
+    'JZ',
+    'JNE',
+    'JNZ',
+    'JBE',
+    'JNA',
+    'JA',
+    'JNBE',
+    'JS',
+    'JNS',
+    'JP',
+    'JPE',
+    'JNP',
+    'JPO',
+    'JL',
+    'JNGE',
+    'JGE',
+    'JNL',
+    'JLE',
+    'JNG',
+    'JG',
+    'JNLE',
   };
 
   @override
@@ -79,7 +234,12 @@ final class AsmHighlightController extends TextEditingController {
         } else {
           color = p.ink;
         }
-        spans.add(TextSpan(text: word, style: lineStyle.copyWith(color: color, fontWeight: weight)));
+        spans.add(
+          TextSpan(
+            text: word,
+            style: lineStyle.copyWith(color: color, fontWeight: weight),
+          ),
+        );
         last = m.end;
       }
       if (last < line.length) spans.add(TextSpan(text: line.substring(last), style: lineStyle));
@@ -91,13 +251,7 @@ final class AsmHighlightController extends TextEditingController {
 
 /// Source editor with line numbers, syntax colours and inline errors.
 final class CodeEditor extends StatefulWidget {
-  const CodeEditor({
-    super.key,
-    required this.text,
-    required this.revision,
-    required this.diagnostics,
-    required this.onChanged,
-  });
+  const CodeEditor({super.key, required this.text, required this.revision, required this.diagnostics, required this.onChanged});
 
   final String text;
 
@@ -157,85 +311,119 @@ final class _CodeEditorState extends State<CodeEditor> {
     final p = t.palette;
     _controller
       ..theme = t
-      ..errorLines = {for (final d in widget.diagnostics) if (d.isError) d.line};
+      ..errorLines = {
+        for (final d in widget.diagnostics)
+          if (d.isError) d.line,
+      };
     final lineCount = '\n'.allMatches(_controller.text).length + 1;
     final lineHeight = t.px(20) * 1.45;
-    final errorsByLine = <int, AsmDiagnostic>{
-      for (final d in widget.diagnostics.reversed) d.line: d,
-    };
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      Expanded(
-        child: Container(
-          color: p.panel,
-          child: SingleChildScrollView(
-            controller: _scroll,
-            padding: EdgeInsets.symmetric(vertical: t.px(8)),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(
-                width: t.px(64),
-                child: Column(children: [
-                  for (var i = 1; i <= lineCount; i++)
-                    SizedBox(
-                      height: lineHeight,
-                      child: Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-                        if (errorsByLine[i] != null)
-                          Container(
-                            width: t.px(10),
-                            height: t.px(10),
-                            margin: EdgeInsets.only(right: t.px(6)),
-                            decoration: BoxDecoration(
-                              color: errorsByLine[i]!.isError ? p.lost : p.address,
-                              shape: BoxShape.circle,
+    final errorsByLine = <int, AsmDiagnostic>{for (final d in widget.diagnostics.reversed) d.line: d};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: Container(
+            color: p.panel,
+            child: SingleChildScrollView(
+              controller: _scroll,
+              padding: EdgeInsets.symmetric(vertical: t.px(8)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: t.px(64),
+                    child: Column(
+                      children: [
+                        for (var i = 1; i <= lineCount; i++)
+                          SizedBox(
+                            height: lineHeight,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                if (errorsByLine[i] != null)
+                                  Container(
+                                    width: t.px(10),
+                                    height: t.px(10),
+                                    margin: EdgeInsets.only(right: t.px(6)),
+                                    decoration: BoxDecoration(color: errorsByLine[i]!.isError ? p.lost : p.address, shape: BoxShape.circle),
+                                  ),
+                                Text(
+                                  '$i',
+                                  style: t.mono(16, color: p.muted, height: 1.45 * 20 / 16),
+                                ),
+                                SizedBox(width: t.px(10)),
+                              ],
                             ),
                           ),
-                        Text('$i', style: t.mono(16, color: p.muted, height: 1.45 * 20 / 16)),
-                        SizedBox(width: t.px(10)),
-                      ]),
+                      ],
                     ),
-                ]),
-              ),
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  focusNode: _focus,
-                  maxLines: null,
-                  keyboardType: TextInputType.multiline,
-                  style: t.mono(20, height: 1.45),
-                  strutStyle: StrutStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: t.px(20), height: 1.45, forceStrutHeight: true),
-                  cursorColor: p.code,
-                  decoration: const InputDecoration.collapsed(hintText: '; type your program here'),
-                ),
-              ),
-            ]),
-          ),
-        ),
-      ),
-      if (widget.diagnostics.isNotEmpty)
-        Container(
-          constraints: BoxConstraints(maxHeight: t.px(190)),
-          decoration: BoxDecoration(border: Border(top: BorderSide(color: p.border, width: t.border))),
-          child: ListView(
-            padding: EdgeInsets.all(t.px(10)),
-            children: [
-              for (final d in widget.diagnostics)
-                InkWell(
-                  onTap: () => _goToLine(d.line),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: t.px(4)),
-                    child: Text.rich(TextSpan(children: [
-                      TextSpan(
-                        text: '${d.isError ? 'ERROR' : 'WARNING'} line ${d.line}  ',
-                        style: t.mono(15, weight: FontWeight.w700, color: d.isError ? p.lost : p.addressText),
-                      ),
-                      TextSpan(text: d.message, style: t.sans(16)),
-                      if (d.expandedFrom != null) TextSpan(text: '  (${d.expandedFrom})', style: t.sans(15, color: p.muted)),
-                      if (d.hint != null) TextSpan(text: '\nFix: ${d.hint}', style: t.sans(15, color: p.changed, weight: FontWeight.w600)),
-                    ])),
                   ),
-                ),
-            ],
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focus,
+                      maxLines: null,
+                      keyboardType: TextInputType.multiline,
+                      style: t.mono(20, height: 1.45),
+                      strutStyle: StrutStyle(
+                        fontFamily: LensFonts.mono,
+                        package: LensFonts.package,
+                        fontSize: t.px(20),
+                        height: 1.45,
+                        forceStrutHeight: true,
+                      ),
+                      cursorColor: p.code,
+                      decoration: const InputDecoration.collapsed(hintText: '; type your program here'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
-    ]);
+        if (widget.diagnostics.isNotEmpty)
+          Container(
+            constraints: BoxConstraints(maxHeight: t.px(190)),
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(color: p.border, width: t.border),
+              ),
+            ),
+            child: ListView(
+              padding: EdgeInsets.all(t.px(10)),
+              children: [
+                for (final d in widget.diagnostics)
+                  InkWell(
+                    onTap: () => _goToLine(d.line),
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: t.px(4)),
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: '${d.isError ? 'ERROR' : 'WARNING'} line ${d.line}  ',
+                              style: t.mono(15, weight: FontWeight.w700, color: d.isError ? p.lost : p.addressText),
+                            ),
+                            TextSpan(text: d.message, style: t.sans(16)),
+                            if (d.expandedFrom != null)
+                              TextSpan(
+                                text: '  (${d.expandedFrom})',
+                                style: t.sans(15, color: p.muted),
+                              ),
+                            if (d.hint != null)
+                              TextSpan(
+                                text: '\nFix: ${d.hint}',
+                                style: t.sans(15, color: p.changed, weight: FontWeight.w600),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 }

@@ -6,11 +6,11 @@ import 'package:lens_ui/lens_ui.dart';
 /// Turns the assembler's output into the UI's [ProgramInfo].
 abstract final class ProgramInfoMapper {
   static String formatLabel(Assembly a) => switch (a.format) {
-        ProgramFormat.com => 'COM · ORG ${Fmt.w(a.origin).replaceFirst(RegExp('^0+'), '')}',
-        ProgramFormat.exe => 'EXE · MZ',
-        ProgramFormat.bin => 'BIN · ${Fmt.segOff(a.options.loadSegment ?? ComImage.defaultSegment, a.options.loadOffset ?? a.origin)}',
-        ProgramFormat.boot => 'BOOT · 0000:7C00',
-      };
+    ProgramFormat.com => 'COM · ORG ${Fmt.w(a.origin).replaceFirst(RegExp('^0+'), '')}',
+    ProgramFormat.exe => 'EXE · MZ',
+    ProgramFormat.bin => 'BIN · ${Fmt.segOff(a.options.loadSegment ?? ComImage.defaultSegment, a.options.loadOffset ?? a.origin)}',
+    ProgramFormat.boot => 'BOOT · 0000:7C00',
+  };
 
   static ProgramInfo map({
     required Assembly assembly,
@@ -36,11 +36,7 @@ abstract final class ProgramInfoMapper {
     final lines = sourceText.replaceAll('\r\n', '\n').split('\n');
     final rows = [
       for (var i = 0; i < lines.length; i++)
-        SourceRow(
-          line: i + 1,
-          text: lines[i],
-          offset: dataLines.contains(i + 1) ? null : firstOffset[i + 1],
-        ),
+        SourceRow(line: i + 1, text: lines[i], offset: dataLines.contains(i + 1) ? null : firstOffset[i + 1]),
     ];
     if (rows.isNotEmpty && rows.last.text.trim().isEmpty) rows.removeLast();
 
@@ -71,8 +67,7 @@ abstract final class ProgramInfoMapper {
       rows: rows,
       variables: variables,
       regions: [
-        for (final r in assembly.regions)
-          MemoryRegion(base + r.imageOffset, r.length, isCode: r.kind == RegionKind.code, symbol: r.symbol),
+        for (final r in assembly.regions) MemoryRegion(base + r.imageOffset, r.length, isCode: r.kind == RegionKind.code, symbol: r.symbol),
       ],
       symbols: [
         for (final s in assembly.symbols)
@@ -100,14 +95,12 @@ abstract final class ProgramInfoMapper {
 
   /// A program that failed to assemble: show the source with the error count.
   static ProgramInfo failed(String fileName, String sourceText, int errors) => ProgramInfo(
-        fileName: fileName,
-        formatLabel: 'not assembled',
-        byteCount: 0,
-        errorCount: errors,
-        rows: [
-          for (final (i, line) in sourceText.split('\n').indexed) SourceRow(line: i + 1, text: line),
-        ],
-      );
+    fileName: fileName,
+    formatLabel: 'not assembled',
+    byteCount: 0,
+    errorCount: errors,
+    rows: [for (final (i, line) in sourceText.split('\n').indexed) SourceRow(line: i + 1, text: line)],
+  );
 }
 
 /// Lets the explainer name lines, labels and variables.

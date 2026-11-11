@@ -93,8 +93,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   Offset? _manual;
   final _Placement _placed = _Placement();
 
-  Beat? get _beat =>
-      widget.beatIndex >= 0 && widget.beatIndex < widget.beats.length ? widget.beats[widget.beatIndex] : null;
+  Beat? get _beat => widget.beatIndex >= 0 && widget.beatIndex < widget.beats.length ? widget.beats[widget.beatIndex] : null;
 
   @override
   void initState() {
@@ -137,7 +136,85 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     return const [Anchors.insight];
   }
 
+  /// Stand-in ALU drawn by the overlay when no panel shows one (the insight
+  /// card is hidden), so operands fly into an ALU, not into the flags.
+  Rect? _virtualAlu;
+  Object? _aluKey;
+
+  bool get _needsAlu =>
+      widget.beats.any((b) => b.focus == Anchors.alu || b.flights.any((f) => f.from == Anchors.alu || f.to == Anchors.alu));
+
+  /// Places the stand-in ALU near the values it works on, where it covers
+  /// as little of them as possible. Stable for the whole instruction.
+  void _placeAlu(Size size, LensThemeData t) {
+    final key = (identityHashCode(widget.beats), size);
+    if (_aluKey == key) return;
+    // Anchors can only be measured once this overlay has been laid out.
+    final self = context.findRenderObject();
+    if (self is! RenderBox || !self.hasSize) return;
+    _aluKey = key;
+    _virtualAlu = null;
+    if (!_needsAlu || _local(Anchors.alu) != null) return;
+    final rects = <Rect>[
+      for (final b in widget.beats)
+        for (final f in b.flights) ...[if (f.from != Anchors.alu) ?_resolve(f.from), if (f.to != Anchors.alu) ?_resolve(f.to)],
+    ];
+    final w = t.px(210);
+    final h = t.px(130);
+    final margin = t.px(24);
+    var center = Offset(size.width / 2, size.height / 2);
+    if (rects.isNotEmpty) {
+      var sum = Offset.zero;
+      for (final r in rects) {
+        sum += r.center;
+      }
+      center = sum / rects.length.toDouble();
+    }
+    Rect at(Offset c) {
+      final r = Rect.fromCenter(center: c, width: w, height: h);
+      final dx = r.left < margin ? margin - r.left : (r.right > size.width - margin ? size.width - margin - r.right : 0.0);
+      final dy = r.top < margin ? margin - r.top : (r.bottom > size.height - margin ? size.height - margin - r.bottom : 0.0);
+      return r.shift(Offset(dx, dy));
+    }
+
+    // Everything showing a value (register tiles, memory cells, code lines,
+    // flags) should stay visible; the instruction's own values most of all.
+    final others = <Rect>[
+      for (final id in widget.registry.ids)
+        if (id != Anchors.insight) ?_local(id),
+    ];
+    double cover(Rect r, List<Rect> list) {
+      var area = 0.0;
+      for (final o in list) {
+        final i = r.intersect(o.inflate(t.px(12)));
+        if (i.width > 0 && i.height > 0) area += i.width * i.height;
+      }
+      return area;
+    }
+
+    final area = w * h;
+    final diagonal = size.longestSide;
+    double cost(Rect r) => cover(r, others) / area + 3 * cover(r, rects) / area + 1.5 * (r.center - center).distance / diagonal;
+
+    var best = at(center);
+    var bestCost = cost(best);
+    const columns = 14;
+    const rows = 9;
+    for (var i = 0; i <= columns; i++) {
+      for (var j = 0; j <= rows; j++) {
+        final r = at(Offset(size.width * i / columns, size.height * j / rows));
+        final c = cost(r);
+        if (c < bestCost) {
+          best = r;
+          bestCost = c;
+        }
+      }
+    }
+    _virtualAlu = best;
+  }
+
   Rect? _resolve(String id) {
+    if (id == Anchors.alu && _virtualAlu != null) return _virtualAlu;
     final direct = _local(id);
     if (direct != null) return direct;
     for (final f in _fallbacks(id)) {
@@ -182,9 +259,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
       ..duration = Duration(milliseconds: animate ? 450 : 1)
       ..forward(from: 0);
     _flight
-      ..duration = Duration(
-        milliseconds: !animate ? 1 : (hasFlights ? (700 / widget.speed.clamp(0.25, 4)).round() + 300 : 450),
-      )
+      ..duration = Duration(milliseconds: !animate ? 1 : (hasFlights ? (700 / widget.speed.clamp(0.25, 4)).round() + 300 : 450))
       ..forward(from: 0);
     setState(() {});
   }
@@ -211,72 +286,83 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final beat = _beat;
-    return LayoutBuilder(builder: (context, box) {
-      final target = _target() ?? _lastTarget;
-      final flights = _flights();
-      return Stack(children: [
-        Positioned.fill(
-          child: IgnorePointer(
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_hole, _flight]),
-              builder: (context, _) {
-                final hole = _currentHole();
-                _shown = hole;
-                return CustomPaint(
-                  painter: _StagePainter(
-                    hole: hole,
-                    flights: _flights(),
-                    progress: _flight.value,
-                    scale: t.scale,
-                    lite: t.liteMode,
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        if (beat != null && widget.cardVisible)
-          Positioned.fill(
-            child: CustomSingleChildLayout(
-              delegate: _CaptionLayout(
-                avoid: [
-                  if (target != null) target.inflate(t.px(48)),
-                  for (final (_, a, b) in flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
-                ],
-                manual: _manual,
-                margin: t.px(24),
-                width: t.px(560) * widget.cardScale,
-                preferRight: target != null && target.center.dx < box.maxWidth / 2,
-                holder: _placed,
+    return LayoutBuilder(
+      builder: (context, box) {
+        _placeAlu(box.biggest, t);
+        final target = _target() ?? _lastTarget;
+        final flights = _flights();
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: Listenable.merge([_hole, _flight]),
+                  builder: (context, _) {
+                    final hole = _currentHole();
+                    _shown = hole;
+                    return CustomPaint(
+                      painter: _StagePainter(
+                        hole: hole,
+                        flights: _flights(),
+                        progress: _flight.value,
+                        scale: t.scale,
+                        lite: t.liteMode,
+                        alu: _virtualAlu,
+                        aluActive:
+                            beat != null &&
+                            (beat.focus == Anchors.alu || beat.flights.any((f) => f.from == Anchors.alu || f.to == Anchors.alu)),
+                        aluOp: widget.instruction.split(' ').first,
+                      ),
+                    );
+                  },
+                ),
               ),
-              child: GestureDetector(
-                onPanStart: (_) => _manual ??= _placed.offset,
-                onPanUpdate: (d) => setState(() => _manual = (_manual ?? _placed.offset) + d.delta),
-                onDoubleTap: () => setState(() => _manual = null),
-                child: MouseRegion(
-                  cursor: SystemMouseCursors.move,
-                  child: LensTheme(
-                    data: t.copyWith(scale: t.scale * widget.cardScale),
-                    child: _CaptionCard(
-                      beat: beat,
-                      index: widget.beatIndex,
-                      count: widget.beats.length,
-                      instruction: widget.instruction,
-                      pinned: _manual != null,
-                      onHide: widget.onHideCard,
-                      onResize: widget.onCardScale == null
-                          ? null
-                          : (dx) => widget.onCardScale!(
-                                (widget.cardScale + dx / (t.px(560))).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
-                              ),
+            ),
+            if (beat != null && widget.cardVisible)
+              Positioned.fill(
+                child: CustomSingleChildLayout(
+                  delegate: _CaptionLayout(
+                    avoid: [
+                      if (target != null) target.inflate(t.px(48)),
+                      for (final (_, a, b) in flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
+                      ?_virtualAlu?.inflate(t.px(12)),
+                    ],
+                    manual: _manual,
+                    margin: t.px(24),
+                    width: t.px(560) * widget.cardScale,
+                    preferRight: target != null && target.center.dx < box.maxWidth / 2,
+                    holder: _placed,
+                  ),
+                  child: GestureDetector(
+                    onPanStart: (_) => _manual ??= _placed.offset,
+                    onPanUpdate: (d) => setState(() => _manual = (_manual ?? _placed.offset) + d.delta),
+                    onDoubleTap: () => setState(() => _manual = null),
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.move,
+                      child: LensTheme(
+                        data: t.copyWith(scale: t.scale * widget.cardScale),
+                        child: _CaptionCard(
+                          beat: beat,
+                          index: widget.beatIndex,
+                          count: widget.beats.length,
+                          instruction: widget.instruction,
+                          pinned: _manual != null,
+                          onHide: widget.onHideCard,
+                          onResize: widget.onCardScale == null
+                              ? null
+                              : (dx) => widget.onCardScale!(
+                                  (widget.cardScale + dx / (t.px(560))).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
+                                ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-      ]);
-    });
+          ],
+        );
+      },
+    );
   }
 }
 
@@ -307,17 +393,17 @@ final class _CaptionLayout extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) => BoxConstraints(
-        minWidth: math.min(width, constraints.maxWidth),
-        maxWidth: math.min(width, constraints.maxWidth),
-        maxHeight: math.max(0, constraints.maxHeight - margin * 2),
-      );
+    minWidth: math.min(width, constraints.maxWidth),
+    maxWidth: math.min(width, constraints.maxWidth),
+    maxHeight: math.max(0, constraints.maxHeight - margin * 2),
+  );
 
   @override
   Offset getPositionForChild(Size size, Size child) {
     Offset clamp(Offset o) => Offset(
-          o.dx.clamp(margin, math.max(margin, size.width - child.width - margin)),
-          o.dy.clamp(margin, math.max(margin, size.height - child.height - margin)),
-        );
+      o.dx.clamp(margin, math.max(margin, size.width - child.width - margin)),
+      o.dy.clamp(margin, math.max(margin, size.height - child.height - margin)),
+    );
     final pinned = manual;
     if (pinned != null) return holder.offset = clamp(pinned);
 
@@ -400,67 +486,91 @@ final class _CaptionCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(t.px(16)),
         border: Border.all(color: LensPalette.stageBorder, width: t.border),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-        Padding(
-          padding: EdgeInsets.only(right: t.px(36)),
-          child: Text('BEAT ${index + 1} OF $count · ${beat.name.toUpperCase()}',
-              style: t.sans(18, weight: FontWeight.w700, color: const Color(0xFFFDB022), spacing: 1.2)),
-        ),
-        SizedBox(height: t.px(10)),
-        Text.rich(TextSpan(children: [
-          TextSpan(text: '${parts.first} ', style: t.mono(30, weight: FontWeight.w700, color: const Color(0xFF84ADFF))),
-          TextSpan(text: parts.skip(1).join(' '), style: t.mono(30, weight: FontWeight.w700, color: const Color(0xFFFFFFFF))),
-        ])),
-        SizedBox(height: t.px(12)),
-        Text(beat.headline, style: t.sans(44, weight: FontWeight.w700, color: const Color(0xFFFFFFFF), height: 1.15)),
-        SizedBox(height: t.px(12)),
-        Text(beat.body, style: t.sans(24, color: const Color(0xFFE9EDF3), height: 1.35)),
-        SizedBox(height: t.px(14)),
-        Text(
-          pinned
-              ? 'Pinned · double-click to place it automatically · drag the corner to resize · H hides'
-              : 'Drag to move · drag the corner to resize · H hides',
-          style: t.sans(15, color: const Color(0xFF98A2B3)),
-        ),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: EdgeInsets.only(right: t.px(36)),
+            child: Text(
+              'BEAT ${index + 1} OF $count · ${beat.name.toUpperCase()}',
+              style: t.sans(18, weight: FontWeight.w700, color: const Color(0xFFFDB022), spacing: 1.2),
+            ),
+          ),
+          SizedBox(height: t.px(10)),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '${parts.first} ',
+                  style: t.mono(30, weight: FontWeight.w700, color: const Color(0xFF84ADFF)),
+                ),
+                TextSpan(
+                  text: parts.skip(1).join(' '),
+                  style: t.mono(30, weight: FontWeight.w700, color: const Color(0xFFFFFFFF)),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(height: t.px(12)),
+          Text(
+            beat.headline,
+            style: t.sans(44, weight: FontWeight.w700, color: const Color(0xFFFFFFFF), height: 1.15),
+          ),
+          SizedBox(height: t.px(12)),
+          Text(beat.body, style: t.sans(24, color: const Color(0xFFE9EDF3), height: 1.35)),
+          SizedBox(height: t.px(14)),
+          Text(
+            pinned
+                ? 'Pinned · double-click to place it automatically · drag the corner to resize · H hides'
+                : 'Drag to move · drag the corner to resize · H hides',
+            style: t.sans(15, color: const Color(0xFF98A2B3)),
+          ),
+        ],
+      ),
     );
-    return Stack(children: [
-      card,
-      if (onHide != null)
-        Positioned(
-          top: t.px(10),
-          right: t.px(10),
-          child: GestureDetector(
-            onTap: onHide,
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              child: Container(
-                width: t.px(34),
-                height: t.px(34),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: const Color(0xFF1D2939), borderRadius: BorderRadius.circular(t.px(8))),
-                child: Text('×', style: t.sans(22, weight: FontWeight.w700, color: const Color(0xFFE9EDF3))),
+    return Stack(
+      children: [
+        card,
+        if (onHide != null)
+          Positioned(
+            top: t.px(10),
+            right: t.px(10),
+            child: GestureDetector(
+              onTap: onHide,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Container(
+                  width: t.px(34),
+                  height: t.px(34),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: const Color(0xFF1D2939), borderRadius: BorderRadius.circular(t.px(8))),
+                  child: Text(
+                    '×',
+                    style: t.sans(22, weight: FontWeight.w700, color: const Color(0xFFE9EDF3)),
+                  ),
+                ),
               ),
             ),
           ),
-        ),
-      if (onResize != null)
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: GestureDetector(
-            onPanUpdate: (d) => onResize!((d.delta.dx + d.delta.dy) / 2),
-            child: MouseRegion(
-              cursor: SystemMouseCursors.resizeDownRight,
-              child: SizedBox(
-                width: t.px(30),
-                height: t.px(30),
-                child: CustomPaint(painter: _GripPainter(t.scale)),
+        if (onResize != null)
+          Positioned(
+            right: 0,
+            bottom: 0,
+            child: GestureDetector(
+              onPanUpdate: (d) => onResize!((d.delta.dx + d.delta.dy) / 2),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.resizeDownRight,
+                child: SizedBox(
+                  width: t.px(30),
+                  height: t.px(30),
+                  child: CustomPaint(painter: _GripPainter(t.scale)),
+                ),
               ),
             ),
           ),
-        ),
-    ]);
+      ],
+    );
   }
 }
 
@@ -487,9 +597,23 @@ final class _GripPainter extends CustomPainter {
 
 /// Paints the dim layer with its elliptical hole, then the flights.
 final class _StagePainter extends CustomPainter {
-  _StagePainter({required this.hole, required this.flights, required this.progress, required this.scale, required this.lite});
+  _StagePainter({
+    required this.hole,
+    required this.flights,
+    required this.progress,
+    required this.scale,
+    required this.lite,
+    this.alu,
+    this.aluActive = false,
+    this.aluOp = '',
+  });
 
   final Rect? hole;
+
+  /// Stand-in ALU (null when a panel shows the real one).
+  final Rect? alu;
+  final bool aluActive;
+  final String aluOp;
   final List<(Flight, Rect, Rect)> flights;
   final double progress;
   final double scale;
@@ -515,6 +639,8 @@ final class _StagePainter extends CustomPainter {
           ..color = const Color(0x8CFFFFFF),
       );
     }
+    final a = alu;
+    if (a != null) _paintAlu(canvas, a);
     // Once the values have landed the chips disappear, so the destination
     // shows its new value.
     if (progress >= 1) return;
@@ -522,6 +648,62 @@ final class _StagePainter extends CustomPainter {
       final (flight, from, to) = flights[i];
       _paintFlight(canvas, flight, from, to, labelBelow: i.isOdd);
     }
+  }
+
+  /// The classic ALU symbol: a wide trapezoid with a notch in its top edge
+  /// (two inputs) and one output at the bottom.
+  void _paintAlu(Canvas canvas, Rect r) {
+    const amber = Color(0xFFFDB022);
+    final notch = r.width * 0.16;
+    final inset = r.width * 0.18;
+    final shape = Path()
+      ..moveTo(r.left, r.top)
+      ..lineTo(r.center.dx - notch, r.top)
+      ..lineTo(r.center.dx, r.top + r.height * 0.22)
+      ..lineTo(r.center.dx + notch, r.top)
+      ..lineTo(r.right, r.top)
+      ..lineTo(r.right - inset, r.bottom)
+      ..lineTo(r.left + inset, r.bottom)
+      ..close();
+    final pulse = aluActive && progress < 1 ? 0.5 + 0.5 * math.sin(progress * math.pi * 4).abs() : 1.0;
+    if (aluActive && !lite) {
+      canvas.drawPath(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 14 * scale
+          ..strokeJoin = StrokeJoin.round
+          ..color = amber.withValues(alpha: 0.18 * pulse),
+      );
+    }
+    canvas
+      ..drawPath(shape, Paint()..color = const Color(0xFF101828))
+      ..drawPath(
+        shape,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3 * scale
+          ..strokeJoin = StrokeJoin.round
+          ..color = aluActive ? amber : const Color(0xFF667085),
+      );
+    TextPainter label(String text, double size, Color color) => TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(
+          fontFamily: LensFonts.mono,
+          package: LensFonts.package,
+          fontSize: size * scale,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final title = label('ALU', 30, aluActive ? amber : const Color(0xFFD0D5DD));
+    final op = label(aluOp, 20, const Color(0xFF84ADFF));
+    final y = r.top + r.height * 0.30;
+    title.paint(canvas, Offset(r.center.dx - title.width / 2, y));
+    op.paint(canvas, Offset(r.center.dx - op.width / 2, y + title.height));
   }
 
   void _paintFlight(Canvas canvas, Flight flight, Rect from, Rect to, {bool labelBelow = false}) {
@@ -550,6 +732,17 @@ final class _StagePainter extends CustomPainter {
     final travel = Curves.easeInOutCubic.transform(((progress - 0.3) / 0.7).clamp(0.0, 1.0));
     final tangent = metric.getTangentForOffset(metric.length * travel);
     if (tangent == null) return;
+    // Landing: a ring opens around the destination as the value arrives.
+    if (travel > 0.8) {
+      final k = (travel - 0.8) / 0.2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(to.inflate((6 + 22 * k) * scale), Radius.circular(14 * scale)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4 * scale
+          ..color = color.withValues(alpha: 0.8 * (1 - k)),
+      );
+    }
     final text = TextPainter(
       text: TextSpan(
         text: flight.value,
@@ -563,11 +756,7 @@ final class _StagePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final chip = Rect.fromCenter(
-      center: tangent.position,
-      width: math.max(64 * scale, text.width + 24 * scale),
-      height: 56 * scale,
-    );
+    final chip = Rect.fromCenter(center: tangent.position, width: math.max(64 * scale, text.width + 24 * scale), height: 56 * scale);
     final rrect = RRect.fromRectAndRadius(chip, Radius.circular(10 * scale));
     if (!lite) {
       // Soft glow: two wider strokes at low opacity (no blur filters).
@@ -616,5 +805,11 @@ final class _StagePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StagePainter old) =>
-      old.hole != hole || old.progress != progress || old.flights.length != flights.length || old.lite != lite;
+      old.hole != hole ||
+      old.progress != progress ||
+      old.flights.length != flights.length ||
+      old.lite != lite ||
+      old.alu != alu ||
+      old.aluActive != aluActive ||
+      old.aluOp != aluOp;
 }

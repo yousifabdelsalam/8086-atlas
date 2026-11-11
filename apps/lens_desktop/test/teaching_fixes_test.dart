@@ -1,5 +1,6 @@
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/material.dart' show Scrollbar;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
@@ -56,7 +57,10 @@ void main() {
     expect(s.session.snapshot.registers.get16(Reg16.dx), 0x3456);
     expect(s.session.step(), isFalse, reason: 'must not execute past POP DX');
     expect(s.session.snapshot.stepIndex, 6);
-    expect(s.session.message, contains('ran past its last instruction'));
+    expect(s.session.message, contains('End of program'));
+    expect(s.session.messageIsNotice, isTrue);
+    s.session.step(); // stepping again does not log it again
+    expect(s.logStore.records.where((r) => r.failureCode == 'emu.ran_off_end'), hasLength(1));
     expect(s.session.message, contains('ADD [BX+SI], AL'));
     expect(s.logStore.records.any((r) => r.failureCode == 'emu.ran_off_end'), isTrue);
     await tester.pumpAndSettle();
@@ -132,6 +136,38 @@ void main() {
     s.stage.enter();
     await tester.pumpAndSettle();
     expect(find.byType(StageOverlay), findsOneWidget);
+  });
+
+  testWidgets('without the insight card, ADD operands fly into a stand-in ALU (not the flags)', (tester) async {
+    final s = await _pump(tester, source: _noEnding);
+    s.settings.update((x) => x.copyWith(hiddenPanels: {MainPanel.memory, MainPanel.insight}));
+    for (var i = 0; i < 4; i++) {
+      s.session.step();
+    }
+    s.stage.enter(); // beats of ADD AX, 2222H (the step just run)
+    await tester.pumpAndSettle();
+    expect(s.session.snapshot.plan?.instruction, startsWith('ADD'));
+    s.stage.next(); // Operands: both values fly to the ALU
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 420));
+    final beat = s.stage.beats[s.stage.beatIndex];
+    expect(beat.flights.map((f) => f.to), everyElement(Anchors.alu));
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_alu_standin.png'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('zooming in never squeezes panels: they scroll instead', (tester) async {
+    final s = await _pump(tester);
+    s.settings.update((x) => x.copyWith(zoom: 2.0));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'no overflow errors');
+    expect(find.byType(Scrollbar), findsWidgets);
+    // The registers keep their full design proportions (no "Accumula…").
+    expect(find.text('Accumulator'), findsOneWidget);
+    // Buttons stay full size: the top bar wraps instead of shrinking them.
+    final step = tester.getSize(find.text('Step').first);
+    expect(step.height, greaterThan(18));
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/zoom_200.png'));
   });
 
   test('new settings survive a save / load round trip', () {

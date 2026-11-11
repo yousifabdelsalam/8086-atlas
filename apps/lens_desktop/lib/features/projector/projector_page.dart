@@ -6,6 +6,8 @@ import 'package:lens_ui/lens_ui.dart';
 import '../../core/di/app_scope.dart';
 import '../settings/domain/app_settings.dart';
 import '../workspace/presentation/code_editor.dart';
+import 'layout/adaptive_grid.dart';
+import 'layout/panel_layout.dart';
 import 'top_bar.dart';
 
 enum _View { full, spotlight }
@@ -246,10 +248,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         builder: (context, _) {
           final snapshot = s.session.snapshot;
           _autoSwitchBottomRight(snapshot);
-          return AnchorScope(
-            registry: _anchors,
-            child: _blank ? _blankScreen(context) : _content(context, snapshot),
-          );
+          return AnchorScope(registry: _anchors, child: _blank ? _blankScreen(context) : _content(context, snapshot));
         },
       ),
     );
@@ -296,53 +295,60 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     return Container(
       color: t.palette.canvas,
       padding: EdgeInsets.all(t.px(24)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        ProjectorTopBar(
-          session: s.session,
-          stage: stage,
-          chip: s.chip,
-          fileName: s.workspace.document.name,
-          dirty: s.workspace.document.dirty,
-          problems: s.logStore.unseenProblems,
-          cardVisible: s.settings.settings.stageCardVisible,
-          actions: TopBarActions(
-            onSpotlight: () {
-              stage.exit();
-              s.chip.exit();
-              setState(() => _view = _View.spotlight);
-            },
-            onStage: _toggleStage,
-            onChip: _toggleChip,
-            onTheme: s.settings.cycleTheme,
-            onSettings: widget.onOpenSettings,
-            onToggleCard: _toggleCard,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ProjectorTopBar(
+            session: s.session,
+            stage: stage,
+            chip: s.chip,
+            fileName: s.workspace.document.name,
+            dirty: s.workspace.document.dirty,
+            problems: s.logStore.unseenProblems,
+            cardVisible: s.settings.settings.stageCardVisible,
+            actions: TopBarActions(
+              onSpotlight: () {
+                stage.exit();
+                s.chip.exit();
+                setState(() => _view = _View.spotlight);
+              },
+              onStage: _toggleStage,
+              onChip: _toggleChip,
+              onTheme: s.settings.cycleTheme,
+              onSettings: widget.onOpenSettings,
+              onToggleCard: _toggleCard,
+            ),
           ),
-        ),
-        if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
-        SizedBox(height: gap),
-        Expanded(
-          child: s.chip.active ? _chipView(context, snapshot) : Stack(children: [
-            Positioned.fill(child: _grid(context, snapshot, gap)),
-            if (stage.active && stage.beats.isNotEmpty)
-              Positioned.fill(
-                child: StageOverlay(
-                  registry: _anchors,
-                  beats: stage.beats,
-                  beatIndex: stage.beatIndex.clamp(0, stage.beats.length - 1),
-                  instruction: snapshot.plan?.instruction ?? '',
-                  motion: stage.motion,
-                  speed: s.session.stepsPerSecond.clamp(0.5, 4),
-                  replayToken: stage.replayToken,
-                  onLanded: stage.landed,
-                  cardVisible: s.settings.settings.stageCardVisible,
-                  cardScale: s.settings.settings.stageCardScale,
-                  onCardScale: (v) => s.settings.update((x) => x.copyWith(stageCardScale: v)),
-                  onHideCard: _toggleCard,
-                ),
-              ),
-          ]),
-        ),
-      ]),
+          if (s.session.message != null) _statusStrip(t, s.session.message!, snapshot),
+          SizedBox(height: gap),
+          Expanded(
+            child: s.chip.active
+                ? _chipView(context, snapshot)
+                : Stack(
+                    children: [
+                      Positioned.fill(child: _grid(context, snapshot, gap)),
+                      if (stage.active && stage.beats.isNotEmpty)
+                        Positioned.fill(
+                          child: StageOverlay(
+                            registry: _anchors,
+                            beats: stage.beats,
+                            beatIndex: stage.beatIndex.clamp(0, stage.beats.length - 1),
+                            instruction: snapshot.plan?.instruction ?? '',
+                            motion: stage.motion,
+                            speed: s.session.stepsPerSecond.clamp(0.5, 4),
+                            replayToken: stage.replayToken,
+                            onLanded: stage.landed,
+                            cardVisible: s.settings.settings.stageCardVisible,
+                            cardScale: s.settings.settings.stageCardScale,
+                            onCardScale: (v) => s.settings.update((x) => x.copyWith(stageCardScale: v)),
+                            onHideCard: _toggleCard,
+                          ),
+                        ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -351,31 +357,30 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     final t = LensTheme.of(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(t.px(16)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Expanded(
-          child: ChipView(
-            snapshot: snapshot,
-            plan: s.chip.plan,
-            stepIndex: s.chip.stepIndex,
-            replayToken: s.chip.replayToken,
-            speed: s.session.stepsPerSecond.clamp(0.5, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: ChipView(
+              snapshot: snapshot,
+              plan: s.chip.plan,
+              stepIndex: s.chip.stepIndex,
+              replayToken: s.chip.replayToken,
+              speed: s.session.stepsPerSecond.clamp(0.5, 4),
+            ),
           ),
-        ),
-        SizedBox(
-          height: t.px(150),
-          child: JourneyStrip(
-            entries: s.chip.journey,
-            currentStep: snapshot.stepIndex,
-            onSelect: s.chip.select,
+          SizedBox(
+            height: t.px(150),
+            child: JourneyStrip(entries: s.chip.journey, currentStep: snapshot.stepIndex, onSelect: s.chip.select),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 
   Widget _statusStrip(LensThemeData t, String message, LensSnapshot snapshot) {
     final p = t.palette;
-    final warn = snapshot.waitingForKey || snapshot.status.state == MachineState.faulted;
+    final warn = snapshot.waitingForKey || snapshot.status.state == MachineState.faulted || AppScope.of(context).session.messageIsNotice;
     return Container(
       margin: EdgeInsets.only(top: t.px(10)),
       padding: EdgeInsets.symmetric(horizontal: t.px(16), vertical: t.px(8)),
@@ -384,82 +389,78 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         borderRadius: BorderRadius.circular(t.px(10)),
         border: Border.all(color: warn ? p.address : p.changed, width: t.border),
       ),
-      child: Text(message, style: t.sans(18, weight: FontWeight.w600, color: warn ? p.addressText : p.changed)),
+      child: Text(
+        message,
+        style: t.sans(18, weight: FontWeight.w600, color: warn ? p.addressText : p.changed),
+      ),
     );
   }
 
-  /// The projector grid built from the visible panels only. Each column keeps
-  /// its proportions (640 / 680 / 520 and rows 650 / 278), so with everything
-  /// shown the rows line up exactly; a column with nothing visible disappears
-  /// and the others take its width.
+  /// Design sizes (1920×1080 at scale 1) of the projector panels. With
+  /// everything shown they reproduce the original grid exactly.
+  static const _specs = [
+    PanelSpec(MainPanel.source, width: 640, height: 420),
+    PanelSpec(MainPanel.registers, width: 680, height: 650, flexible: false),
+    PanelSpec(MainPanel.flags, width: 520, height: 132, flexible: false),
+    PanelSpec(MainPanel.insight, width: 520, height: 360),
+    PanelSpec(MainPanel.memory, width: 680, height: 278),
+    PanelSpec(MainPanel.stack, width: 520, height: 278),
+  ];
+
+  /// The visible panels, arranged by [AdaptiveGrid]: hidden panels free their
+  /// space and the rest grow (bigger text) or can be resized by dragging.
   Widget _grid(BuildContext context, LensSnapshot snapshot, double gap) {
     final s = AppScope.of(context);
     final t = LensTheme.of(context);
-    final shown = s.settings.settings;
+    final settings = s.settings.settings;
     // In Stage Mode the panels show values only once their flight has landed.
     final staged = s.stage.active
-        ? snapshot.staged(
-            registers: s.stage.revealRegisters,
-            memory: s.stage.revealMemory,
-            flags: s.stage.revealFlags,
-          )
+        ? snapshot.staged(registers: s.stage.revealRegisters, memory: s.stage.revealMemory, flags: s.stage.revealFlags)
         : snapshot;
-
-    Widget column(List<(int, Widget)> parts) {
-      final children = <Widget>[];
-      for (final (flex, child) in parts) {
-        if (children.isNotEmpty) children.add(SizedBox(height: gap));
-        children.add(Expanded(flex: flex, child: child));
-      }
-      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children);
-    }
-
-    final insight = InsightCard(
-      snapshot: snapshot,
-      running: s.stage.active,
-      onPredict: snapshot.nextInstruction == null
-          ? null
-          : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
-    );
-    final rightTop = <Widget>[
-      if (shown.shows(MainPanel.flags))
-        shown.shows(MainPanel.insight)
-            ? SizedBox(height: t.px(132), child: FlagsStrip(snapshot: staged))
-            : Expanded(child: Align(alignment: Alignment.topCenter, child: SizedBox(height: t.px(132), child: FlagsStrip(snapshot: staged)))),
-      if (shown.shows(MainPanel.flags) && shown.shows(MainPanel.insight)) SizedBox(height: gap),
-      if (shown.shows(MainPanel.insight)) Expanded(child: insight),
+    List<MainPanel> shown(List<MainPanel> panels) => [
+      for (final p in panels)
+        if (settings.shows(p)) p,
     ];
-
-    final columns = <(int, Widget)>[
-      if (shown.shows(MainPanel.source)) (640, _left(context, snapshot)),
-      if (shown.shows(MainPanel.registers) || shown.shows(MainPanel.memory))
-        (680, column([
-          if (shown.shows(MainPanel.registers)) (650, RegistersPanel(snapshot: staged)),
-          if (shown.shows(MainPanel.memory))
-            (278, MemoryPanel(
-              snapshot: staged,
-              nextLength: s.session.nextLength,
-              onSpotlight: () => setState(() => _view = _View.spotlight),
-            )),
-        ])),
-      if (rightTop.isNotEmpty || shown.shows(MainPanel.stack))
-        (520, column([
-          if (rightTop.isNotEmpty) (650, Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rightTop)),
-          if (shown.shows(MainPanel.stack)) (278, _bottomRightPanel(context, staged)),
-        ])),
-    ];
+    final columns = [
+      shown([MainPanel.source]),
+      shown([MainPanel.registers, MainPanel.memory]),
+      shown([MainPanel.flags, MainPanel.insight, MainPanel.stack]),
+    ].where((c) => c.isNotEmpty).toList();
     if (columns.isEmpty) {
       return Center(
-        child: Text('Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
-            style: t.sans(22, color: t.palette.muted)),
+        child: Text(
+          'Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
+          style: t.sans(22, color: t.palette.muted),
+        ),
       );
     }
-    final row = <Widget>[];
-    for (final (flex, child) in columns) {
-      if (row.isNotEmpty) row.add(SizedBox(width: gap));
-      row.add(Expanded(flex: flex, child: child));
-    }
-    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: row);
+    return AdaptiveGrid<MainPanel>(
+      specs: _specs,
+      defaultColumns: columns,
+      pinnedFirst: MainPanel.source,
+      gap: gap,
+      // The window minus the page padding and a one-line top bar.
+      arrangeSize: Size(MediaQuery.sizeOf(context).width - t.px(48), MediaQuery.sizeOf(context).height - t.px(48 + 76) - gap),
+      // The grid measures panels against the window fit; zoom goes on top.
+      zoom: settings.zoom,
+      overrides: settings.layouts,
+      onOverride: (sig, o) => s.settings.update((x) => x.withLayout(sig, o)),
+      builders: {
+        MainPanel.source: (context) => _left(context, snapshot),
+        MainPanel.registers: (context) => RegistersPanel(snapshot: staged),
+        MainPanel.flags: (context) => FlagsStrip(snapshot: staged),
+        MainPanel.insight: (context) => InsightCard(
+          snapshot: snapshot,
+          running: s.stage.active,
+          onPredict: snapshot.nextInstruction == null
+              ? null
+              : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
+        ),
+        MainPanel.memory: (context) =>
+            MemoryPanel(snapshot: staged, nextLength: s.session.nextLength, onSpotlight: () => setState(() => _view = _View.spotlight)),
+        MainPanel.stack: (context) => _bottomRightPanel(context, staged),
+      },
+    );
   }
 
   Widget _bottomRightPanel(BuildContext context, LensSnapshot snapshot) {
@@ -477,22 +478,35 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   Widget _left(BuildContext context, LensSnapshot snapshot) {
     final s = AppScope.of(context);
     final t = LensTheme.of(context);
-    final tools = Row(mainAxisSize: MainAxisSize.min, children: [
-      LensButton(label: _editing ? 'Done' : 'Edit', shortcut: _editing ? 'F5' : 'E', compact: true, selected: _editing,
-          onPressed: _editing ? _assembleAndLoad : () => setState(() => _editing = true)),
-      SizedBox(width: t.px(6)),
-      LensButton(label: 'Open', compact: true, onPressed: _open),
-      SizedBox(width: t.px(6)),
-      PopupMenuButton<String>(
-        tooltip: 'Lecture examples',
-        onSelected: _loadExample,
-        itemBuilder: (context) => [
-          for (final name in s.workspace.exampleNames)
-            PopupMenuItem(value: name, child: Text(name, style: t.mono(16))),
-        ],
-        child: IgnorePointer(child: LensButton(label: 'Examples', compact: true, onPressed: () {})),
-      ),
-    ]);
+    final tools = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        LensButton(
+          label: _editing ? 'Done' : 'Edit',
+          shortcut: _editing ? 'F5' : 'E',
+          compact: true,
+          selected: _editing,
+          onPressed: _editing ? _assembleAndLoad : () => setState(() => _editing = true),
+        ),
+        SizedBox(width: t.px(6)),
+        LensButton(label: 'Open', compact: true, onPressed: _open),
+        SizedBox(width: t.px(6)),
+        PopupMenuButton<String>(
+          tooltip: 'Lecture examples',
+          onSelected: _loadExample,
+          itemBuilder: (context) => [
+            for (final name in s.workspace.exampleNames)
+              PopupMenuItem(
+                value: name,
+                child: Text(name, style: t.mono(16)),
+              ),
+          ],
+          child: IgnorePointer(
+            child: LensButton(label: 'Examples', compact: true, onPressed: () {}),
+          ),
+        ),
+      ],
+    );
     if (!_editing) {
       return SourcePanel(
         snapshot: snapshot,
@@ -504,31 +518,36 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     }
     return LensPanel(
       padding: EdgeInsets.zero,
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(
-          padding: EdgeInsets.all(t.px(12)),
-          child: Row(children: [
-            Text('Editor', style: t.sans(21, weight: FontWeight.w700)),
-            SizedBox(width: t.px(10)),
-            if (s.workspace.busy) Text('assembling…', style: t.sans(15, color: t.palette.muted)),
-            const Spacer(),
-            LensButton(label: 'Save', shortcut: 'Ctrl+S', compact: true, onPressed: s.workspace.save),
-            SizedBox(width: t.px(6)),
-            tools,
-          ]),
-        ),
-        Expanded(
-          child: Material(
-            type: MaterialType.transparency,
-            child: CodeEditor(
-              text: s.workspace.document.text,
-              revision: s.workspace.revision,
-              diagnostics: s.workspace.diagnostics,
-              onChanged: s.workspace.edit,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: EdgeInsets.all(t.px(12)),
+            child: Row(
+              children: [
+                Text('Editor', style: t.sans(21, weight: FontWeight.w700)),
+                SizedBox(width: t.px(10)),
+                if (s.workspace.busy) Text('assembling…', style: t.sans(15, color: t.palette.muted)),
+                const Spacer(),
+                LensButton(label: 'Save', shortcut: 'Ctrl+S', compact: true, onPressed: s.workspace.save),
+                SizedBox(width: t.px(6)),
+                tools,
+              ],
             ),
           ),
-        ),
-      ]),
+          Expanded(
+            child: Material(
+              type: MaterialType.transparency,
+              child: CodeEditor(
+                text: s.workspace.document.text,
+                revision: s.workspace.revision,
+                diagnostics: s.workspace.diagnostics,
+                onChanged: s.workspace.edit,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

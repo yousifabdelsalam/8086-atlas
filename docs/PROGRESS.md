@@ -55,3 +55,12 @@
 - Stage card: resizable (corner handle, Settings), hideable (H, × button, Settings), remembered.
 - Settings → Panels hides any projector panel; the rest reflow.
 - Tests: 283 in total, including the user's program and the staged reveal; package rebuilt and verified from a fresh unzip.
+
+## 1.1 — layout, zoom, Stage ALU
+
+- Adaptive panel layout: hidden panels free their space, the rest rearrange and grow (bigger text); draggable dividers, remembered; "Reset panel sizes".
+- Zoom: panels scroll instead of squeezing; top bar wraps instead of shrinking buttons; Stage/Chip bars keep only their exit button on the right.
+- Stage Mode: stand-in ALU when the insight card is hidden (ADD operands no longer fly to the flags); landing rings.
+- Log fixes: settings saves serialized (no more "file is being used by another process"); end-of-program notice logged once, shown in amber.
+- Stack placeholder dots no longer wrap.
+- Tests: 291 in total (new: layout solver, zoom 200 %, stand-in ALU, save bursts). Package: dist/Lens86-1.1-portable(.zip).

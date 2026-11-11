@@ -12,12 +12,8 @@ final class SourceDocument {
   final String? path;
   final bool dirty;
 
-  SourceDocument copyWith({String? name, String? text, String? path, bool? dirty}) => SourceDocument(
-        name: name ?? this.name,
-        text: text ?? this.text,
-        path: path ?? this.path,
-        dirty: dirty ?? this.dirty,
-      );
+  SourceDocument copyWith({String? name, String? text, String? path, bool? dirty}) =>
+      SourceDocument(name: name ?? this.name, text: text ?? this.text, path: path ?? this.path, dirty: dirty ?? this.dirty);
 }
 
 /// Assembles source text. The implementation runs off the UI thread.

@@ -21,11 +21,7 @@ final class LensDesktopApp extends StatelessWidget {
       child: MaterialApp(
         title: 'Lens86',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          useMaterial3: true,
-          fontFamily: LensFonts.sans,
-          splashFactory: NoSplash.splashFactory,
-        ),
+        theme: ThemeData(useMaterial3: true, fontFamily: LensFonts.sans, splashFactory: NoSplash.splashFactory),
         home: const AppShell(),
       ),
     );
@@ -36,6 +32,9 @@ final class LensDesktopApp extends StatelessWidget {
 /// theme and zoom, and switches between the projector and settings.
 final class AppShell extends StatefulWidget {
   const AppShell({super.key});
+
+  /// Largest zoom applied to the top bar, status line and settings.
+  static const chromeZoomLimit = 1.25;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -67,33 +66,38 @@ final class _AppShellState extends State<AppShell> {
       listenable: services.settings,
       builder: (context, _) {
         final settings = services.settings.settings;
-        return LayoutBuilder(builder: (context, box) {
-          final fit = math.min(box.maxWidth / 1920, box.maxHeight / 1080);
-          final data = LensThemeData(
-            kind: settings.theme,
-            scale: (fit * settings.zoom).clamp(0.35, 3.0),
-            liteMode: services.settings.liteActive,
-          );
-          return LensTheme(
-            data: data,
-            child: Material(
-              color: data.palette.canvas,
-              child: _settingsOpen
-                  ? Focus(
-                      autofocus: true,
-                      onKeyEvent: (node, event) {
-                        if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
-                          setState(() => _settingsOpen = false);
-                          return KeyEventResult.handled;
-                        }
-                        return KeyEventResult.ignored;
-                      },
-                      child: SettingsPage(onClose: () => setState(() => _settingsOpen = false)),
-                    )
-                  : ProjectorPage(onOpenSettings: () => setState(() => _settingsOpen = true)),
-            ),
-          );
-        });
+        return LayoutBuilder(
+          builder: (context, box) {
+            final fit = math.min(box.maxWidth / 1920, box.maxHeight / 1080);
+            // Zoom enlarges the panels fully (they scroll when they no longer
+            // fit); the bars and buttons only grow a little, so they never
+            // crowd out the screen.
+            final data = LensThemeData(
+              kind: settings.theme,
+              scale: (fit * math.min(settings.zoom, AppShell.chromeZoomLimit)).clamp(0.35, 3.0),
+              liteMode: services.settings.liteActive,
+            );
+            return LensTheme(
+              data: data,
+              child: Material(
+                color: data.palette.canvas,
+                child: _settingsOpen
+                    ? Focus(
+                        autofocus: true,
+                        onKeyEvent: (node, event) {
+                          if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
+                            setState(() => _settingsOpen = false);
+                            return KeyEventResult.handled;
+                          }
+                          return KeyEventResult.ignored;
+                        },
+                        child: SettingsPage(onClose: () => setState(() => _settingsOpen = false)),
+                      )
+                    : ProjectorPage(onOpenSettings: () => setState(() => _settingsOpen = true)),
+              ),
+            );
+          },
+        );
       },
     );
   }

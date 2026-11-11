@@ -40,12 +40,7 @@ final class ErrorReporter {
 
   /// 3. Called by the root zone (see bootstrap) and by anything that wants to
   /// report an error it caught.
-  void report(
-    Object error,
-    StackTrace stackTrace, {
-    FailureCategory category = FailureCategory.unexpected,
-    String? context,
-  }) {
+  void report(Object error, StackTrace stackTrace, {FailureCategory category = FailureCategory.unexpected, String? context}) {
     _logger.failure(UnexpectedFailure.from(error, stackTrace, category: category, context: context));
   }
 }
@@ -56,14 +51,14 @@ final class _ErrorPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        color: const Color(0xFFFEF3F2),
-        padding: const EdgeInsets.all(8),
-        child: Text(
-          'This part of the screen failed to draw. Details are in Settings → Diagnostics.\n'
-          '${details.exceptionAsString()}',
-          style: const TextStyle(color: Color(0xFFB42318), fontSize: 14),
-          maxLines: 4,
-          overflow: TextOverflow.ellipsis,
-        ),
-      );
+    color: const Color(0xFFFEF3F2),
+    padding: const EdgeInsets.all(8),
+    child: Text(
+      'This part of the screen failed to draw. Details are in Settings → Diagnostics.\n'
+      '${details.exceptionAsString()}',
+      style: const TextStyle(color: Color(0xFFB42318), fontSize: 14),
+      maxLines: 4,
+      overflow: TextOverflow.ellipsis,
+    ),
+  );
 }

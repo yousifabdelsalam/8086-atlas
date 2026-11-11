@@ -47,8 +47,7 @@ AppServices testServices({LogStore? store}) {
 /// Loads the bundled fonts so goldens show the real typefaces.
 Future<void> loadLensFonts() async {
   final dir = _fontsDir();
-  Future<ByteData> bytes(String name) async =>
-      ByteData.sublistView(Uint8List.fromList(await File('${dir.path}/$name').readAsBytes()));
+  Future<ByteData> bytes(String name) async => ByteData.sublistView(Uint8List.fromList(await File('${dir.path}/$name').readAsBytes()));
   final plex = FontLoader('packages/lens_ui/IBMPlexSans');
   for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
     plex.addFont(bytes('IBMPlexSans-$w.ttf'));
