@@ -66,7 +66,16 @@ final class SourceParts {
 /// The program, with the line that just ran (green, RAN) and the next one
 /// (blue, NEXT ▸ IP), breakpoints, and the Machine code and Symbols tabs.
 final class SourcePanel extends StatefulWidget {
-  const SourcePanel({super.key, required this.snapshot, this.onToggleBreakpoint, this.tab = SourceTab.source, this.onTab, this.trailing});
+  const SourcePanel({
+    super.key,
+    required this.snapshot,
+    this.onToggleBreakpoint,
+    this.tab = SourceTab.source,
+    this.onTab,
+    this.trailing,
+    this.codeZoom = 1.0,
+    this.onCodeZoom,
+  });
 
   final LensSnapshot snapshot;
   final ValueChanged<int>? onToggleBreakpoint;
@@ -75,6 +84,14 @@ final class SourcePanel extends StatefulWidget {
 
   /// Extra controls under the legend (the app puts the Edit button here).
   final Widget? trailing;
+
+  /// Size of the code lines only (the panel's own zoom, separate from the
+  /// whole app's Ctrl + / −). [onCodeZoom] shows the − / + buttons.
+  final double codeZoom;
+  final ValueChanged<double>? onCodeZoom;
+
+  static const minCodeZoom = 0.6;
+  static const maxCodeZoom = 2.5;
 
   @override
   State<SourcePanel> createState() => _SourcePanelState();
@@ -107,7 +124,7 @@ final class _SourcePanelState extends State<SourcePanel> {
   void _reveal(int line) {
     if (!_scroll.hasClients) return;
     final t = LensTheme.of(context);
-    final rowHeight = t.px(49);
+    final rowHeight = t.px(49) * widget.codeZoom;
     final index = widget.snapshot.program.rows.indexWhere((r) => r.line == line);
     if (index < 0) return;
     final target = index * rowHeight;
@@ -164,11 +181,19 @@ final class _SourcePanelState extends State<SourcePanel> {
           ),
           SizedBox(height: t.px(6)),
           Expanded(
-            child: switch (widget.tab) {
-              SourceTab.source => _source(t),
-              SourceTab.machineCode => _machineCode(t),
-              SourceTab.symbols => _symbols(t),
-            },
+            child: Builder(
+              builder: (context) {
+                final code = t.copyWith(scale: t.scale * widget.codeZoom);
+                return LensTheme(
+                  data: code,
+                  child: switch (widget.tab) {
+                    SourceTab.source => _source(code),
+                    SourceTab.machineCode => _machineCode(code),
+                    SourceTab.symbols => _symbols(code),
+                  },
+                );
+              },
+            ),
           ),
           Container(
             padding: EdgeInsets.symmetric(horizontal: t.px(16), vertical: t.px(10)),
@@ -186,12 +211,41 @@ final class _SourcePanelState extends State<SourcePanel> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                LensChip('Ctrl + / − zoom', mono: true, bold: false),
+                if (widget.onCodeZoom != null) _zoomControl(t) else LensChip('Ctrl + / − zoom', mono: true, bold: false),
               ],
             ),
           ),
         ],
       ),
+    );
+  }
+
+  /// − 100 % + for the code lines; click the percentage to reset.
+  Widget _zoomControl(LensThemeData t) {
+    final z = widget.codeZoom;
+    void set(double v) => widget.onCodeZoom!(((v * 10).round() / 10).clamp(SourcePanel.minCodeZoom, SourcePanel.maxCodeZoom));
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Code', style: t.sans(15, color: t.palette.muted)),
+        SizedBox(width: t.px(8)),
+        LensButton(label: 'A−', compact: true, onPressed: z <= SourcePanel.minCodeZoom + 0.001 ? null : () => set(z - 0.1)),
+        GestureDetector(
+          onTap: () => set(1.0),
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: SizedBox(
+              width: t.px(64),
+              child: Text(
+                '${(z * 100).round()} %',
+                textAlign: TextAlign.center,
+                style: t.mono(16, weight: FontWeight.w700),
+              ),
+            ),
+          ),
+        ),
+        LensButton(label: 'A+', compact: true, onPressed: z >= SourcePanel.maxCodeZoom - 0.001 ? null : () => set(z + 0.1)),
+      ],
     );
   }
 

@@ -1,4 +1,4 @@
-LENS86 1.1 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
+LENS86 1.2 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
 ================================================================
 
 Lens86 shows every 8086 instruction instead of only running it: what
@@ -9,7 +9,7 @@ START
 -----
 1. Copy this whole folder to a USB stick or to any folder on the PC.
    Keep all the files together. Put it near the top of the drive
-   (for example E:\Lens86-1.1-portable): Windows cannot open files
+   (for example E:\Lens86-1.2-portable): Windows cannot open files
    whose full path is longer than 260 characters, so very deep folders
    can stop the app from starting.
 2. Double-click Lens86.exe.
@@ -59,6 +59,9 @@ the others rearrange and grow into the space, with bigger text. Drag the
 gaps between panels to resize them yourself (double-click a gap, or
 "Reset panel sizes" in Settings, to go back to automatic). Ctrl + zooms
 further; a panel that no longer fits then scrolls.
+
+The source code has its own size: A- / A+ at the bottom of the source
+panel (click the percentage to reset). It also applies in the editor.
 
 Every program must end with RET (or MOV AH, 4Ch then INT 21h). Lens86
 warns when it does not, and stops instead of running past the end.

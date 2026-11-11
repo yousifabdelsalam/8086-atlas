@@ -34,6 +34,7 @@ final class AppSettings {
     this.stageCardScale = 1.0,
     this.stageCardVisible = true,
     this.layouts = const {},
+    this.codeZoom = 1.0,
   });
 
   /// Unknown or broken values fall back to defaults instead of failing.
@@ -53,6 +54,7 @@ final class AppSettings {
       hiddenPanels: hidden is List ? {for (final name in hidden) ...MainPanel.values.where((p) => p.name == name)} : const {},
       stageCardScale: number(json['stageCardScale'], d.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
       stageCardVisible: json['stageCardVisible'] is bool ? json['stageCardVisible']! as bool : d.stageCardVisible,
+      codeZoom: number(json['codeZoom'], d.codeZoom).clamp(SourcePanel.minCodeZoom, SourcePanel.maxCodeZoom),
       layouts: switch (json['layouts']) {
         final Map<String, Object?> m => {
           for (final e in m.entries)
@@ -89,6 +91,9 @@ final class AppSettings {
   /// of visible panels. Empty = automatic.
   final Map<String, LayoutOverride> layouts;
 
+  /// Size of the code lines in the source panel (its own A− / A+).
+  final double codeZoom;
+
   static const minZoom = 1.0;
   static const maxZoom = 2.0;
 
@@ -106,6 +111,7 @@ final class AppSettings {
     double? stageCardScale,
     bool? stageCardVisible,
     Map<String, LayoutOverride>? layouts,
+    double? codeZoom,
   }) => AppSettings(
     theme: theme ?? this.theme,
     zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
@@ -118,6 +124,7 @@ final class AppSettings {
     stageCardScale: (stageCardScale ?? this.stageCardScale).clamp(StageOverlay.minCardScale, StageOverlay.maxCardScale),
     stageCardVisible: stageCardVisible ?? this.stageCardVisible,
     layouts: layouts ?? this.layouts,
+    codeZoom: (codeZoom ?? this.codeZoom).clamp(SourcePanel.minCodeZoom, SourcePanel.maxCodeZoom),
   );
 
   /// Stores (or with null, forgets) the divider sizes of one arrangement.
@@ -139,6 +146,7 @@ final class AppSettings {
     'hiddenPanels': [for (final p in hiddenPanels) p.name],
     'stageCardScale': stageCardScale,
     'stageCardVisible': stageCardVisible,
+    'codeZoom': codeZoom,
     'layouts': {for (final e in layouts.entries) e.key: e.value.toJson()},
   };
 }

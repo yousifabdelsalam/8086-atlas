@@ -514,6 +514,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         onTab: (v) => setState(() => _tab = v),
         onToggleBreakpoint: s.session.toggleBreakpoint,
         trailing: tools,
+        codeZoom: s.settings.settings.codeZoom,
+        onCodeZoom: (v) => s.settings.update((x) => x.copyWith(codeZoom: v)),
       );
     }
     return LensPanel(
@@ -538,11 +540,15 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           Expanded(
             child: Material(
               type: MaterialType.transparency,
-              child: CodeEditor(
-                text: s.workspace.document.text,
-                revision: s.workspace.revision,
-                diagnostics: s.workspace.diagnostics,
-                onChanged: s.workspace.edit,
+              child: LensTheme(
+                // The editor follows the source panel's own code size (A− / A+).
+                data: t.copyWith(scale: t.scale * s.settings.settings.codeZoom),
+                child: CodeEditor(
+                  text: s.workspace.document.text,
+                  revision: s.workspace.revision,
+                  diagnostics: s.workspace.diagnostics,
+                  onChanged: s.workspace.edit,
+                ),
               ),
             ),
           ),

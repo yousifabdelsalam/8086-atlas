@@ -64,3 +64,7 @@
 - Log fixes: settings saves serialized (no more "file is being used by another process"); end-of-program notice logged once, shown in amber.
 - Stack placeholder dots no longer wrap.
 - Tests: 291 in total (new: layout solver, zoom 200 %, stand-in ALU, save bursts). Package: dist/Lens86-1.1-portable(.zip).
+
+## 1.2 — code size
+
+- Source panel: its own A− / A+ (60–250 %, click the percentage to reset), remembered, also used by the editor. Package: dist/Lens86-1.2-portable(.zip).

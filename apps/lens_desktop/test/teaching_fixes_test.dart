@@ -170,6 +170,26 @@ void main() {
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/zoom_200.png'));
   });
 
+  testWidgets('A+ / A− zoom only the code lines, and the size is remembered', (tester) async {
+    final s = await _pump(tester);
+    await tester.pumpAndSettle();
+    final line = find.text('ORG').first;
+    final title = find.text('CPU registers');
+    final before = tester.getSize(line).height;
+    final titleBefore = tester.getSize(title).height;
+    for (var i = 0; i < 5; i++) {
+      await tester.tap(find.text('A+'));
+      await tester.pumpAndSettle();
+    }
+    expect(s.settings.settings.codeZoom, closeTo(1.5, 1e-9));
+    expect(tester.getSize(line).height, closeTo(before * 1.5, 1));
+    expect(tester.getSize(title).height, titleBefore, reason: 'other panels unchanged');
+    await tester.tap(find.text('150 %'));
+    await tester.pumpAndSettle();
+    expect(s.settings.settings.codeZoom, 1.0);
+    expect(AppSettings.fromJson(const AppSettings(codeZoom: 1.7).toJson()).codeZoom, closeTo(1.7, 1e-9));
+  });
+
   test('new settings survive a save / load round trip', () {
     const settings = AppSettings(hiddenPanels: {MainPanel.flags}, stageCardScale: 1.4, stageCardVisible: false);
     final back = AppSettings.fromJson(settings.toJson());
