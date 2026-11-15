@@ -53,6 +53,7 @@ Write-Host ''
 # USB stick); otherwise the PC's default browser.
 $data = Join-Path $here 'data'
 $browser = $null
+$browserExe = $null
 $firefox = Join-Path $here 'browser\firefox\firefox.exe'
 $chrome = Join-Path $here 'browser\chrome\chrome.exe'
 try {
@@ -60,10 +61,31 @@ try {
     Write-Host "  (no browser started: open $url yourself)"
   } elseif (Test-Path $firefox) {
     $store = Join-Path $data 'firefox-profile'
-    if (-not (Test-Path $store)) { New-Item -ItemType Directory -Path $store | Out-Null }
+    if (-not (Test-Path $store)) {
+      New-Item -ItemType Directory -Path $store | Out-Null
+      # First start: no welcome pages, no update or telemetry attempts.
+      $prefs = @(
+        'user_pref("browser.shell.checkDefaultBrowser", false);',
+        'user_pref("browser.aboutwelcome.enabled", false);',
+        'user_pref("browser.startup.homepage_override.mstone", "ignore");',
+        'user_pref("startup.homepage_welcome_url", "");',
+        'user_pref("startup.homepage_welcome_url.additional", "");',
+        'user_pref("datareporting.policy.dataSubmissionEnabled", false);',
+        'user_pref("datareporting.healthreport.uploadEnabled", false);',
+        'user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);',
+        'user_pref("app.update.auto", false);',
+        'user_pref("app.normandy.enabled", false);',
+        'user_pref("browser.tabs.warnOnClose", false);',
+        'user_pref("browser.sessionstore.resume_from_crash", false);',
+        'user_pref("full-screen-api.warning.timeout", 0);'
+      )
+      [System.IO.File]::WriteAllLines((Join-Path $store 'user.js'), $prefs)
+    }
+    $browserExe = $firefox
     $browser = [System.Diagnostics.Process]::Start($firefox, "-no-remote -profile `"$store`" -url $url")
   } elseif (Test-Path $chrome) {
     $store = Join-Path $data 'chrome-profile'
+    $browserExe = $chrome
     $browser = [System.Diagnostics.Process]::Start($chrome, "--user-data-dir=`"$store`" --no-first-run --no-default-browser-check --app=$url")
   } else {
     [System.Diagnostics.Process]::Start($url) | Out-Null
@@ -80,6 +102,16 @@ function Get-Reply([string]$requestLine) {
   $parts = $requestLine -split ' '
   if ($parts.Length -lt 2 -or ($parts[0] -ne 'GET' -and $parts[0] -ne 'HEAD')) {
     $status = '405 Method Not Allowed'
+  } elseif ($parts[1].StartsWith('/__lens86/')) {
+    # The page reports that it started (or why it could not): show it here
+    # and keep it in data\start-log.txt for later.
+    $note = [System.Uri]::UnescapeDataString($parts[1].Substring(10)).Replace('?', ': ')
+    $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $note
+    if ($note.StartsWith('ready')) { Write-Host "  OK - Lens86 $note" } else { Write-Host "  PROBLEM - $note" }
+    try {
+      if (-not (Test-Path $data)) { New-Item -ItemType Directory -Path $data | Out-Null }
+      Add-Content -Path (Join-Path $data 'start-log.txt') -Value $line
+    } catch { }
   } else {
     $path = [System.Uri]::UnescapeDataString(($parts[1] -split '\?')[0])
     if ($path -eq '/') { $path = '/index.html' }
@@ -117,9 +149,23 @@ $buffer = New-Object byte[] 8192
 $read = [System.Net.Sockets.SelectMode]::SelectRead
 $none = [System.Net.Sockets.SocketFlags]::None
 $clients = New-Object System.Collections.ArrayList
+$started = [DateTime]::Now
+$lastCheck = [DateTime]::Now
+$missing = 0
 while ($true) {
-  # Stop when the supplied browser has been closed.
-  if ($browser -ne $null -and $browser.HasExited) { break }
+  # Stop when the supplied browser has been closed. Browsers hand over to
+  # other processes when they start, so look for any running copy of the
+  # supplied program (every 2 s, after a start-up grace period), not at
+  # the one process that was started.
+  if ($browserExe -ne $null -and ([DateTime]::Now - $lastCheck).TotalSeconds -ge 2) {
+    $lastCheck = [DateTime]::Now
+    if (([DateTime]::Now - $started).TotalSeconds -gt 30) {
+      $name = [System.IO.Path]::GetFileNameWithoutExtension($browserExe)
+      $alive = @(Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $browserExe }).Count
+      if ($alive -eq 0) { $missing++ } else { $missing = 0 }
+      if ($missing -ge 2) { break }
+    }
+  }
   $busy = $false
   while ($listener.Pending()) {
     $sock = $listener.AcceptSocket()

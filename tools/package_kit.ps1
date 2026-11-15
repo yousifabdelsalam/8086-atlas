@@ -31,6 +31,10 @@ if ($Firefox -ne '') {
   if (-not (Test-Path (Join-Path $Firefox 'firefox.exe'))) { throw "No firefox.exe in $Firefox" }
   Write-Host '==> Adding the portable Firefox'
   & robocopy $Firefox (Join-Path $out 'web\browser\firefox') /E /NFL /NDL /NJH /NJS | Out-Null
+  # Offline use: no updates, no telemetry, no first-run pages.
+  $dist = Join-Path $out 'web\browser\firefox\distribution'
+  New-Item -ItemType Directory -Force -Path $dist | Out-Null
+  Set-Content -Path (Join-Path $dist 'policies.json') -Encoding ASCII -Value '{"policies":{"DisableAppUpdate":true,"DisableTelemetry":true,"DisableFirefoxStudies":true,"DontCheckDefaultBrowser":true,"OverrideFirstRunPage":"","OverridePostUpdatePage":"","DisablePocket":true}}'
 }
 
 $zip = "$out.zip"

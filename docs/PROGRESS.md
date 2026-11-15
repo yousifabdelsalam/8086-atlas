@@ -82,3 +82,5 @@
 - Settings: text weight, text colour; speeds 0.1 and 0.25 step/s; memory rows follow the panel height.
 - Browser build (`tools/package_web.ps1` → `dist/Lens86-1.4-web`) with the offline launcher `Start-Lens86.cmd` + `serve.ps1` for 32-bit Windows 7. Verified here in a current Chromium through the launcher's own server (loads, steps with the keyboard, F5 does not reload, settings persist, no network requests). **Not yet tested** in a Windows 7-era browser or on the hall PC.
 - Windows package: `dist/Lens86-1.4-portable`. Tests: 43 in the app, all suites green.
+
+- Browser version verified in **Firefox ESR 115.0 32-bit** (the last Firefox for Windows 7), started by the kit launcher from web\browser\firefox: the app starts (2 s on the dev PC) and reports it in the launcher window and data\start-log.txt. Kit: tools/package_kit.ps1 -> dist/Lens86-1.4-kit. Still to do on the real hall PC: speed, and whether PowerShell is allowed.

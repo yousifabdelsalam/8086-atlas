@@ -31,14 +31,21 @@
       if (appKey || ctrlKey) e.preventDefault();
     }, true);
     // Remove the "starting" note once the app has drawn its first frame.
+    var began = Date.now();
+    function report(kind, text) {
+      // Shown in the launcher's black window and kept in data\start-log.txt.
+      try { new Image().src = '/__lens86/' + kind + '?' + encodeURIComponent(text); } catch (e) {}
+    }
     window.addEventListener('flutter-first-frame', function () {
       var el = document.getElementById('starting');
       if (el) el.parentNode.removeChild(el);
+      report('ready', 'started in ' + Math.round((Date.now() - began) / 1000) + ' s - ' + navigator.userAgent);
     });
     // If the browser is too old for the app, say so instead of a blank page.
     window.addEventListener('error', function (e) {
       var hint = document.getElementById('hint');
       if (hint) hint.textContent = 'This browser could not start Lens86: ' + (e.message || 'unknown error');
+      report('error', (e.message || 'unknown error') + ' - ' + navigator.userAgent);
     });
     // Say which browser this is, and what to do if it is too old.
     var m = navigator.userAgent.match(/(Chrome|Firefox)\/(\d+)/);
