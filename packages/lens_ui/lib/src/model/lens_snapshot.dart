@@ -116,6 +116,19 @@ final class ProgramInfo {
   }
 }
 
+/// Where a word on the stack came from: the instruction that pushed it.
+@immutable
+final class StackNote {
+  const StackNote({required this.instruction, required this.reason, required this.step});
+
+  /// e.g. `PUSH AX`, `CALL show`.
+  final String instruction;
+  final StackReason reason;
+
+  /// Step that pushed it (1-based).
+  final int step;
+}
+
 /// Stage Mode motion levels.
 enum MotionLevel { full, quick, off }
 
@@ -141,6 +154,7 @@ final class LensSnapshot {
     this.revision = 0,
     this.pendingRegisters = false,
     this.pendingFlags = false,
+    this.stackNotes = const {},
   });
 
   final ProgramInfo program;
@@ -173,6 +187,9 @@ final class LensSnapshot {
 
   /// Stage Mode: the flags have not been updated yet.
   final bool pendingFlags;
+
+  /// What each word in use on the stack is, by SS offset.
+  final Map<int, StackNote> stackNotes;
 
   /// The snapshot as it looks part-way through a step in Stage Mode: values
   /// that have not landed are shown as they were *before* the step, so a
@@ -210,6 +227,7 @@ final class LensSnapshot {
       revision: revision,
       pendingRegisters: !registers,
       pendingFlags: !flags,
+      stackNotes: stackNotes,
     );
   }
 

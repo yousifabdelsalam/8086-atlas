@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import '../model/address_resolver.dart';
 import '../model/lens_snapshot.dart';
 import '../panels/memory_panels.dart';
+import '../panels/stack_panel.dart';
 import '../theme/lens_theme.dart';
 import '../widgets/common.dart';
 
@@ -208,7 +209,7 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
                   flex: 620,
                   child: Column(
                     children: [
-                      Expanded(flex: 6, child: StackPanel(snapshot: s, rows: 7, large: true)),
+                      Expanded(flex: 6, child: StackPanel(snapshot: s, large: true)),
                       SizedBox(height: gap),
                       Expanded(flex: 5, child: _variables(t)),
                     ],

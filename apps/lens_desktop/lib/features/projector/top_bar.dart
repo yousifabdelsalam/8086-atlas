@@ -60,7 +60,7 @@ final class ProjectorTopBar extends StatelessWidget {
   /// Chip View currently in light colours.
   final bool chipLight;
 
-  static const speeds = [0.5, 1.0, 2.0, 4.0, 8.0, 30.0, 120.0, 1000.0];
+  static const speeds = [0.1, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 30.0, 120.0, 1000.0];
 
   @override
   Widget build(BuildContext context) {

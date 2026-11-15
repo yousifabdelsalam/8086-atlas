@@ -259,7 +259,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
       ..duration = Duration(milliseconds: animate ? 450 : 1)
       ..forward(from: 0);
     _flight
-      ..duration = Duration(milliseconds: !animate ? 1 : (hasFlights ? (700 / widget.speed.clamp(0.25, 4)).round() + 300 : 450))
+      ..duration = Duration(milliseconds: !animate ? 1 : (hasFlights ? (700 / widget.speed.clamp(0.1, 4)).round() + 300 : 450))
       ..forward(from: 0);
     setState(() {});
   }

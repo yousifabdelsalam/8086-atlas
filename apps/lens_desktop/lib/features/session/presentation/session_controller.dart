@@ -42,7 +42,7 @@ final class SessionController extends ChangeNotifier {
   int get nextLength => _session.nextLength;
 
   set stepsPerSecond(double v) {
-    _stepsPerSecond = v.clamp(0.5, 1000);
+    _stepsPerSecond = v.clamp(0.1, 1000);
     notifyListeners();
   }
 

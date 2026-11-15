@@ -6,8 +6,7 @@ import 'package:lens_ui/lens_ui.dart';
 import '../../core/di/app_scope.dart';
 import '../settings/domain/app_settings.dart';
 import '../workspace/presentation/code_editor.dart';
-import 'layout/adaptive_grid.dart';
-import 'layout/panel_layout.dart';
+import 'layout/panel_canvas.dart';
 import 'top_bar.dart';
 
 enum _View { full, spotlight }
@@ -34,6 +33,9 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   bool _editing = false;
   bool _blank = false;
   int _lastStep = -1;
+
+  /// The program printed while the Stack tab was showing.
+  bool _screenUnseen = false;
 
   /// The opened program (last file or the golden example) is assembled and
   /// loaded right away, so the projector is ready without pressing F5.
@@ -254,14 +256,21 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     );
   }
 
+  /// The Stack panel stays on the stack. When the program prints (or waits
+  /// for a key) the Screen tab only gets a dot, unless the doctor turned on
+  /// "switch to the screen automatically" in Settings.
   void _autoSwitchBottomRight(LensSnapshot snapshot) {
     if (snapshot.stepIndex == _lastStep) return;
+    final forward = snapshot.stepIndex > _lastStep;
     _lastStep = snapshot.stepIndex;
+    if (snapshot.stepIndex == 0) _screenUnseen = false;
     final trace = snapshot.trace;
-    if (snapshot.waitingForKey || (trace?.screen?.cells.isNotEmpty ?? false)) {
+    final printed = snapshot.waitingForKey || (trace?.screen?.cells.isNotEmpty ?? false);
+    if (!printed || !forward) return;
+    if (AppScope.of(context).settings.settings.autoScreen) {
       _bottomRight = _BottomRight.screen;
-    } else if (trace?.stack != null) {
-      _bottomRight = _BottomRight.stack;
+    } else if (_bottomRight != _BottomRight.screen) {
+      _screenUnseen = true;
     }
   }
 
@@ -328,7 +337,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
                 ? _chipView(context, snapshot)
                 : Stack(
                     children: [
-                      Positioned.fill(child: _grid(context, snapshot, gap)),
+                      Positioned.fill(child: _grid(context, snapshot)),
                       if (stage.active && stage.beats.isNotEmpty)
                         Positioned.fill(
                           child: StageOverlay(
@@ -337,7 +346,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
                             beatIndex: stage.beatIndex.clamp(0, stage.beats.length - 1),
                             instruction: snapshot.plan?.instruction ?? '',
                             motion: stage.motion,
-                            speed: s.session.stepsPerSecond.clamp(0.5, 4),
+                            speed: s.session.stepsPerSecond.clamp(0.1, 4),
                             replayToken: stage.replayToken,
                             onLanded: stage.landed,
                             cardVisible: s.settings.settings.stageCardVisible,
@@ -368,7 +377,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               plan: s.chip.plan,
               stepIndex: s.chip.stepIndex,
               replayToken: s.chip.replayToken,
-              speed: s.session.stepsPerSecond.clamp(0.5, 4),
+              speed: s.session.stepsPerSecond.clamp(0.1, 4),
               light: s.settings.settings.chipLight,
             ),
           ),
@@ -404,20 +413,9 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     );
   }
 
-  /// Design sizes (1920×1080 at scale 1) of the projector panels. With
-  /// everything shown they reproduce the original grid exactly.
-  static const _specs = [
-    PanelSpec(MainPanel.source, width: 640, height: 420),
-    PanelSpec(MainPanel.registers, width: 680, height: 650, flexible: false),
-    PanelSpec(MainPanel.flags, width: 520, height: 132, flexible: false),
-    PanelSpec(MainPanel.insight, width: 520, height: 360),
-    PanelSpec(MainPanel.memory, width: 680, height: 278),
-    PanelSpec(MainPanel.stack, width: 520, height: 278),
-  ];
-
-  /// The visible panels, arranged by [AdaptiveGrid]: hidden panels free their
-  /// space and the rest grow (bigger text) or can be resized by dragging.
-  Widget _grid(BuildContext context, LensSnapshot snapshot, double gap) {
+  /// The visible panels on the free canvas ([PanelCanvas]): each keeps the
+  /// place and size the doctor gave it; hiding one never moves the others.
+  Widget _grid(BuildContext context, LensSnapshot snapshot) {
     final s = AppScope.of(context);
     final t = LensTheme.of(context);
     final settings = s.settings.settings;
@@ -425,16 +423,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     final staged = s.stage.active
         ? snapshot.staged(registers: s.stage.revealRegisters, memory: s.stage.revealMemory, flags: s.stage.revealFlags)
         : snapshot;
-    List<MainPanel> shown(List<MainPanel> panels) => [
-      for (final p in panels)
-        if (settings.shows(p)) p,
-    ];
-    final columns = [
-      shown([MainPanel.source]),
-      shown([MainPanel.registers, MainPanel.memory]),
-      shown([MainPanel.flags, MainPanel.insight, MainPanel.stack]),
-    ].where((c) => c.isNotEmpty).toList();
-    if (columns.isEmpty) {
+    final rects = settings.panelLayout;
+    if (rects.isEmpty) {
       return Center(
         child: Text(
           'Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
@@ -442,17 +432,15 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         ),
       );
     }
-    return AdaptiveGrid<MainPanel>(
-      specs: _specs,
-      defaultColumns: columns,
-      pinnedFirst: MainPanel.source,
-      gap: gap,
-      // The window minus the page padding and a one-line top bar.
-      arrangeSize: Size(MediaQuery.sizeOf(context).width - t.px(48), MediaQuery.sizeOf(context).height - t.px(48 + 76) - gap),
-      // The grid measures panels against the window fit; zoom goes on top.
+    return PanelCanvas(
+      rects: rects,
       zoom: settings.zoom,
-      overrides: settings.layouts,
-      onOverride: (sig, o) => s.settings.update((x) => x.withLayout(sig, o)),
+      zooms: settings.panelZoom,
+      // No handles in Stage Mode (the overlay takes the pointer anyway).
+      locked: settings.layoutLocked || s.stage.active,
+      onRect: (panel, r) => s.settings.update((x) => x.withPanelRect(panel, r)),
+      onZoom: (panel, z) => s.settings.update((x) => x.withPanelZoom(panel, z)),
+      onHide: (panel) => s.settings.update((x) => x.toggle(panel)),
       builders: {
         MainPanel.source: (context) => _left(context, snapshot),
         MainPanel.registers: (context) => RegistersPanel(snapshot: staged),
@@ -475,11 +463,14 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     final toggle = LensSegmented<_BottomRight>(
       values: _BottomRight.values,
       selected: _bottomRight,
-      label: (v) => v == _BottomRight.stack ? 'Stack' : 'Screen',
-      onChanged: (v) => setState(() => _bottomRight = v),
+      label: (v) => v == _BottomRight.stack ? 'Stack' : (_screenUnseen ? 'Screen •' : 'Screen'),
+      onChanged: (v) => setState(() {
+        _bottomRight = v;
+        if (v == _BottomRight.screen) _screenUnseen = false;
+      }),
     );
     return _bottomRight == _BottomRight.stack
-        ? StackPanel(snapshot: snapshot, rows: 4, action: toggle)
+        ? StackPanel(snapshot: snapshot, action: toggle)
         : TextScreenPanel(snapshot: snapshot, action: toggle);
   }
 

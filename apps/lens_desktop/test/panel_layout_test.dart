@@ -1,28 +1,20 @@
 import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lens_desktop/features/projector/layout/panel_arranger.dart';
 import 'package:lens_desktop/features/projector/layout/panel_layout.dart';
 import 'package:lens_desktop/features/settings/domain/app_settings.dart';
 
-const _specs = [
-  PanelSpec(MainPanel.source, width: 640, height: 420),
-  PanelSpec(MainPanel.registers, width: 680, height: 650, flexible: false),
-  PanelSpec(MainPanel.flags, width: 520, height: 132, flexible: false),
-  PanelSpec(MainPanel.insight, width: 520, height: 360),
-  PanelSpec(MainPanel.memory, width: 680, height: 278),
-  PanelSpec(MainPanel.stack, width: 520, height: 278),
-];
+/// The projector canvas of a 1920×1080 window.
+const _area = PanelArranger.design;
 
-/// The projector grid area of a 1920×1080 window.
-const _area = Size(1872, 940);
-
-PanelLayout<MainPanel> _solve(Set<MainPanel> hidden, {LayoutOverride? override}) {
+PanelLayout<MainPanel> _solve(Set<MainPanel> hidden) {
   List<MainPanel> shown(List<MainPanel> c) => [
     for (final p in c)
       if (!hidden.contains(p)) p,
   ];
   return PanelLayoutSolver.solve(
-    panels: _specs,
+    panels: PanelArranger.specs,
     defaultColumns: [
       shown([MainPanel.source]),
       shown([MainPanel.registers, MainPanel.memory]),
@@ -31,81 +23,142 @@ PanelLayout<MainPanel> _solve(Set<MainPanel> hidden, {LayoutOverride? override})
     size: _area,
     gap: 16,
     pinnedFirst: MainPanel.source,
-    overrideFor: (_) => override,
   );
 }
 
+bool _overlap(Rect a, Rect b) {
+  final i = a.intersect(b);
+  return i.width > 0.001 && i.height > 0.001;
+}
+
 void main() {
-  test('everything shown keeps the familiar layout at full size', () {
-    final l = _solve({});
-    expect(l.signature, 'source|registers+memory|flags+insight+stack');
-    for (final s in l.scales.values) {
-      expect(s, closeTo(1.0, 0.03));
-    }
-  });
-
-  test('hiding memory and insight rearranges the rest so the text grows', () {
-    final l = _solve({MainPanel.memory, MainPanel.insight});
-    expect(l.signature, isNot('source|registers|flags+stack'));
-    final smallest = l.scales.values.reduce((a, b) => a < b ? a : b);
-    expect(smallest, greaterThan(1.1), reason: '${l.signature} ${l.scales}');
-  });
-
-  test('hiding the source code lets the other panels grow', () {
-    final l = _solve({MainPanel.source});
-    final scales = l.scales.values;
-    expect(scales.reduce((a, b) => a < b ? a : b), greaterThan(0.98));
-    expect(scales.reduce((a, b) => a > b ? a : b), greaterThan(1.15), reason: '${l.signature} ${l.scales}');
-  });
-
-  test('panels never overlap and stay inside the area', () {
-    for (final hidden in [
-      <MainPanel>{},
-      {MainPanel.memory},
-      {MainPanel.insight, MainPanel.memory},
-      {MainPanel.source, MainPanel.stack},
-      {MainPanel.flags, MainPanel.insight, MainPanel.memory, MainPanel.stack},
-    ]) {
-      final l = _solve(hidden);
-      final rects = l.rects.values.toList();
-      for (final r in rects) {
-        expect(r.left, greaterThanOrEqualTo(-0.01));
-        expect(r.top, greaterThanOrEqualTo(-0.01));
-        expect(r.right, lessThanOrEqualTo(_area.width + 0.01));
-        expect(r.bottom, lessThanOrEqualTo(_area.height + 0.01));
+  group('automatic arrangement', () {
+    test('everything shown keeps the familiar layout at full size', () {
+      final l = _solve({});
+      expect(l.signature, 'source|registers+memory|flags+insight+stack');
+      for (final p in [MainPanel.registers, MainPanel.flags]) {
+        expect(l.scales[p]!, closeTo(1.0, 0.03));
       }
-      for (var i = 0; i < rects.length; i++) {
-        for (var j = i + 1; j < rects.length; j++) {
-          final o = rects[i].intersect(rects[j]);
-          expect(o.width <= 0.01 || o.height <= 0.01, isTrue, reason: '$hidden: ${l.signature}');
+    });
+
+    test('hiding memory and insight rearranges the rest so the text grows', () {
+      final l = _solve({MainPanel.memory, MainPanel.insight});
+      expect(l.signature, isNot('source|registers|flags+stack'));
+      expect(l.scales[MainPanel.registers]!, greaterThan(1.1), reason: '${l.signature} ${l.scales}');
+    });
+
+    test('panels never overlap and stay inside the area', () {
+      for (final hidden in [
+        <MainPanel>{},
+        {MainPanel.memory},
+        {MainPanel.insight, MainPanel.memory},
+        {MainPanel.source, MainPanel.stack},
+        {MainPanel.flags, MainPanel.insight, MainPanel.memory, MainPanel.stack},
+      ]) {
+        final l = _solve(hidden);
+        final rects = l.rects.values.toList();
+        for (final r in rects) {
+          expect(r.left, greaterThanOrEqualTo(-0.01));
+          expect(r.top, greaterThanOrEqualTo(-0.01));
+          expect(r.right, lessThanOrEqualTo(_area.width + 0.01));
+          expect(r.bottom, lessThanOrEqualTo(_area.height + 0.01));
+        }
+        for (var i = 0; i < rects.length; i++) {
+          for (var j = i + 1; j < rects.length; j++) {
+            expect(_overlap(rects[i], rects[j]), isFalse, reason: '$hidden: ${l.signature}');
+          }
         }
       }
-      // Content scaled to its box always fits it.
-      for (final spec in _specs) {
-        final r = l.rects[spec.id];
-        if (r == null) continue;
-        expect(spec.width * l.scales[spec.id]!, lessThanOrEqualTo(r.width + 0.01));
-        expect(spec.height * l.scales[spec.id]!, lessThanOrEqualTo(r.height + 0.01));
-      }
-    }
+    });
+
+    test('a list panel made shorter keeps its text size until it is very short', () {
+      final memory = PanelArranger.spec(MainPanel.memory);
+      expect(memory.scaleFor(const Size(680, 278)), closeTo(1.0, 1e-9));
+      expect(memory.scaleFor(const Size(680, 230)), closeTo(1.0, 1e-9), reason: 'fewer rows, same text');
+      expect(memory.scaleFor(const Size(680, 139)), closeTo(0.625, 1e-9), reason: 'half the height: text only 37 % smaller');
+      expect(memory.scaleFor(const Size(1360, 278)), closeTo(1.25, 1e-9), reason: 'wide and short: text does not explode');
+      final registers = PanelArranger.spec(MainPanel.registers);
+      expect(registers.scaleFor(const Size(680, 325)), closeTo(0.5, 1e-9), reason: 'fixed content shrinks to fit');
+    });
   });
 
-  test('dragged divider sizes are applied and survive JSON', () {
-    final auto = _solve({});
-    const manual = LayoutOverride(
-      columns: [0.25, 0.45, 0.30],
-      rows: [
-        [1],
-        [0.8, 0.2],
-        [0.15, 0.45, 0.4],
-      ],
-    );
-    final l = _solve({}, override: manual);
-    expect(l.columnWidths[1], closeTo(0.45 * (1872 - 32), 0.01));
-    expect(l.scales[MainPanel.registers]!, greaterThan(auto.scales[MainPanel.registers]!));
-    expect(LayoutOverride.fromJson(manual.toJson()), manual);
-    final settings = AppSettings.fromJson(const AppSettings().withLayout('a|b', manual).toJson());
-    expect(settings.layouts['a|b'], manual);
-    expect(settings.withLayout('a|b', null).layouts, isEmpty);
+  group('free canvas', () {
+    const fresh = AppSettings();
+
+    test('the first layout is the tidy one, as fractions of the canvas', () {
+      final layout = fresh.panelLayout;
+      expect(layout.keys.toSet(), fresh.visiblePanels);
+      for (final r in layout.values) {
+        expect(r.left, greaterThanOrEqualTo(0));
+        expect(r.right, lessThanOrEqualTo(1.0001));
+        expect(r.bottom, lessThanOrEqualTo(1.0001));
+      }
+    });
+
+    test('hiding a panel leaves every other panel exactly where it was', () {
+      final before = fresh.panelLayout;
+      final after = fresh.toggle(MainPanel.memory);
+      expect(after.shows(MainPanel.memory), isFalse);
+      for (final p in after.visiblePanels) {
+        expect(after.panelLayout[p], before[p], reason: '$p moved');
+      }
+      // It comes back to the same place.
+      final back = after.toggle(MainPanel.memory);
+      expect(back.panelLayout[MainPanel.memory], before[MainPanel.memory]);
+      for (final p in after.visiblePanels) {
+        expect(back.panelLayout[p], before[p]);
+      }
+    });
+
+    test('a panel shown when its old place is taken goes to free space, not on top of others', () {
+      // Hide memory, then stretch the registers down over its old place.
+      var s = fresh.toggle(MainPanel.memory);
+      final regs = s.panelLayout[MainPanel.registers]!;
+      s = s.withPanelRect(MainPanel.registers, Rect.fromLTRB(regs.left, regs.top, regs.right, 1));
+      // Free a column for it: hide the source code.
+      s = s.toggle(MainPanel.source);
+      final others = Map.of(s.panelLayout);
+      s = s.toggle(MainPanel.memory);
+      final placed = s.panelLayout[MainPanel.memory]!;
+      for (final e in others.entries) {
+        expect(s.panelLayout[e.key], e.value, reason: '${e.key} moved');
+        expect(_overlap(placed, e.value), isFalse, reason: 'memory covers ${e.key}');
+      }
+      expect(placed.width, greaterThan(0.2));
+    });
+
+    test('moving a panel stores it, on top, and keeps the rest', () {
+      final before = fresh.panelLayout;
+      final s = fresh.withPanelRect(MainPanel.flags, const Rect.fromLTWH(0.1, 0.1, 0.3, 0.2));
+      expect(s.panelLayout[MainPanel.flags], const Rect.fromLTWH(0.1, 0.1, 0.3, 0.2));
+      expect(s.panelLayout.keys.last, MainPanel.flags);
+      expect(s.panelLayout[MainPanel.stack], before[MainPanel.stack]);
+    });
+
+    test('auto-arrange is opt-in and tidies on every show / hide', () {
+      final auto = fresh.arranged().copyWith(autoArrange: true);
+      final before = auto.panelLayout[MainPanel.registers]!;
+      final after = auto.toggle(MainPanel.source).toggle(MainPanel.memory).panelLayout[MainPanel.registers]!;
+      expect(after.width, greaterThan(before.width * 1.2));
+    });
+
+    test('the layout, text sizes and text options survive JSON', () {
+      final s = fresh
+          .withPanelRect(MainPanel.memory, const Rect.fromLTWH(0.5, 0.6, 0.25, 0.3))
+          .withPanelZoom(MainPanel.memory, 1.4)
+          .copyWith(textWeight: TextWeight.bold, textColor: 0xFF0B2A6F, autoScreen: true, layoutLocked: true);
+      final back = AppSettings.fromJson(s.toJson());
+      expect(back.panelLayout, s.panelLayout);
+      expect(back.panelLayout.keys.toList(), s.panelLayout.keys.toList(), reason: 'drawing order kept');
+      expect(back.panelZoom, {MainPanel.memory: 1.4});
+      expect(back.textWeight, TextWeight.bold);
+      expect(back.textColor, 0xFF0B2A6F);
+      expect(back.autoScreen, isTrue);
+      expect(back.layoutLocked, isTrue);
+      expect(s.copyWith(textColor: null).textColor, isNull);
+      expect(s.withPanelZoom(MainPanel.memory, 1.0).panelZoom, isEmpty);
+      // Settings written by older versions (no layout keys) still load.
+      expect(AppSettings.fromJson({'theme': 'labDark', 'layouts': <String, Object?>{}}).panelLayout, fresh.panelLayout);
+    });
   });
 }

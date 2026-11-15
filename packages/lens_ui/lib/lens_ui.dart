@@ -11,6 +11,7 @@ export 'src/panels/insight_card.dart';
 export 'src/panels/memory_panels.dart';
 export 'src/panels/registers_panel.dart';
 export 'src/panels/source_panel.dart';
+export 'src/panels/stack_panel.dart';
 export 'src/perf/lite_mode_monitor.dart';
 export 'src/spotlight/memory_spotlight.dart';
 export 'src/stage/stage_overlay.dart';

@@ -2,54 +2,39 @@ import 'dart:math' as math;
 import 'dart:ui';
 
 /// Size of a panel in the 1920×1080 design (scale 1). [flexible] panels
-/// (lists, explanations) can take any extra height; fixed ones (registers,
-/// flags) only need their design height.
+/// (lists, explanations) can take any extra height and still work when they
+/// are as short as [minHeight]; fixed ones (registers, flags) need exactly
+/// their design height.
 final class PanelSpec<T> {
-  const PanelSpec(this.id, {required this.width, required this.height, this.flexible = true});
+  const PanelSpec(this.id, {required this.width, required this.height, this.flexible = true, double? minHeight})
+    : minHeight = minHeight ?? height;
 
   final T id;
   final double width;
   final double height;
   final bool flexible;
-}
 
-/// Column and row sizes the doctor dragged, as fractions of the free space.
-final class LayoutOverride {
-  const LayoutOverride({required this.columns, required this.rows});
+  /// Shortest design height at which a flexible panel is still usable (it
+  /// simply shows fewer rows).
+  final double minHeight;
 
-  factory LayoutOverride.fromJson(Map<String, Object?> json) {
-    List<double> numbers(Object? v) => v is List
-        ? [
-            for (final x in v)
-              if (x is num) x.toDouble(),
-          ]
-        : const [];
-    final rows = json['rows'];
-    return LayoutOverride(columns: numbers(json['columns']), rows: rows is List ? [for (final r in rows) numbers(r)] : const []);
+  /// Design height the content needs before it has to scroll.
+  double get neededHeight => flexible ? minHeight : height;
+
+  /// How much bigger than "fits the design height" a flexible panel's text
+  /// may be: it gives up rows before it gives up text size.
+  static const rowsBeforeText = 1.25;
+
+  /// Theme scale for content drawn in a box of [size]. Fixed content shrinks
+  /// to fit. A flexible panel follows the box width; made shorter, it first
+  /// shows fewer rows (text up to 25 % bigger than the height alone allows)
+  /// and never needs less than [minHeight].
+  double scaleFor(Size size) {
+    final byWidth = size.width / width;
+    final byHeight = size.height / height;
+    final scale = flexible ? math.min(byWidth, math.min(size.height / minHeight, byHeight * rowsBeforeText)) : math.min(byWidth, byHeight);
+    return math.max(0.05, scale);
   }
-
-  final List<double> columns;
-  final List<List<double>> rows;
-
-  Map<String, Object?> toJson() => {'columns': columns, 'rows': rows};
-
-  @override
-  bool operator ==(Object other) =>
-      other is LayoutOverride &&
-      _same(other.columns, columns) &&
-      other.rows.length == rows.length &&
-      [for (var i = 0; i < rows.length; i++) _same(other.rows[i], rows[i])].every((x) => x);
-
-  @override
-  int get hashCode => Object.hash(Object.hashAll(columns), Object.hashAll(rows.map(Object.hashAll)));
-
-  static bool _same(List<double> a, List<double> b) =>
-      a.length == b.length && [for (var i = 0; i < a.length; i++) a[i] == b[i]].every((x) => x);
-
-  bool fits(List<List<Object?>> arrangement) =>
-      columns.length == arrangement.length &&
-      rows.length == arrangement.length &&
-      [for (var i = 0; i < rows.length; i++) rows[i].length == arrangement[i].length].every((x) => x);
 }
 
 /// Where every visible panel goes and at which scale its content is drawn.
@@ -73,20 +58,10 @@ final class PanelLayout<T> {
   final Map<T, double> scales;
   final double gap;
 
-  /// Identifies the arrangement (the key for the doctor's divider sizes).
+  /// Identifies the arrangement, e.g. `source|registers+memory|flags+stack`.
   String get signature => [for (final c in columns) c.map(_name).join('+')].join('|');
 
   static String _name(Object? id) => id is Enum ? id.name : '$id';
-
-  LayoutOverride toOverride(Size size) {
-    final free = size.width - gap * (columns.length - 1);
-    return LayoutOverride(
-      columns: [for (final w in columnWidths) w / free],
-      rows: [
-        for (var i = 0; i < columns.length; i++) [for (final h in rowHeights[i]) h / (size.height - gap * (columns[i].length - 1))],
-      ],
-    );
-  }
 }
 
 /// Arranges the visible panels into columns so that their text can be as
@@ -109,19 +84,14 @@ abstract final class PanelLayoutSolver {
     required List<List<T>> defaultColumns,
     required Size size,
     required double gap,
-    Size? arrangeSize,
     T? pinnedFirst,
-    LayoutOverride? Function(String signature)? overrideFor,
   }) {
     final specs = {for (final p in panels) p.id: p};
     final visible = defaultColumns.where((c) => c.isNotEmpty).toList();
     if (visible.isEmpty || size.isEmpty) {
       return PanelLayout(columns: const [], columnWidths: const [], rowHeights: const [], rects: const {}, scales: const {}, gap: gap);
     }
-    // The arrangement is chosen for a stable reference size (the window), so
-    // a taller top bar or a status line resizes panels but never reshuffles
-    // them.
-    final ref = arrangeSize ?? size;
+    final ref = size;
     final order = [for (final c in visible) ...c];
     var best = visible;
     final base = _score(visible, specs, ref, gap, order);
@@ -133,9 +103,7 @@ abstract final class PanelLayoutSolver {
         best = candidate;
       }
     }
-    final sig = [for (final c in best) c.map(PanelLayout._name).join('+')].join('|');
-    final manual = overrideFor?.call(sig);
-    return _build(best, specs, size, gap, manual != null && manual.fits(best) ? manual : null);
+    return _build(best, specs, size, gap);
   }
 
   // ------------------------------------------------------------ candidates
@@ -252,10 +220,9 @@ abstract final class PanelLayoutSolver {
 
   // ---------------------------------------------------------------- layout
 
-  static PanelLayout<T> _build<T>(List<List<T>> columns, Map<T, PanelSpec<T>> specs, Size size, double gap, LayoutOverride? manual) {
+  static PanelLayout<T> _build<T>(List<List<T>> columns, Map<T, PanelSpec<T>> specs, Size size, double gap) {
     final k = columns.length;
-    final free = size.width - gap * (k - 1);
-    final widths = manual == null ? _columnScales(columns, specs, size, gap).widths : [for (final f in manual.columns) f * free];
+    final widths = _columnScales(columns, specs, size, gap).widths;
     final rowHeights = <List<double>>[];
     final rects = <T, Rect>{};
     final scales = <T, double>{};
@@ -263,14 +230,14 @@ abstract final class PanelLayoutSolver {
     for (var i = 0; i < k; i++) {
       final col = columns[i];
       final hFree = math.max(0.0, size.height - gap * (col.length - 1));
-      final heights = manual == null ? _rows(col, specs, widths[i], hFree) : [for (final f in manual.rows[i]) f * hFree];
+      final heights = _rows(col, specs, widths[i], hFree);
       rowHeights.add(heights);
       var y = 0.0;
       for (var j = 0; j < col.length; j++) {
         final spec = specs[col[j]]!;
         final rect = Rect.fromLTWH(x, y, widths[i], heights[j]);
         rects[col[j]] = rect;
-        scales[col[j]] = math.max(0.05, math.min(rect.width / spec.width, rect.height / spec.height));
+        scales[col[j]] = spec.scaleFor(rect.size);
         y += heights[j] + gap;
       }
       x += widths[i] + gap;

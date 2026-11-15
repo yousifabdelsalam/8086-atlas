@@ -1,7 +1,9 @@
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
-import 'package:flutter/material.dart' show Scrollbar, SizedBox;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/material.dart' show Scrollbar;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
 import 'package:lens_desktop/core/di/app_scope.dart';
@@ -123,19 +125,116 @@ void main() {
     expect(find.textContaining('BEAT 1 OF'), findsOneWidget);
   });
 
-  testWidgets('hidden panels disappear and the rest take their space', (tester) async {
+  testWidgets('hiding a panel never moves or resizes the others; auto-arrange is opt-in', (tester) async {
     final s = await _pump(tester);
-    final before = tester.getSize(find.byType(RegistersPanel)).width;
-    s.settings.update((x) => x.copyWith(hiddenPanels: {MainPanel.source, MainPanel.memory}));
+    await tester.pumpAndSettle();
+    final registers = tester.getRect(find.byType(RegistersPanel));
+    final source = tester.getRect(find.byType(SourcePanel));
+    final stack = tester.getRect(find.byType(StackPanel));
+    final memory = tester.getRect(find.byType(MemoryPanel));
+    s.settings.update((x) => x.toggle(MainPanel.memory));
     await tester.pumpAndSettle();
     expect(find.byType(MemoryPanel), findsNothing);
+    expect(tester.getRect(find.byType(RegistersPanel)), registers);
+    expect(tester.getRect(find.byType(SourcePanel)), source);
+    expect(tester.getRect(find.byType(StackPanel)), stack);
+    // Shown again: back in its old place.
+    s.settings.update((x) => x.toggle(MainPanel.memory));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(MemoryPanel)), memory);
+    // With auto-arrange on, the rest grow into the freed space.
+    s.settings.update((x) => x.arranged().copyWith(autoArrange: true).toggle(MainPanel.source).toggle(MainPanel.memory));
+    await tester.pumpAndSettle();
     expect(find.byType(SourcePanel), findsNothing);
-    expect(find.byType(InsightCard), findsOneWidget);
-    expect(tester.getSize(find.byType(RegistersPanel)).width, greaterThan(before * 1.3));
+    expect(tester.getSize(find.byType(RegistersPanel)).width, greaterThan(registers.width * 1.2));
     // Stage Mode still works without the source panel (flights fall back).
     s.stage.enter();
     await tester.pumpAndSettle();
     expect(find.byType(StageOverlay), findsOneWidget);
+  });
+
+  testWidgets('a panel can be moved by its handle and resized by its edge, alone', (tester) async {
+    final s = await _pump(tester);
+    await tester.pumpAndSettle();
+    final registers = tester.getRect(find.byType(RegistersPanel));
+    final memory = tester.getRect(find.byType(MemoryPanel));
+    // Make the memory shorter by dragging its top edge down.
+    await tester.dragFrom(memory.topCenter + const Offset(0, 3), const Offset(0, 90));
+    await tester.pumpAndSettle();
+    final shorter = tester.getRect(find.byType(MemoryPanel));
+    expect(shorter.height, closeTo(memory.height - 90, 12));
+    expect(shorter.bottom, closeTo(memory.bottom, 1));
+    expect(tester.getRect(find.byType(RegistersPanel)), registers, reason: 'only the memory changed');
+    // The handle appears at the panel's top edge; drag it to move the panel.
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: shorter.topCenter + const Offset(0, 20));
+    await mouse.moveTo(shorter.topCenter + const Offset(0, 22));
+    await tester.pump();
+    final handle = find.text('Move · Memory');
+    expect(handle, findsOneWidget);
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/panel_handle.png'));
+    await tester.drag(handle, const Offset(-300, -60));
+    await tester.pumpAndSettle();
+    final moved = tester.getRect(find.byType(MemoryPanel));
+    expect(moved.left, lessThan(shorter.left - 200));
+    expect(moved.size.width, closeTo(shorter.width, 1));
+    expect(tester.getRect(find.byType(RegistersPanel)), registers);
+    expect(s.settings.settings.panelRects.keys.last, MainPanel.memory, reason: 'the moved panel is on top');
+    // Its own text size.
+    await mouse.moveTo(moved.topCenter + const Offset(0, 22));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Bigger text in this panel'));
+    await tester.pumpAndSettle();
+    expect(s.settings.settings.panelZoom[MainPanel.memory], closeTo(1.1, 1e-9));
+    // Locked: no handle.
+    s.settings.update((x) => x.copyWith(layoutLocked: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Move · Memory'), findsNothing);
+    await mouse.removePointer();
+  });
+
+  testWidgets('the Stack panel stays on the stack when the program prints (a dot marks Screen)', (tester) async {
+    final s = await _pump(tester);
+    while (s.session.snapshot.trace?.decoded.text != 'INT 10h') {
+      expect(s.session.step(), isTrue);
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(StackPanel), findsOneWidget);
+    expect(find.byType(TextScreenPanel), findsNothing);
+    expect(find.text('Screen •'), findsOneWidget);
+    await tester.tap(find.text('Screen •'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextScreenPanel), findsOneWidget);
+    expect(find.text('Screen •'), findsNothing);
+    // The old behaviour is an option.
+    s.session.reset();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stack').last);
+    s.settings.update((x) => x.copyWith(autoScreen: true));
+    while (s.session.snapshot.trace?.decoded.text != 'INT 10h') {
+      s.session.step();
+    }
+    await tester.pumpAndSettle();
+    expect(find.byType(TextScreenPanel), findsOneWidget);
+  });
+
+  testWidgets('text weight and colour apply to the panels; speed goes down to 0.1 step/s', (tester) async {
+    final s = await _pump(tester);
+    await tester.pumpAndSettle();
+    TextStyle title() => tester.widget<Text>(find.text('CPU registers')).style!;
+    final before = title();
+    s.settings.update((x) => x.copyWith(textWeight: TextWeight.extraBold, textColor: 0xFF0B2A6F));
+    await tester.pumpAndSettle();
+    expect(title().fontWeight!.value, greaterThan(before.fontWeight!.value));
+    expect(title().color, const Color(0xFF0B2A6F));
+    // A dark colour is ignored on the dark theme (it would be unreadable).
+    s.settings.update((x) => x.copyWith(theme: LensThemeKind.labDark));
+    await tester.pumpAndSettle();
+    expect(title().color, LensPalette.labDark.ink);
+    s.session.stepsPerSecond = 0.1;
+    expect(s.session.stepsPerSecond, 0.1);
+    await tester.pumpAndSettle();
+    expect(find.text('0.1 step/s'), findsOneWidget);
   });
 
   testWidgets('without the insight card, ADD operands fly into a stand-in ALU (not the flags)', (tester) async {
@@ -198,14 +297,57 @@ void main() {
     await tester.pumpAndSettle();
     final stack = find.byType(StackPanel);
     Finder inStack(String text) => find.descendant(of: stack, matching: find.text(text));
-    // Oldest word (return to DOS) at the bottom, the pushed word above it at
-    // SP, and free slots filling the rest of the column.
+    // emu8086 order: the oldest word (return to DOS) at the top, the pushed
+    // word below it at SP, then the free slots, all in compact rows.
     expect(inStack('FFFE'), findsOneWidget);
     expect(inStack('FFFC'), findsOneWidget);
     expect(inStack('3456'), findsOneWidget);
-    expect(inStack('FFF0'), findsOneWidget);
-    expect(tester.getTopLeft(inStack('FFFC')).dy, lessThan(tester.getTopLeft(inStack('FFFE')).dy));
+    expect(inStack('FFE0'), findsOneWidget);
+    expect(tester.getTopLeft(inStack('FFFE')).dy, lessThan(tester.getTopLeft(inStack('FFFC')).dy));
+    expect(tester.getTopLeft(inStack('FFFC')).dy, lessThan(tester.getTopLeft(inStack('FFFA')).dy));
+    expect(tester.getSize(inStack('FFFC')).height, lessThan(40), reason: 'compact rows');
     expect(tester.getSize(stack).height, greaterThan(600), reason: 'the stack has its own full column');
+    // Every word says what it is.
+    expect(inStack('return to DOS (PSP:0000)'), findsOneWidget);
+    expect(inStack('PUSH AX'), findsOneWidget);
+    expect(inStack('2 words · 4 bytes'), findsOneWidget);
+    // POP: the word is released but still in memory, and the row says so.
+    s.session.step(); // POP DX
+    await tester.pumpAndSettle();
+    expect(inStack('popped · the value stays in memory'), findsOneWidget);
+    expect(inStack('3456'), findsOneWidget);
+    expect(inStack('1 word · 2 bytes'), findsOneWidget);
+  });
+
+  testWidgets('the stack names return addresses (golden: PUSH then CALL)', (tester) async {
+    final s = await _pump(tester);
+    while (s.session.snapshot.trace?.decoded.text.startsWith('CALL') != true) {
+      expect(s.session.step(), isTrue);
+    }
+    await tester.pumpAndSettle();
+    final stack = find.byType(StackPanel);
+    expect(find.descendant(of: stack, matching: find.text('PUSH AX')), findsOneWidget);
+    expect(find.descendant(of: stack, matching: find.textContaining('return to 0111')), findsOneWidget);
+    expect(find.descendant(of: stack, matching: find.text('3 words · 6 bytes')), findsOneWidget);
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stack_after_call.png'));
+  });
+
+  testWidgets('a deep stack scrolls and keeps SP in view', (tester) async {
+    final s = await _pump(tester, source: 'MOV CX, 40\nagain: PUSH CX\nLOOP again\nRET\n');
+    for (var i = 0; i < 81; i++) {
+      s.session.step();
+    }
+    await tester.pumpAndSettle();
+    final stack = find.byType(StackPanel);
+    expect(
+      find.descendant(of: stack, matching: find.text('40 words · 80 bytes')),
+      findsNothing,
+      reason: '41 with the DOS word',
+    );
+    expect(find.descendant(of: stack, matching: find.text('41 words · 82 bytes')), findsOneWidget);
+    // SP (FFFE − 80 = FFAE) is on screen; the oldest word has scrolled away.
+    expect(find.descendant(of: stack, matching: find.text('FFAE')), findsOneWidget);
+    expect(find.descendant(of: stack, matching: find.text('FFFE')), findsNothing);
   });
 
   testWidgets('Chip View: dark by default, Light / Dark switch, Reset and speed in its bar', (tester) async {

@@ -11,10 +11,17 @@ import 'program_info_mapper.dart';
 /// [EmulatorSession] on top of `emu_core`'s [Machine] and `emu_explain`.
 final class MachineSession implements EmulatorSession {
   MachineSession({required Logger logger, this.dryRunLimit = 20000}) : _logger = logger {
-    _machine = Machine(logger: logger.child('emu'));
+    _machine = Machine(logger: logger.child('emu'), config: _config);
   }
 
   final Logger _logger;
+
+  /// Explanations are kept for the last 20 000 steps (undo data is kept for
+  /// all of them): enough for any lecture and light on a 2 GB machine.
+  static const _config = MachineConfig(traceRetention: 20000);
+
+  /// How far back the stack notes look for the push that wrote a word.
+  static const _noteScan = 3000;
 
   /// Steps run ahead at load time to know the program's total ("step 4 / 11").
   final int dryRunLimit;
@@ -50,7 +57,7 @@ final class MachineSession implements EmulatorSession {
   @override
   Result<LoadedProgram> load(Assembly assembly, {required String fileName, required String source}) {
     final devices = [for (final name in assembly.options.devices) ?DeviceCatalog.create(name)];
-    _machine = Machine(logger: _logger.child('emu'), devices: devices);
+    _machine = Machine(logger: _logger.child('emu'), devices: devices, config: _config);
     final result = _machine.load(assembly.toProgramImage());
     switch (result) {
       case Err(:final failure):
@@ -129,7 +136,7 @@ final class MachineSession implements EmulatorSession {
 
   @override
   void showFailed({required String fileName, required String source, required int errors}) {
-    _machine = Machine(logger: _logger.child('emu'));
+    _machine = Machine(logger: _logger.child('emu'), config: _config);
     _program = ProgramInfoMapper.failed(fileName, source, errors);
     _explainer = const Explainer();
     _planner = const DataPathPlanner();
@@ -258,7 +265,33 @@ final class MachineSession implements EmulatorSession {
       nextLine: _loaded && !_machine.status.isFinal ? nextLine : null,
       breakpoints: Set.unmodifiable(_breakpoints),
       revision: _revision,
+      stackNotes: _stackNotes(regs),
     );
+  }
+
+  /// What each word in use on the stack is: the latest push that wrote it,
+  /// found by walking back through the recent steps.
+  Map<int, StackNote> _stackNotes(RegisterSnapshot regs) {
+    final sp = regs.get16(Reg16.sp);
+    final bottom = _program.stackBottom;
+    if (!_loaded || sp > bottom || (bottom - sp) ~/ 2 > 256) return const {};
+    final wanted = <int>{for (var o = sp; o <= bottom; o += 2) o};
+    // A COM program's oldest word (0000, return to DOS) is put there by the
+    // loader, not by an instruction.
+    if (_image?.format == ProgramFormat.com) wanted.remove(bottom);
+    final notes = <int, StackNote>{};
+    final last = _machine.stepIndex;
+    for (var i = last; i >= 1 && i > last - _noteScan && wanted.isNotEmpty; i--) {
+      final trace = _machine.traceAt(i);
+      final ops = trace?.stack?.ops;
+      if (trace == null || ops == null) continue;
+      for (final op in ops.reversed) {
+        if (op.isPush && wanted.remove(op.spAfter)) {
+          notes[op.spAfter] = StackNote(instruction: trace.decoded.text, reason: op.reason, step: i);
+        }
+      }
+    }
+    return notes;
   }
 
   /// Explanations never break the session: a bug there is logged and the

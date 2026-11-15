@@ -149,6 +149,33 @@ final class LensPalette {
     LensThemeKind.labDark => labDark,
     LensThemeKind.highContrast => highContrast,
   };
+
+  /// The same palette with another colour for normal text.
+  LensPalette withInk(Color ink) => LensPalette(
+    ink: ink,
+    canvas: canvas,
+    panel: panel,
+    border: border,
+    muted: muted,
+    code: code,
+    codeTint: codeTint,
+    changed: changed,
+    changedTint: changedTint,
+    changedBright: changedBright,
+    address: address,
+    addressTint: addressTint,
+    addressText: addressText,
+    stack: stack,
+    stackTint: stackTint,
+    physical: physical,
+    physicalTint: physicalTint,
+    physicalBright: physicalBright,
+    breakpoint: breakpoint,
+    lost: lost,
+    topBar: topBar,
+    onTopBar: onTopBar,
+    subtle: subtle,
+  );
 }
 
 /// Fonts bundled in this package.
@@ -161,7 +188,7 @@ abstract final class LensFonts {
 /// Theme data for every Lens86 widget: palette, scale and stroke weights.
 @immutable
 final class LensThemeData {
-  const LensThemeData({this.kind = LensThemeKind.projectorLight, this.scale = 1.0, this.liteMode = false});
+  const LensThemeData({this.kind = LensThemeKind.projectorLight, this.scale = 1.0, this.liteMode = false, this.weightBoost = 0, this.ink});
 
   final LensThemeKind kind;
 
@@ -171,7 +198,14 @@ final class LensThemeData {
   /// Weak-GPU mode: no glows, simpler animation.
   final bool liteMode;
 
-  LensPalette get palette => LensPalette.of(kind);
+  /// Makes all text thicker by this many weight steps (0–2), for readers at
+  /// the back of the hall.
+  final int weightBoost;
+
+  /// The doctor's own colour for normal text (null = the theme's).
+  final Color? ink;
+
+  LensPalette get palette => ink == null ? LensPalette.of(kind) : LensPalette.of(kind).withInk(ink!);
   bool get highContrast => kind == LensThemeKind.highContrast;
   bool get dark => kind == LensThemeKind.labDark;
 
@@ -184,9 +218,10 @@ final class LensThemeData {
   double px(double v) => v * scale;
 
   FontWeight _w(FontWeight w) {
-    if (!highContrast) return w;
+    final steps = (highContrast ? 1 : 0) + weightBoost;
+    if (steps == 0) return w;
     final i = FontWeight.values.indexOf(w);
-    return FontWeight.values[(i + 1).clamp(0, FontWeight.values.length - 1)];
+    return FontWeight.values[(i + steps).clamp(0, FontWeight.values.length - 1)];
   }
 
   /// UI text (IBM Plex Sans). Never below 14 px at scale 1.
@@ -210,14 +245,26 @@ final class LensThemeData {
     height: height,
   );
 
-  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode}) =>
-      LensThemeData(kind: kind ?? this.kind, scale: scale ?? this.scale, liteMode: liteMode ?? this.liteMode);
+  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode}) => LensThemeData(
+    kind: kind ?? this.kind,
+    scale: scale ?? this.scale,
+    liteMode: liteMode ?? this.liteMode,
+    weightBoost: weightBoost,
+    // A custom text colour belongs to the theme it was picked for.
+    ink: kind == null || kind == this.kind ? ink : null,
+  );
 
   @override
-  bool operator ==(Object other) => other is LensThemeData && other.kind == kind && other.scale == scale && other.liteMode == liteMode;
+  bool operator ==(Object other) =>
+      other is LensThemeData &&
+      other.kind == kind &&
+      other.scale == scale &&
+      other.liteMode == liteMode &&
+      other.weightBoost == weightBoost &&
+      other.ink == ink;
 
   @override
-  int get hashCode => Object.hash(kind, scale, liteMode);
+  int get hashCode => Object.hash(kind, scale, liteMode, weightBoost, ink);
 }
 
 /// Provides [LensThemeData] to the widget tree.

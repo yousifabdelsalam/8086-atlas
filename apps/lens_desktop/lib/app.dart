@@ -59,6 +59,15 @@ final class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
+  /// The doctor's text colour, if it can be read on this theme (a dark
+  /// colour picked for a light theme is ignored on the dark one).
+  static Color? _ink(int? argb, LensThemeKind theme) {
+    if (argb == null) return null;
+    final color = Color(argb);
+    final darkText = color.computeLuminance() < 0.4;
+    return darkText == (theme != LensThemeKind.labDark) ? color : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final services = AppScope.of(context);
@@ -76,6 +85,8 @@ final class _AppShellState extends State<AppShell> {
               kind: settings.theme,
               scale: (fit * math.min(settings.zoom, AppShell.chromeZoomLimit)).clamp(0.35, 3.0),
               liteMode: services.settings.liteActive,
+              weightBoost: settings.textWeight.boost,
+              ink: _ink(settings.textColor, settings.theme),
             );
             return LensTheme(
               data: data,

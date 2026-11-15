@@ -159,7 +159,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
   void _restart() {
     _travel
-      ..duration = Duration(milliseconds: (1200 / widget.speed.clamp(0.5, 4)).round())
+      ..duration = Duration(milliseconds: (1200 / widget.speed.clamp(0.1, 4)).round())
       ..forward(from: 0);
   }
 
@@ -298,7 +298,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
   List<int> _stackOffsets() {
     final sp = widget.snapshot.registers.get16(Reg16.sp);
     final first = sp >= 2 ? sp - 2 : sp;
-    return [first, (first + 2) & 0xFFFF, (first + 4) & 0xFFFF];
+    // emu8086 order: the highest address first, the stack growing down.
+    return [(first + 4) & 0xFFFF, (first + 2) & 0xFFFF, first];
   }
 
   // ------------------------------------------------------------ building
