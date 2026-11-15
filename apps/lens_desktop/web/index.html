@@ -40,10 +40,19 @@
       var hint = document.getElementById('hint');
       if (hint) hint.textContent = 'This browser could not start Lens86: ' + (e.message || 'unknown error');
     });
-    if (typeof WebAssembly !== 'object') {
-      document.getElementById('hint').textContent =
-        'This browser is too old (no WebAssembly). Use the Firefox or Chrome supplied with Lens86.';
+    // Say which browser this is, and what to do if it is too old.
+    var m = navigator.userAgent.match(/(Chrome|Firefox)\/(\d+)/);
+    var who = m ? m[1] + ' ' + m[2] : 'this browser';
+    var tooOld = typeof WebAssembly !== 'object' || (m && ((m[1] === 'Chrome' && +m[2] < 109) || (m[1] === 'Firefox' && +m[2] < 115)));
+    var advice = ' Put a portable Firefox ESR 115 in the "browser\\firefox" folder next to Start-Lens86.cmd: Lens86 then uses it instead.';
+    if (tooOld) {
+      document.getElementById('hint').textContent = who + ' is older than Lens86 was tested with, so it may not start.' + advice;
     }
+    // Still not started after 2 minutes: do not leave a silent blank page.
+    setTimeout(function () {
+      var hint = document.getElementById('hint');
+      if (hint) hint.textContent = 'Lens86 did not start in ' + who + '.' + advice;
+    }, 120000);
   </script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
