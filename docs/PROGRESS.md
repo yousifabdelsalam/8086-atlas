@@ -74,3 +74,11 @@
 - Instruction insight hidden by default; the stack panel shows the whole stack (free slots, SP, every pushed word down to the program's stack bottom) and scrolls to keep SP in view.
 - Chip View: dark by default, Light / Dark switch, Reset and speed in its bar; stack rows show the word value and keep their old bytes until the write step lands.
 - test/failures images no longer tracked. Package: dist/Lens86-1.3-portable(.zip).
+
+## 1.4 — free canvas, emu8086 stack, text options, browser build
+
+- Panels: move by handle, resize by edges, per-panel text size, snap; hiding never moves the others; Arrange now / Auto-arrange (off) / Lock layout.
+- Stack: emu8086 order, compact scrollable column, sliding SP marker, push / pop animation, notes per word; no automatic jump to the Screen (dot on the tab).
+- Settings: text weight, text colour; speeds 0.1 and 0.25 step/s; memory rows follow the panel height.
+- Browser build (`tools/package_web.ps1` → `dist/Lens86-1.4-web`) with the offline launcher `Start-Lens86.cmd` + `serve.ps1` for 32-bit Windows 7. Verified here in a current Chromium through the launcher's own server (loads, steps with the keyboard, F5 does not reload, settings persist, no network requests). **Not yet tested** in a Windows 7-era browser or on the hall PC.
+- Windows package: `dist/Lens86-1.4-portable`. Tests: 43 in the app, all suites green.

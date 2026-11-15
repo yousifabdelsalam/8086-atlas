@@ -166,7 +166,7 @@ void main() {
           home: Scaffold(
             body: LensTheme(
               data: const LensThemeData(scale: 0.8),
-              child: DiagnosticsTerminal(store: store, logger: log, logFolder: Directory.systemTemp),
+              child: DiagnosticsTerminal(store: store, logger: log, logFolder: Directory.systemTemp.path, onSave: (_, _) async => true),
             ),
           ),
         ),

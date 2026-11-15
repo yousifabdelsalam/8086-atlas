@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lens_common/lens_common.dart';
@@ -18,13 +16,21 @@ final class DiagnosticsTerminal extends StatefulWidget {
     super.key,
     required this.store,
     required this.logger,
-    required this.logFolder,
+    required this.onSave,
+    this.logFolder,
+    this.onOpenFolder,
     this.initialLevel = LogLevel.info,
   });
 
   final LogStore store;
   final Logger logger;
-  final Directory logFolder;
+
+  /// Folder with the full log files, or null where there is none (browser).
+  final String? logFolder;
+
+  /// Saves text where the user chooses; false when cancelled.
+  final Future<bool> Function(String suggestedName, String text) onSave;
+  final Future<void> Function()? onOpenFolder;
   final LogLevel initialLevel;
 
   @override
@@ -100,12 +106,7 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
 
   Future<void> _save(List<LogRecord> records) async {
     final result = await Result.guardAsync(
-      () async {
-        final location = await getSaveLocation(suggestedName: 'lens86-diagnostics.log');
-        if (location == null) return false;
-        await File(location.path).writeAsString(widget.store.export(records));
-        return true;
-      },
+      () => widget.onSave('lens86-diagnostics.log', widget.store.export(records)),
       category: FailureCategory.storage,
       context: 'Saving diagnostics',
     );
@@ -121,7 +122,7 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
 
   Future<void> _openFolder() async {
     final r = await Result.guardAsync(
-      () => Process.run('explorer.exe', [widget.logFolder.path]),
+      () async => widget.onOpenFolder?.call(),
       category: FailureCategory.storage,
       context: 'Opening the log folder',
     );
@@ -203,8 +204,10 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
             SizedBox(width: t.px(8)),
             LensButton(label: 'Save…', compact: true, onPressed: visible.isEmpty ? null : () => _save(visible)),
             SizedBox(width: t.px(8)),
-            LensButton(label: 'Log folder', compact: true, onPressed: _openFolder),
-            SizedBox(width: t.px(8)),
+            if (widget.onOpenFolder != null) ...[
+              LensButton(label: 'Log folder', compact: true, onPressed: _openFolder),
+              SizedBox(width: t.px(8)),
+            ],
             LensButton(label: 'Clear', compact: true, onPressed: s.total == 0 ? null : s.clear),
             SizedBox(width: t.px(8)),
             LensButton(label: 'Raise test error', compact: true, onPressed: _raiseTestError),
@@ -230,8 +233,8 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
         ),
         SizedBox(height: t.px(6)),
         Text(
-          '${visible.length} shown · ${s.total} kept in memory (last ${s.capacity}) · '
-          'full history in ${widget.logFolder.path}',
+          '${visible.length} shown · ${s.total} kept in memory (last ${s.capacity})'
+          '${widget.logFolder == null ? '' : ' · full history in ${widget.logFolder}'}',
           style: t.sans(14, color: t.palette.muted),
         ),
       ],

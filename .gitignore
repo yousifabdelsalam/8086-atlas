@@ -13,3 +13,4 @@ test_data/
 *.log
 dist/
 **/test/failures/
+.claude/

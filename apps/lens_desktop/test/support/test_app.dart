@@ -8,6 +8,7 @@ import 'package:lens_desktop/core/di/app_scope.dart';
 import 'package:lens_desktop/core/errors/error_reporter.dart';
 import 'package:lens_desktop/core/logging/log_store.dart';
 import 'package:lens_desktop/core/platform/app_paths.dart';
+import 'package:lens_desktop/core/platform/app_platform_io.dart';
 import 'package:lens_desktop/features/workspace/data/workspace_data.dart';
 import 'package:lens_desktop/features/workspace/domain/workspace.dart';
 
@@ -37,10 +38,8 @@ AppServices testServices({LogStore? store}) {
   return AppServices.create(
     logger: logger,
     logStore: logStore,
-    paths: AppPaths(root),
+    platform: IoPlatform(AppPaths(root), assembler: const SyncAssembler(), files: const NoFiles()),
     errors: ErrorReporter(logger),
-    assembler: const SyncAssembler(),
-    files: const NoFiles(),
   );
 }
 

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <base href="$FLUTTER_BASE_HREF">
+  <meta charset="UTF-8">
+  <meta name="description" content="Lens86: an 8086 teaching emulator that shows every instruction.">
+  <title>Lens86</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0B1220; overflow: hidden; }
+    #starting {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      color: #E9EDF3; font: 600 22px/1.4 "Segoe UI", Arial, sans-serif; text-align: center;
+    }
+    #starting small { display: block; font-weight: 400; font-size: 15px; color: #98A2B3; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div id="starting">
+    <div>
+      Lens86 is starting…
+      <small id="hint">The first start on an older PC can take up to a minute.</small>
+    </div>
+  </div>
+  <script>
+    // The app's own keys must not trigger the browser's (F5 would reload
+    // the page and lose the lecture; Ctrl + would zoom the browser).
+    window.addEventListener('keydown', function (e) {
+      var k = e.key;
+      var appKey = k === 'F2' || k === 'F5' || k === 'F6' || k === 'F8' || k === 'F9';
+      var ctrlKey = e.ctrlKey && (k === 's' || k === 'S' || k === 'o' || k === 'O' || k === '+' || k === '-' || k === '=');
+      if (appKey || ctrlKey) e.preventDefault();
+    }, true);
+    // Remove the "starting" note once the app has drawn its first frame.
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('starting');
+      if (el) el.parentNode.removeChild(el);
+    });
+    // If the browser is too old for the app, say so instead of a blank page.
+    window.addEventListener('error', function (e) {
+      var hint = document.getElementById('hint');
+      if (hint) hint.textContent = 'This browser could not start Lens86: ' + (e.message || 'unknown error');
+    });
+    if (typeof WebAssembly !== 'object') {
+      document.getElementById('hint').textContent =
+        'This browser is too old (no WebAssembly). Use the Firefox or Chrome supplied with Lens86.';
+    }
+  </script>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

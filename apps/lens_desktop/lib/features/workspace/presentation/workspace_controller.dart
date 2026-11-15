@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:emu_asm/emu_asm.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lens_common/lens_common.dart';
@@ -98,7 +96,7 @@ final class WorkspaceController extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     final path = _document.path;
-    final directory = path == null ? null : File(path).parent.path;
+    final directory = path == null ? null : _folderOf(path);
     final result = await _assembler.assemble(_document.text, directory: directory);
     _busy = false;
     switch (result) {
@@ -127,5 +125,11 @@ final class WorkspaceController extends ChangeNotifier {
         notifyListeners();
         return value.assembly;
     }
+  }
+
+  /// Folder part of a file path (for INCLUDE lookups), without `dart:io`.
+  static String? _folderOf(String path) {
+    final cut = path.lastIndexOf(RegExp(r'[\\/]'));
+    return cut <= 0 ? null : path.substring(0, cut);
   }
 }

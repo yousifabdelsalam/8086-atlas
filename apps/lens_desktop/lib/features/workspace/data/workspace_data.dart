@@ -3,10 +3,11 @@ import 'dart:isolate';
 
 import 'package:emu_asm/emu_asm.dart';
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/services.dart';
 import 'package:lens_common/lens_common.dart';
 
 import '../domain/workspace.dart';
+
+export 'workspace_assets.dart';
 
 /// Looks up INCLUDE files next to the program.
 final class DirectoryIncludes implements IncludeResolver {
@@ -82,31 +83,5 @@ final class FileSourceRepository implements SourceFileRepository {
     },
     category: FailureCategory.storage,
     context: 'Reading $path',
-  );
-}
-
-/// Examples shipped as assets (no network).
-final class AssetExampleRepository implements ExampleRepository {
-  const AssetExampleRepository([this._bundle]);
-  final AssetBundle? _bundle;
-
-  @override
-  List<String> get names => const [
-    'lecture06_addressing.asm',
-    'loop_sum.asm',
-    'string_copy.asm',
-    'mul_div.asm',
-    'flags_overflow.asm',
-    'traffic_lights.asm',
-  ];
-
-  @override
-  Future<Result<SourceDocument>> load(String name) => Result.guardAsync(
-    () async {
-      final text = await (_bundle ?? rootBundle).loadString('assets/examples/$name');
-      return SourceDocument(name: name, text: text);
-    },
-    category: FailureCategory.storage,
-    context: 'Loading example $name',
   );
 }

@@ -1,4 +1,4 @@
-LENS86 1.3 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
+LENS86 1.4 - 8086 TEACHING EMULATOR (PORTABLE, FULLY OFFLINE)
 ================================================================
 
 Lens86 shows every 8086 instruction instead of only running it: what
@@ -9,13 +9,15 @@ START
 -----
 1. Copy this whole folder to a USB stick or to any folder on the PC.
    Keep all the files together. Put it near the top of the drive
-   (for example E:\Lens86-1.3-portable): Windows cannot open files
+   (for example E:\Lens86-1.4-portable): Windows cannot open files
    whose full path is longer than 260 characters, so very deep folders
    can stop the app from starting.
 2. Double-click Lens86.exe.
 
 Nothing is installed and nothing is downloaded. The app never uses the
 network. It runs on Windows 10 and Windows 11 (64-bit).
+For older PCs (for example 32-bit Windows 7) use the browser version
+instead: the Lens86-<version>-web folder.
 
 The golden lecture program opens and loads by itself. Press F8 (or the
 right arrow) to step through it.
@@ -53,23 +55,45 @@ In Stage Mode you can drag the caption card anywhere (double-click it to
 let it place itself again), resize it with its corner handle, and hide it
 with H or its x button.
 
-Too small to read on the projector? Settings -> Appearance & motion ->
-Panels lets you hide panels (for example Memory or Instruction insight):
-the others rearrange and grow into the space, with bigger text. Drag the
-gaps between panels to resize them yourself (double-click a gap, or
-"Reset panel sizes" in Settings, to go back to automatic). Ctrl + zooms
-further; a panel that no longer fits then scrolls.
+YOUR OWN LAYOUT
+---------------
+Every panel has its own place and size, and nothing moves by itself.
+* Point at the top edge of a panel: a small handle appears. Drag it to
+  move the panel. A- / A+ on it change that panel's text size; Hide hides
+  the panel.
+* Drag any edge or corner of a panel to resize only that panel. Edges
+  snap to the other panels. A list panel (memory, stack, source) made
+  shorter shows fewer rows; made taller it shows more.
+* Hiding a panel (Settings -> Panels, or Hide on its handle) leaves the
+  others where they are. A panel you show again returns to its old place,
+  or to the largest free area.
+* Settings -> Panel layout: "Arrange now" tidies everything once,
+  "Auto-arrange" does it on every show / hide (off by default), "Lock
+  layout" hides the handles during a lecture.
 
-The source code has its own size: A- / A+ at the bottom of the source
-panel (click the percentage to reset). It also applies in the editor.
+TEXT
+----
+Settings -> Text size (also Ctrl + / Ctrl -), Text weight (thicker text
+for the back of the hall) and Text colour. The source code has its own
+A- / A+ at the bottom of the source panel (also used by the editor).
 
-The Instruction insight panel starts hidden so the stack gets a full
-column (every word pushed, down to the oldest). Turn it back on in
-Settings -> Panels. In Stage Mode an ALU block appears by itself.
+STACK
+-----
+The stack is one scrollable column in emu8086 order: the oldest word
+(FFFE) at the top, growing downward. Each word says what it is (PUSH AX,
+a return address, return to DOS). The SP marker slides when SP changes; a
+popped word stays visible, struck through, because POP does not erase
+memory. The panel stays on the stack when the program prints: a dot on
+the Screen tab shows there is new output (Settings -> Stack and screen
+switches automatically instead).
+
+The Instruction insight panel starts hidden. Turn it on in Settings ->
+Panels. In Stage Mode an ALU block appears by itself.
 
 Chip View (C) is dark by default; its bar has Light / Dark, Reset and the
 speed buttons. Speed sets Run (F9) steps per second and how fast values
-fly in Stage Mode and Chip View.
+fly in Stage Mode and Chip View; it goes down to 0.1 step/s for slow
+motion.
 
 Every program must end with RET (or MOV AH, 4Ch then INT 21h). Lens86
 warns when it does not, and stops instead of running past the end.

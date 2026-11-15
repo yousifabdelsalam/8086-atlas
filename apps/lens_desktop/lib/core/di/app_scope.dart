@@ -4,15 +4,14 @@ import 'package:lens_common/lens_common.dart';
 import '../../features/chip/chip_controller.dart';
 import '../../features/session/data/machine_session.dart';
 import '../../features/session/presentation/session_controller.dart';
-import '../../features/settings/data/json_settings_repository.dart';
 import '../../features/settings/presentation/settings_controller.dart';
 import '../../features/stage/stage_controller.dart';
-import '../../features/workspace/data/workspace_data.dart';
+import '../../features/workspace/data/workspace_assets.dart';
 import '../../features/workspace/domain/workspace.dart';
 import '../../features/workspace/presentation/workspace_controller.dart';
 import '../errors/error_reporter.dart';
 import '../logging/log_store.dart';
-import '../platform/app_paths.dart';
+import '../platform/app_platform.dart';
 
 /// The composition root: every concrete implementation is chosen here and
 /// nowhere else (dependency inversion). Widgets get it through [AppScope].
@@ -20,7 +19,7 @@ final class AppServices {
   AppServices({
     required this.logger,
     required this.logStore,
-    required this.paths,
+    required this.platform,
     required this.errors,
     required this.settings,
     required this.workspace,
@@ -32,10 +31,8 @@ final class AppServices {
   factory AppServices.create({
     required Logger logger,
     required LogStore logStore,
-    required AppPaths paths,
+    required AppPlatform platform,
     required ErrorReporter errors,
-    AssemblerService assembler = const IsolateAssemblerService(),
-    SourceFileRepository files = const FileSourceRepository(),
     ExampleRepository examples = const AssetExampleRepository(),
   }) {
     final session = SessionController(
@@ -45,10 +42,15 @@ final class AppServices {
     return AppServices(
       logger: logger,
       logStore: logStore,
-      paths: paths,
+      platform: platform,
       errors: errors,
-      settings: SettingsController(JsonSettingsRepository(paths.settings), logger.child('settings')),
-      workspace: WorkspaceController(assembler: assembler, files: files, examples: examples, logger: logger.child('workspace')),
+      settings: SettingsController(platform.settingsRepository, logger.child('settings')),
+      workspace: WorkspaceController(
+        assembler: platform.assembler,
+        files: platform.files,
+        examples: examples,
+        logger: logger.child('workspace'),
+      ),
       session: session,
       stage: StageController(session),
       chip: ChipController(session),
@@ -57,7 +59,9 @@ final class AppServices {
 
   final Logger logger;
   final LogStore logStore;
-  final AppPaths paths;
+
+  /// Windows program or browser page: storage, files and the assembler.
+  final AppPlatform platform;
   final ErrorReporter errors;
   final SettingsController settings;
   final WorkspaceController workspace;
