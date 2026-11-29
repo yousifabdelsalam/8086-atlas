@@ -2,7 +2,7 @@ import 'dart:io';
 
 /// Where the app keeps settings and logs. No network, no registry.
 ///
-/// **Portable first:** when the folder that holds `Lens86.exe` is writable
+/// **Portable first:** when the folder that holds `8086Atlas.exe` is writable
 /// (a USB stick, an unzipped folder), everything goes into a `data` folder
 /// right next to the exe. That survives Deep Freeze reboots when the app runs
 /// from a USB stick or a thawed drive. Otherwise (for example under

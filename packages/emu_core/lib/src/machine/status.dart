@@ -15,6 +15,9 @@ enum MachineState {
 
   /// A fatal condition such as an unhandled divide error.
   faulted,
+
+  /// The teaching session reached the end of its assembled code.
+  completed,
 }
 
 /// Immutable status value.
@@ -30,16 +33,18 @@ final class MachineStatus {
   static const ready = MachineStatus._(MachineState.ready);
   static const halted = MachineStatus._(MachineState.halted);
   static const waitingForKey = MachineStatus._(MachineState.waitingForKey);
+  static const completed = MachineStatus._(MachineState.completed);
 
   final MachineState state;
   final int? exitCode;
   final String? message;
 
-  /// True when no further instruction will run without a reset.
+  /// True when no further instruction will run without going back or resetting.
   bool get isFinal =>
       state == MachineState.terminated ||
       state == MachineState.faulted ||
-      state == MachineState.halted;
+      state == MachineState.halted ||
+      state == MachineState.completed;
 
   @override
   bool operator ==(Object other) =>

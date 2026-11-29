@@ -1,4 +1,5 @@
 import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lens_common/lens_common.dart';
 
@@ -17,6 +18,7 @@ final class WorkspaceController extends ChangeNotifier {
   AsmOutput? _output;
   bool _busy = false;
   int _revision = 0;
+  bool _disposed = false;
 
   SourceDocument get document => _document;
   AsmOutput? get output => _output;
@@ -44,6 +46,7 @@ final class WorkspaceController extends ChangeNotifier {
   Future<bool> loadExample(String name) async {
     switch (await _examples.load(name)) {
       case Ok(:final value):
+        if (_disposed) return false;
         _replace(value);
         _logger.info('Opened example $name');
         return true;
@@ -56,6 +59,7 @@ final class WorkspaceController extends ChangeNotifier {
   Future<bool> open() async {
     switch (await _files.open()) {
       case Ok(value: final doc?):
+        if (_disposed) return false;
         _replace(doc);
         _logger.info('Opened ${doc.path}');
         return true;
@@ -70,6 +74,7 @@ final class WorkspaceController extends ChangeNotifier {
   Future<bool> openPath(String path) async {
     switch (await _files.read(path)) {
       case Ok(:final value):
+        if (_disposed) return false;
         _replace(value);
         return true;
       case Err(:final failure):
@@ -81,6 +86,7 @@ final class WorkspaceController extends ChangeNotifier {
   Future<void> save({bool saveAs = false}) async {
     switch (await _files.save(_document, saveAs: saveAs)) {
       case Ok(value: final doc?):
+        if (_disposed) return;
         _document = doc;
         _logger.info('Saved ${doc.path}');
         notifyListeners();
@@ -92,12 +98,13 @@ final class WorkspaceController extends ChangeNotifier {
   }
 
   /// Assembles the document. Diagnostics go to the editor and the terminal.
-  Future<Assembly?> assemble() async {
+  Future<Assembly?> assemble({CpuModel model = CpuModel.i8086}) async {
     _busy = true;
     notifyListeners();
     final path = _document.path;
     final directory = path == null ? null : _folderOf(path);
-    final result = await _assembler.assemble(_document.text, directory: directory);
+    final result = await _assembler.assemble(_document.text, directory: directory, model: model);
+    if (_disposed) return null;
     _busy = false;
     switch (result) {
       case Err(:final failure):
@@ -125,6 +132,12 @@ final class WorkspaceController extends ChangeNotifier {
         notifyListeners();
         return value.assembly;
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   /// Folder part of a file path (for INCLUDE lookups), without `dart:io`.

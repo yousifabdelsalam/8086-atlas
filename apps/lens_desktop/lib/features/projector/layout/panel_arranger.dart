@@ -17,7 +17,6 @@ abstract final class PanelArranger {
     PanelSpec(MainPanel.source, width: 640, height: 420, minHeight: 230),
     PanelSpec(MainPanel.registers, width: 680, height: 650, flexible: false),
     PanelSpec(MainPanel.flags, width: 520, height: 132, flexible: false),
-    PanelSpec(MainPanel.insight, width: 520, height: 360, minHeight: 240),
     PanelSpec(MainPanel.memory, width: 680, height: 278, minHeight: 150),
     PanelSpec(MainPanel.stack, width: 520, height: 278, minHeight: 210),
   ];
@@ -55,7 +54,7 @@ abstract final class PanelArranger {
         defaultColumns: [
           shown([MainPanel.source]),
           shown([MainPanel.registers, MainPanel.memory]),
-          shown([MainPanel.flags, MainPanel.insight, MainPanel.stack]),
+          shown([MainPanel.flags, MainPanel.stack]),
         ],
         size: design,
         gap: gap,

@@ -134,11 +134,13 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
     final trace = _s.trace;
     final pushed = {
       for (final op in trace?.stack?.ops ?? const <StackOp>[])
-        if (op.isPush) op.spAfter: op.value,
+        if (op.isPush)
+          for (var i = 0; i < op.size; i += 2) (op.spAfter + i) & 0xFFFF: (op.value >>> (i * 8)) & 0xFFFF,
     };
     final popped = {
       for (final op in trace?.stack?.ops ?? const <StackOp>[])
-        if (!op.isPush) op.spBefore,
+        if (!op.isPush)
+          for (var i = 0; i < op.size; i += 2) (op.spBefore + i) & 0xFFFF,
     };
     final gutter = t.px(widget.large ? 62 : 54);
 

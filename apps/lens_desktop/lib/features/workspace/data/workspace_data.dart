@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:lens_common/lens_common.dart';
 
@@ -32,8 +33,8 @@ final class IsolateAssemblerService implements AssemblerService {
   const IsolateAssemblerService();
 
   @override
-  Future<Result<AsmOutput>> assemble(String source, {String? directory}) => Result.guardAsync(
-    () => Isolate.run(() => Assembler(includes: DirectoryIncludes(directory)).assemble(source)),
+  Future<Result<AsmOutput>> assemble(String source, {String? directory, CpuModel model = CpuModel.i8086}) => Result.guardAsync(
+    () => Isolate.run(() => Assembler(includes: DirectoryIncludes(directory), model: model).assemble(source)),
     category: FailureCategory.assembler,
     context: 'Running the assembler',
   );

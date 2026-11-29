@@ -18,6 +18,12 @@ final class BeatBuilder {
 
   BeatPlan build() {
     _fetch();
+    if (f.mnemonic == Mnemonic.movsx || f.mnemonic == Mnemonic.movzx) {
+      _address();
+      _read();
+      _extendedMove();
+      return BeatPlan(f.instruction, List.unmodifiable(_beats));
+    }
     switch (f.family) {
       case Family.move || Family.convert || Family.flagOp || Family.halt || Family.other:
         _simple();
@@ -49,7 +55,7 @@ final class BeatBuilder {
         _address();
         _operands();
         _compute();
-        _result();
+        _mulDivResult();
         _flags();
       case Family.push:
         _push();
@@ -62,6 +68,9 @@ final class BeatBuilder {
       case Family.branch || Family.loop:
         _test();
         _jumpOrFallThrough();
+      case Family.setCondition:
+        _address();
+        _setCondition();
       case Family.jump:
         _jump();
       case Family.string:
@@ -106,21 +115,21 @@ final class BeatBuilder {
     final a = f.dataRead ?? f.dataWrite;
     final ea = t.effectiveAddress;
     if (a == null && ea == null) return;
-    final regs = f.addressRegs.map((r) => r.register.label).join(' + ');
+    final regs = f.addressTerms.map((term) => Facts.addressTermName(term.read, term.scale)).join(' + ');
     _beat(
       BeatKind.address,
       'address',
       Anchors.pairData,
       args: {
         'regs': regs.isEmpty ? s('word.the_address') : regs,
-        'ea': Fmt.w(ea ?? a!.offset),
+        'ea': Fmt.sized(ea ?? a!.offset, f.decoded.memoryOperand?.addressWidth ?? 16),
         'physical': a == null ? '' : Fmt.phys(a.physical),
         'segment': a?.segmentRegister?.label ?? 'DS',
       },
       flights: [
-        for (final r in f.addressRegs)
+        for (final (read: r, :scale) in f.addressTerms)
           Flight(
-            value: Fmt.seg(r.value),
+            value: '${r.part == RegPart.doubleword ? Fmt.dword(r.value) : Fmt.seg(r.value)}${scale == 1 ? '' : '×$scale'}',
             from: Anchors.reg(r.register),
             to: Anchors.pairData,
             kind: FlightKind.address,
@@ -154,6 +163,12 @@ final class BeatBuilder {
     final a = f.dataRead;
     final w = f.mainWrite;
     if (a == null || w == null) return;
+    if (a.size == 4) {
+      _beat(BeatKind.move, 'move_dword', Anchors.reg(w.register), args: {
+        'reg': Facts.partName(w), 'bytes': Fmt.bytes(a.bytes), 'value': Fmt.dword(a.value),
+      }, flights: [Flight(value: Fmt.dword(a.value), from: Anchors.mem(a.physical), to: Anchors.reg(w.register))]);
+      return;
+    }
     final flights = <Flight>[];
     if (a.size == 2) {
       flights
@@ -201,7 +216,7 @@ final class BeatBuilder {
       for (var i = 0; i < a.size; i++)
         Flight(
           value: Fmt.byte(a.bytes[i]),
-          from: src is Reg16Operand
+          from: src is Reg16Operand && src.width == 16
               ? Anchors.regPart(src.reg.register, i == 0 ? RegPart.low : RegPart.high)
               : from,
           to: Anchors.mem(a.physical + i),
@@ -212,6 +227,16 @@ final class BeatBuilder {
       'src': src == null ? '' : f.nameOf(src),
       'bytes': Fmt.bytes(a.bytes),
     }, flights: flights);
+  }
+
+  void _extendedMove() {
+    final write = f.mainWrite;
+    if (write == null) return;
+    final source = f.decoded.operands[1];
+    final value = Fmt.sized(Facts.partValue(write), Facts.partWidth(write));
+    _beat(BeatKind.move, f.mnemonic == Mnemonic.movsx ? 'sign_extend' : 'zero_extend', Anchors.reg(write.register), args: {
+      'src': f.nameOf(source), 'dst': Facts.partName(write), 'value': value,
+    }, flights: [Flight(value: value.replaceAll('h', ''), from: f.anchorOf(source), to: Anchors.reg(write.register))]);
   }
 
   void _exchange() {
@@ -287,9 +312,18 @@ final class BeatBuilder {
     final alu = t.alu;
     if (alu == null) return;
     final flights = <Flight>[];
+    final isDivide = f.family == Family.mulDiv && !f.isMultiply;
     if (f.family == Family.mulDiv) {
-      final acc = f.width == 8 ? (f.mnemonic == Mnemonic.mul || f.mnemonic == Mnemonic.imul ? Anchors.reg8(Reg8.al) : Anchors.reg(CpuRegister.ax)) : Anchors.reg(CpuRegister.ax);
-      flights.add(Flight(value: Fmt.sized(alu.a, f.width == 8 && acc.endsWith('.lo') ? 8 : 16).replaceAll('h', ''), from: acc, to: Anchors.alu));
+      final byteMultiply = f.width == 8 && f.isMultiply;
+      flights.add(Flight(
+        value: Fmt.sized(alu.a, isDivide && alu.width == 8 ? 16 : alu.width).replaceAll('h', ''),
+        from: byteMultiply ? Anchors.reg8(Reg8.al) : Anchors.reg(CpuRegister.ax),
+        to: Anchors.alu,
+      ));
+      if (isDivide && f.width > 8) {
+        final high = alu.dividendHigh ?? (alu.a >> 16);
+        flights.add(Flight(value: Fmt.sized(high, alu.width).replaceAll('h', ''), from: Anchors.reg(CpuRegister.dx), to: Anchors.alu));
+      }
       if (ops.isNotEmpty) {
         flights.add(Flight(value: Fmt.sized(alu.b, alu.width).replaceAll('h', ''), from: f.anchorOf(ops[0]), to: Anchors.alu));
       }
@@ -301,21 +335,64 @@ final class BeatBuilder {
         flights.add(Flight(value: Fmt.sized(alu.b, alu.width).replaceAll('h', ''), from: f.anchorOf(ops[1]), to: Anchors.alu));
       }
     }
-    _beat(BeatKind.operands, 'operands', Anchors.alu, args: {
-      'a': Fmt.sized(alu.a, alu.width),
+    final carry = t.flags.before & Flag.cf == 0 ? 0 : 1;
+    if (f.usesCarryInput) flights.add(Flight(value: 'CF $carry', from: Anchors.flag('CF'), to: Anchors.alu));
+    _beat(BeatKind.operands, f.usesCarryInput ? 'operands_carry' : 'operands', Anchors.alu, args: {
+      'a': isDivide ? f.dividendHex(alu) : Fmt.sized(alu.a, alu.width),
       'b': Fmt.sized(alu.b, alu.width),
+      'carry': carry,
     }, flights: flights);
   }
 
   void _compute() {
     final alu = t.alu;
     if (alu == null) return;
+    if (f.family == Family.mulDiv && !f.isMultiply) {
+      _beat(BeatKind.compute, 'compute_divide', Anchors.alu, args: {
+        'op': alu.mnemonic.text,
+        'a': f.dividendHex(alu),
+        'b': Fmt.sized(alu.b, alu.width),
+        'quotient': Fmt.sized(alu.result, alu.width),
+        'remainder': Fmt.sized(alu.upper ?? 0, alu.width),
+      });
+      return;
+    }
+    final result = f.isMultiply
+        ? Fmt.pair(alu.upper ?? 0, alu.result, alu.width)
+        : Fmt.sized(alu.result, alu.width);
     _beat(BeatKind.compute, 'compute', Anchors.alu, args: {
       'op': alu.mnemonic.text,
       'a': Fmt.sized(alu.a, alu.width),
       'b': Fmt.sized(alu.b, alu.width),
-      'result': Fmt.sized(alu.result, alu.width),
+      'result': result,
     });
+  }
+
+  void _mulDivResult() {
+    final alu = t.alu;
+    final upper = alu?.upper;
+    if (alu == null || upper == null) return;
+    if (f.isMultiply && alu.width == 8) {
+      _result(flyFrom: Anchors.alu);
+      return;
+    }
+
+    final byteDivision = alu.width == 8;
+    final lowRegister = byteDivision ? 'AL' : (alu.width == 32 ? 'EAX' : 'AX');
+    final highRegister = byteDivision ? 'AH' : (alu.width == 32 ? 'EDX' : 'DX');
+    final lowAnchor = byteDivision ? Anchors.reg8(Reg8.al) : Anchors.reg(CpuRegister.ax);
+    final highAnchor = byteDivision ? Anchors.reg8(Reg8.ah) : Anchors.reg(CpuRegister.dx);
+    final low = Fmt.sized(alu.result, alu.width);
+    final high = Fmt.sized(upper, alu.width);
+    _beat(BeatKind.result, f.isMultiply ? 'result_product' : 'result_divide', lowAnchor, args: {
+      'lowReg': lowRegister,
+      'highReg': highRegister,
+      'low': low,
+      'high': high,
+    }, flights: [
+      Flight(value: low.replaceAll('h', ''), from: Anchors.alu, to: lowAnchor),
+      Flight(value: high.replaceAll('h', ''), from: Anchors.alu, to: highAnchor),
+    ]);
   }
 
   void _aluResult() {
@@ -355,10 +432,10 @@ final class BeatBuilder {
   void _push() {
     final op = t.stack?.ops.firstOrNull;
     if (op == null) return;
-    _beat(BeatKind.stack, 'sp_minus', Anchors.reg(CpuRegister.sp), args: {
+    _beat(BeatKind.stack, op.size == 4 ? 'sp_minus_dword' : 'sp_minus', Anchors.reg(CpuRegister.sp), args: {
       'before': Fmt.w(op.spBefore),
       'after': Fmt.w(op.spAfter),
-    }, flights: [Flight(value: Fmt.seg(op.spAfter), from: Anchors.alu, to: Anchors.reg(CpuRegister.sp))]);
+    });
     final write = t.memAccesses.where((a) => a.purpose == AccessPurpose.stack && a.kind == AccessKind.write).firstOrNull;
     _beat(BeatKind.address, 'stack_address', Anchors.pairStack, args: {
       'sp': Fmt.w(op.spAfter),
@@ -367,10 +444,10 @@ final class BeatBuilder {
     final src = f.decoded.operands.firstOrNull;
     final from = src == null ? Anchors.flagsStrip : f.anchorOf(src);
     _beat(BeatKind.write, 'stack_write', Anchors.stack(op.spAfter), args: {
-      'value': Fmt.w(op.value),
+      'value': Fmt.sized(op.value, op.size * 8),
       'src': src == null ? 'FLAGS' : f.nameOf(src),
     }, flights: [
-      Flight(value: Fmt.seg(op.value), from: from, to: Anchors.stack(op.spAfter)),
+      Flight(value: Fmt.sized(op.value, op.size * 8).replaceAll('h', ''), from: from, to: Anchors.stack(op.spAfter)),
     ]);
   }
 
@@ -382,18 +459,18 @@ final class BeatBuilder {
       'sp': Fmt.w(op.spBefore),
       'physical': read == null ? '' : Fmt.phys(read.physical),
     });
-    _beat(BeatKind.read, 'stack_read', Anchors.stack(op.spBefore), args: {'value': Fmt.w(op.value)});
-    _beat(BeatKind.stack, 'sp_plus', Anchors.reg(CpuRegister.sp), args: {
+    _beat(BeatKind.read, op.size == 4 ? 'stack_read_dword' : 'stack_read', Anchors.stack(op.spBefore), args: {'value': Fmt.sized(op.value, op.size * 8)});
+    _beat(BeatKind.stack, op.size == 4 ? 'sp_plus_dword' : 'sp_plus', Anchors.reg(CpuRegister.sp), args: {
       'before': Fmt.w(op.spBefore),
       'after': Fmt.w(op.spAfter),
-    }, flights: [Flight(value: Fmt.seg(op.spAfter), from: Anchors.alu, to: Anchors.reg(CpuRegister.sp))]);
+    });
     final dst = f.decoded.operands.firstOrNull;
     final to = dst == null ? Anchors.flagsStrip : f.anchorOf(dst);
     _beat(BeatKind.result, 'stack_result', to, args: {
-      'value': Fmt.w(op.value),
+      'value': Fmt.sized(op.value, op.size * 8),
       'dst': dst == null ? 'FLAGS' : f.nameOf(dst),
     }, flights: [
-      Flight(value: Fmt.seg(op.value), from: Anchors.stack(op.spBefore), to: to),
+      Flight(value: Fmt.sized(op.value, op.size * 8).replaceAll('h', ''), from: Anchors.stack(op.spBefore), to: to),
     ]);
   }
 
@@ -402,11 +479,14 @@ final class BeatBuilder {
   void _call() {
     final ops = t.stack?.ops ?? const [];
     final ret = ops.where((o) => o.reason == StackReason.returnAddress).firstOrNull;
+    final cs = ops.where((o) => o.reason == StackReason.returnSegment).firstOrNull;
     if (ret != null) {
-      _beat(BeatKind.stack, 'push_return', Anchors.stack(ret.spAfter), args: {
+      _beat(BeatKind.stack, cs == null ? 'push_return' : 'push_far_return', Anchors.stack(ret.spAfter), args: {
         'value': Fmt.w(ret.value),
         'sp': Fmt.w(ret.spAfter),
+        if (cs != null) 'cs': Fmt.w(cs.value),
       }, flights: [
+        if (cs != null) Flight(value: Fmt.seg(cs.value), from: Anchors.reg(CpuRegister.cs), to: Anchors.stack(cs.spAfter)),
         Flight(value: Fmt.seg(ret.value), from: Anchors.pairCode, to: Anchors.stack(ret.spAfter)),
       ]);
     }
@@ -414,12 +494,16 @@ final class BeatBuilder {
   }
 
   void _ret() {
-    final ret = t.stack?.ops.where((o) => o.reason == StackReason.returnAddress).firstOrNull;
+    final ops = t.stack?.ops ?? const [];
+    final ret = ops.where((o) => o.reason == StackReason.returnAddress).firstOrNull;
+    final cs = ops.where((o) => o.reason == StackReason.returnSegment).firstOrNull;
     if (ret != null) {
-      _beat(BeatKind.stack, 'pop_return', Anchors.stack(ret.spBefore), args: {
+      _beat(BeatKind.stack, cs == null ? 'pop_return' : 'pop_far_return', Anchors.stack(ret.spBefore), args: {
         'value': Fmt.w(ret.value),
+        if (cs != null) 'cs': Fmt.w(cs.value),
       }, flights: [
         Flight(value: Fmt.seg(ret.value), from: Anchors.stack(ret.spBefore), to: Anchors.pairCode),
+        if (cs != null) Flight(value: Fmt.seg(cs.value), from: Anchors.stack(cs.spBefore), to: Anchors.reg(CpuRegister.cs)),
       ]);
     }
     _jump();
@@ -433,12 +517,17 @@ final class BeatBuilder {
   void _jump() {
     final flow = t.flow;
     if (flow == null) return;
-    final target = f.labelAt(flow.targetSegment, flow.targetOffset) ?? Fmt.w(flow.targetOffset);
-    _beat(BeatKind.jump, 'jump', _codeOf(flow.targetSegment, flow.targetOffset), args: {
+    final target = f.labelAt(flow.targetSegment, flow.targetOffset) ??
+        (flow.far ? Fmt.segOff(flow.targetSegment, flow.targetOffset) : Fmt.w(flow.targetOffset));
+    _beat(BeatKind.jump, flow.far ? 'far_jump' : 'jump', _codeOf(flow.targetSegment, flow.targetOffset), args: {
       'target': target,
       'ip': Fmt.w(flow.targetOffset),
+      'cs': Fmt.w(flow.targetSegment),
     }, flights: [
-      Flight(value: Fmt.seg(flow.targetOffset), from: f.codeAnchor, to: Anchors.pairCode, kind: FlightKind.address),
+      if (flow.far && (flow.kind == FlowKind.jump || flow.kind == FlowKind.call))
+        Flight(value: Fmt.seg(flow.targetSegment), from: f.codeAnchor, to: Anchors.reg(CpuRegister.cs), kind: FlightKind.address),
+      if (!flow.far || flow.kind == FlowKind.jump || flow.kind == FlowKind.call)
+        Flight(value: Fmt.seg(flow.targetOffset), from: f.codeAnchor, to: Anchors.pairCode, kind: FlightKind.address),
     ]);
   }
 
@@ -450,7 +539,21 @@ final class BeatBuilder {
     final firstFlag = RegExp(r'^([A-Z]F)').firstMatch(cond)?.group(1);
     _beat(BeatKind.test, isLoop ? 'test_count' : 'test_flags',
         isLoop ? Anchors.reg(CpuRegister.cx) : (firstFlag == null ? Anchors.flagsStrip : Anchors.flag(firstFlag)),
-        args: {'condition': cond, 'mnemonic': f.decoded.mnemonicText});
+        args: {'condition': cond, 'mnemonic': f.decoded.mnemonicText, 'counter': f.width == 32 ? 'ECX' : 'CX'});
+  }
+
+  void _setCondition() {
+    final operand = f.decoded.operands.single;
+    final anchor = f.anchorOf(operand);
+    final condition = t.testedCondition ?? '';
+    final write = f.mainWrite;
+    final value = f.dataWrite?.value ?? (write == null ? null : Facts.partValue(write));
+    if (value == null) return;
+    _beat(BeatKind.test, 'test_flags', Anchors.flagsStrip, args: {'mnemonic': f.decoded.mnemonicText, 'condition': condition});
+    _beat(BeatKind.result, 'set_condition', anchor, args: {
+      'dst': f.nameOf(operand),
+      'value': Fmt.b(value),
+    }, flights: [Flight(value: Fmt.byte(value), from: Anchors.flagsStrip, to: anchor)]);
   }
 
   void _jumpOrFallThrough() {
@@ -595,10 +698,10 @@ final class BeatBuilder {
     final p = t.portAccesses.firstOrNull;
     if (p == null) return;
     final acc = p.size == 1 ? Anchors.reg8(Reg8.al) : Anchors.reg(CpuRegister.ax);
-    _beat(BeatKind.port, 'port', Anchors.port(p.port), args: {'port': p.port});
+    _beat(BeatKind.port, 'port', Anchors.port(p.port), args: {'port': Fmt.w(p.port)});
     final isIn = p.kind == AccessKind.read;
     _beat(BeatKind.result, isIn ? 'port_in' : 'port_out', isIn ? acc : Anchors.port(p.port), args: {
-      'port': p.port,
+      'port': Fmt.w(p.port),
       'value': Fmt.sized(p.value, p.size * 8),
     }, flights: [
       Flight(

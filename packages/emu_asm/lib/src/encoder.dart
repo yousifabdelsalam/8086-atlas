@@ -31,10 +31,13 @@ final class EncodeContext {
     this.inFarProc = false,
     this.longJcc = false,
     this.operandTexts = const [],
+    this.model = CpuModel.i8086,
   });
 
   /// The operands as the student wrote them, for hints that quote them.
   final List<String> operandTexts;
+  final CpuModel model;
+  bool get is386 => model == CpuModel.i80386;
 
   /// Paragraph of a segment inside the image (for far jumps/calls).
   final int Function(String segment) segmentParagraph;
@@ -81,7 +84,8 @@ final class Encoder {
     'JNP': 0x7B, 'JPO': 0x7B, 'JL': 0x7C, 'JNGE': 0x7C, 'JGE': 0x7D,
     'JNL': 0x7D, 'JLE': 0x7E, 'JNG': 0x7E, 'JG': 0x7F, 'JNLE': 0x7F,
   };
-  static const loops = {'LOOPNE': 0xE0, 'LOOPNZ': 0xE0, 'LOOPE': 0xE1, 'LOOPZ': 0xE1, 'LOOP': 0xE2, 'JCXZ': 0xE3};
+  static const loops = {'LOOPNE': 0xE0, 'LOOPNZ': 0xE0, 'LOOPE': 0xE1, 'LOOPZ': 0xE1, 'LOOP': 0xE2, 'JCXZ': 0xE3, 'JECXZ': 0xE3};
+  static final setcc = {for (final entry in jcc.entries) 'SET${entry.key.substring(1)}': entry.value + 0x20};
   static const simple = {
     'AAA': [0x37], 'AAS': [0x3F], 'DAA': [0x27], 'DAS': [0x2F], 'CBW': [0x98],
     'CWD': [0x99], 'CLC': [0xF8], 'STC': [0xF9], 'CMC': [0xF5], 'CLD': [0xFC],
@@ -98,17 +102,25 @@ final class Encoder {
 
   /// Every mnemonic the encoder accepts (for "did you mean" suggestions).
   static final Set<String> mnemonics = {
-    ...aluOps, ...shiftOps.keys, ...unaryOps.keys, ...jcc.keys, ...loops.keys,
+    ...aluOps, ...shiftOps.keys, ...unaryOps.keys, ...jcc.keys, ...loops.keys, ...setcc.keys,
     ...simple.keys, ...prefixes.keys,
     'MOV', 'TEST', 'XCHG', 'LEA', 'LDS', 'LES', 'PUSH', 'POP', 'INC', 'DEC',
     'IN', 'OUT', 'INT', 'JMP', 'CALL', 'RET', 'RETN', 'RETF', 'AAM', 'AAD',
-    'XLAT', 'MOVS', 'CMPS', 'STOS', 'LODS', 'SCAS',
+    'XLAT', 'MOVS', 'CMPS', 'STOS', 'LODS', 'SCAS', 'MOVSX', 'MOVZX',
   };
 
   Encoded encode(String mnemonic, List<AsmOperand> ops, EncodeContext ctx) {
     final w = _Writer(ctx);
     final m = mnemonic.toUpperCase();
     final aluIndex = aluOps.indexOf(m);
+    final usesDoubleword = m == 'LEA' ? ops.firstOrNull is RegOperand && _size(ops.first) == 4 : ops.any((o) => _size(o) == 4);
+    if (usesDoubleword && ctx.is386) {
+      if (aluIndex < 0 && !shiftOps.containsKey(m) && !unaryOps.containsKey(m) &&
+          !const {'MOV', 'MOVSX', 'MOVZX', 'TEST', 'XCHG', 'INC', 'DEC', 'LEA', 'PUSH', 'POP'}.contains(m)) {
+        throw AsmError('asm.unsupported_386_form', '$m with a doubleword operand is outside the supported 80386 real-mode subset.');
+      }
+      w.bytes.add(0x66);
+    }
     if (aluIndex >= 0) {
       _alu(w, aluIndex, _two(m, ops));
     } else if (simple.containsKey(m)) {
@@ -126,10 +138,21 @@ final class Encoder {
       _group3(w, m, unaryOps[m]!, ops.single);
     } else if (jcc.containsKey(m) || loops.containsKey(m)) {
       _conditional(w, m, _one(m, ops));
+    } else if (setcc[m] case final opcode?) {
+      _requires386(w, m);
+      final dst = _one(m, ops);
+      final size = _size(dst);
+      if ((dst is! RegOperand && dst is! MemOperandSpec) || (size != null && size != 1)) {
+        throw AsmError('asm.operand_kind', '$m writes to a byte register or memory byte.', column: dst.column);
+      }
+      w.bytes.addAll([0x0F, opcode]);
+      w.modrm(0, dst);
     } else {
       switch (m) {
         case 'MOV':
           _mov(w, _two(m, ops));
+        case 'MOVSX' || 'MOVZX':
+          _extend(w, m, _two(m, ops));
         case 'TEST':
           _test(w, _two(m, ops));
         case 'XCHG':
@@ -258,7 +281,7 @@ final class Encoder {
           hint: hint,
           column: a.column);
     }
-    if (s == 4) {
+    if (s == 4 && !w.ctx.is386) {
       throw AsmError('asm.size_dword', '$m cannot work on a double word at once.',
           hint: 'Use WORD PTR on each half.', column: a.column);
     }
@@ -292,7 +315,7 @@ final class Encoder {
         w.imm(src.value, width);
         return;
       }
-      if (width == 16) {
+      if (width != 8) {
         final short = w.ctx.choices.decide('imm8', () {
           final v = src.value;
           return v.known && !v.isSegmentBase && _fitsSigned8(v.number) ? 1 : 0;
@@ -315,7 +338,7 @@ final class Encoder {
   /// reg, r/m or r/m, reg with the direction bit; reg, reg uses d = 1.
   void _regMem(_Writer w, String m, int base, AsmOperand dst, AsmOperand src) {
     final width = _width(w, m, dst, src);
-    final wbit = width == 16 ? 1 : 0;
+    final wbit = width == 8 ? 0 : 1;
     if (dst is RegOperand) {
       if (src is! RegOperand && src is! MemOperandSpec) _badOperand(m, src);
       w.bytes.add(base + 2 + wbit);
@@ -446,9 +469,21 @@ final class Encoder {
     }
   }
 
+  void _extend(_Writer w, String m, (AsmOperand, AsmOperand) ops) {
+    final (dst, src) = ops;
+    if (!w.ctx.is386) throw AsmError('asm.requires_386', '$m requires the 80386 setting.');
+    final sourceSize = _size(src);
+    if (dst is! RegOperand || dst.width == 8 || (src is! RegOperand && src is! MemOperandSpec) ||
+        sourceSize == null || sourceSize >= dst.width ~/ 8) {
+      throw AsmError('asm.operand_kind', '$m needs a wider destination register and a BYTE or WORD register or memory source.', column: src.column);
+    }
+    w.bytes.addAll([0x0F, (m == 'MOVSX' ? 0xBE : 0xB6) + (sourceSize - 1)]);
+    w.modrm(dst.code, src);
+  }
+
   void _lea(_Writer w, String m, (AsmOperand, AsmOperand) ops) {
     final (dst, src) = ops;
-    if (dst is! RegOperand || dst.width != 16) {
+    if (dst is! RegOperand || (dst.width != 16 && !(m == 'LEA' && dst.width == 32))) {
       throw AsmError('asm.operand_kind', '$m needs a 16-bit register first.',
           hint: '$m SI, ${m == 'LEA' ? 'msg' : 'pointer'}', column: dst.column);
     }
@@ -474,7 +509,7 @@ final class Encoder {
         w.bytes.add(0x06 + seg.index * 8);
       case MemOperandSpec():
         final size = op.effectiveSize ?? 2;
-        if (size != 2) {
+        if (size != 2 && !(size == 4 && w.ctx.is386)) {
           throw AsmError('asm.push_byte', 'PUSH works on words only.',
               hint: 'Use WORD PTR.', column: op.column);
         }
@@ -509,7 +544,7 @@ final class Encoder {
 
   void _incDec(_Writer w, bool dec, AsmOperand op) {
     final m = dec ? 'DEC' : 'INC';
-    if (op is RegOperand && op.width == 16) {
+    if (op is RegOperand && op.width != 8) {
       w.bytes.add((dec ? 0x48 : 0x40) + op.code);
       return;
     }
@@ -553,6 +588,11 @@ final class Encoder {
       byCl = true;
     } else if (count is ImmOperandSpec && count.value.known && count.value.number == 1) {
       byCl = false;
+    } else if (w.ctx.is386 && count is ImmOperandSpec) {
+      w.bytes.add(size == 1 ? 0xC0 : 0xC1);
+      w.modrm(ext, dst);
+      w.imm(count.value, 8);
+      return;
     } else {
       throw AsmError('asm.shift_count', 'The 8086 can only shift by 1 or by CL.',
           hint: count is ImmOperandSpec
@@ -624,34 +664,50 @@ final class Encoder {
 
   // ---------------------------------------------------------------- jumps
 
+  void _requires386(_Writer w, String mnemonic) {
+    if (!w.ctx.is386) {
+      throw AsmError('asm.requires_386', '$mnemonic requires the 80386 setting.');
+    }
+  }
+
   void _conditional(_Writer w, String m, AsmOperand op) {
     final target = _target(op, m);
     final isLoop = loops.containsKey(m);
     final opcode = isLoop ? loops[m]! : jcc[m]!;
     _sameSegment(w, target, m, op);
-    if (!isLoop && w.ctx.longJcc) {
-      // Inverted condition over a near JMP.
-      w.bytes.addAll([opcode ^ 1, 3, 0xE9]);
-      w.rel16(target, 5);
+    if (!isLoop && op.distance != Distance.short && (w.ctx.longJcc || op.distance == Distance.near)) {
+      if (w.ctx.is386) {
+        w.bytes.addAll([0x0F, opcode + 0x10]);
+        w.rel16(target, 4);
+      } else {
+        // Inverted condition over a near JMP on the 8086.
+        w.bytes.addAll([opcode ^ 1, 3, 0xE9]);
+        w.rel16(target, 5);
+      }
       return;
     }
+    final wideCount = m == 'JECXZ';
+    if (wideCount) {
+      _requires386(w, m);
+      w.bytes.add(0x67);
+    }
     w.bytes.add(opcode);
-    final rel = target.number - (w.ctx.location + 2);
+    final rel = target.number - (w.ctx.location + (wideCount ? 3 : 2));
     if (target.known && (rel < -128 || rel > 127)) {
       if (!w.ctx.finalPass) {
         w.bytes.add(0);
         return;
       }
-      if (!isLoop) {
+      if (!isLoop && op.distance != Distance.short) {
         w.needsLongJcc = true;
         w.bytes.add(0);
         return;
       }
       throw AsmError('asm.jump_out_of_range',
           '$m can only reach 128 bytes back or 127 forward; the target is $rel bytes away.',
-          hint: m == 'JCXZ'
-              ? 'Jump over a JMP: JCXZ near / JMP skip / near: JMP target'
-              : 'Use DEC CX / JNZ target, which can be rewritten as a long jump.',
+          hint: op.distance == Distance.short
+              ? 'Remove SHORT to allow a longer jump.'
+              : 'Jump over a JMP: $m near_label / JMP skip / near_label: JMP target',
           column: op.column);
     }
     w.bytes.add(target.known ? rel & 0xFF : 0);
@@ -793,7 +849,11 @@ final class _Writer {
   void imm(Value v, int width) {
     if (v.known && !v.isSegmentBase) {
       final n = v.number;
-      final ok = width == 8 ? n >= -128 && n <= 0xFF : n >= -32768 && n <= 0xFFFF;
+      final ok = switch (width) {
+        8 => n >= -128 && n <= 0xFF,
+        32 => n >= -0x80000000 && n <= 0xFFFFFFFF,
+        _ => n >= -32768 && n <= 0xFFFF,
+      };
       if (!ok) {
         throw AsmError('asm.value_too_large',
             '${v.number} does not fit in ${width == 8 ? 'a byte (0–255)' : 'a word (0–65535)'}.',
@@ -802,8 +862,9 @@ final class _Writer {
     }
     if (v.isSegmentBase) relocations.add(bytes.length);
     final n = v.known ? v.number : 0;
-    bytes.add(n & 0xFF);
-    if (width == 16) bytes.add((n >> 8) & 0xFF);
+    for (var byte = 0; byte < width ~/ 8; byte++) {
+      bytes.add((n >>> (byte * 8)) & 0xFF);
+    }
   }
 
   void word(Value v) {
@@ -835,6 +896,28 @@ final class _Writer {
     if (o != null && o != m.defaultSegment) bytes.insert(0, 0x26 + o.index * 8);
   }
 
+  void _modrm32(int reg, MemOperandSpec m) {
+    bytes.insert(0, 0x67);
+    final base = m.base;
+    final index = m.index;
+    final needsSib = index != null || base == Reg16.sp;
+    final disp = m.displacement;
+    final mod = ctx.choices.decide('disp32', () {
+      if (base == null) return 0;
+      if (!m.hasDisplacement || (disp.known && disp.number == 0 && !disp.isAddress)) return base == Reg16.bp ? 1 : 0;
+      if (disp.known && !disp.isAddress && disp.number >= -128 && disp.number <= 127) return 1;
+      return 2;
+    });
+    final rm = needsSib ? 4 : (base?.index ?? 5);
+    bytes.add((mod << 6) | (reg << 3) | rm);
+    if (needsSib) bytes.add(((m.indexScale.bitLength - 1) << 6) | ((index?.index ?? 4) << 3) | (base?.index ?? 5));
+    if (base == null || mod == 2) {
+      imm(disp, 32);
+    } else if (mod == 1) {
+      bytes.add(disp.number & 0xFF);
+    }
+  }
+
   static const _rmTable = {
     'BX+SI': 0, 'BX+DI': 1, 'BP+SI': 2, 'BP+DI': 3, 'SI': 4, 'DI': 5, 'BP': 6, 'BX': 7,
   };
@@ -850,6 +933,10 @@ final class _Writer {
     }
     final m = rm as MemOperandSpec;
     segmentPrefix(m);
+    if (m.addressWidth == 32) {
+      _modrm32(reg, m);
+      return;
+    }
     if (m.isDirect) {
       bytes.add((reg << 3) | 6);
       word(m.displacement);

@@ -3,8 +3,8 @@
 <head>
   <base href="$FLUTTER_BASE_HREF">
   <meta charset="UTF-8">
-  <meta name="description" content="Lens86: an 8086 teaching emulator that shows every instruction.">
-  <title>Lens86</title>
+  <meta name="description" content="8086 Atlas: an 8086 teaching emulator that shows every instruction.">
+  <title>8086 Atlas</title>
   <style>
     html, body { margin: 0; height: 100%; background: #0B1220; overflow: hidden; }
     #starting {
@@ -17,7 +17,7 @@
 <body>
   <div id="starting">
     <div>
-      Lens86 is starting…
+      8086 Atlas is starting…
       <small id="hint">The first start on an older PC can take up to a minute.</small>
     </div>
   </div>
@@ -27,8 +27,15 @@
     window.addEventListener('keydown', function (e) {
       var k = e.key;
       var appKey = k === 'F2' || k === 'F5' || k === 'F6' || k === 'F8' || k === 'F9';
-      var ctrlKey = e.ctrlKey && (k === 's' || k === 'S' || k === 'o' || k === 'O' || k === '+' || k === '-' || k === '=');
-      if (appKey || ctrlKey) e.preventDefault();
+      var ctrlKey = e.ctrlKey && (k === 's' || k === 'S' || k === 'o' || k === 'O' || k === 'e' || k === 'E' || k === '+' || k === '-' || k === '=');
+      // Go to uses a single-line input with autocorrect off. Cancel the
+      // native text insertion here, before Flutter handles M as Spotlight.
+      var addressKey = false;
+      if ((k === 'm' || k === 'M') && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+        var field = e.composedPath()[0];
+        addressKey = field.tagName === 'INPUT' && field.getAttribute('autocorrect') === 'off';
+      }
+      if (appKey || ctrlKey || addressKey) e.preventDefault();
     }, true);
     // Remove the "starting" note once the app has drawn its first frame.
     var began = Date.now();
@@ -44,21 +51,21 @@
     // If the browser is too old for the app, say so instead of a blank page.
     window.addEventListener('error', function (e) {
       var hint = document.getElementById('hint');
-      if (hint) hint.textContent = 'This browser could not start Lens86: ' + (e.message || 'unknown error');
+      if (hint) hint.textContent = 'This browser could not start 8086 Atlas: ' + (e.message || 'unknown error');
       report('error', (e.message || 'unknown error') + ' - ' + navigator.userAgent);
     });
     // Say which browser this is, and what to do if it is too old.
     var m = navigator.userAgent.match(/(Chrome|Firefox)\/(\d+)/);
     var who = m ? m[1] + ' ' + m[2] : 'this browser';
     var tooOld = typeof WebAssembly !== 'object' || (m && ((m[1] === 'Chrome' && +m[2] < 109) || (m[1] === 'Firefox' && +m[2] < 115)));
-    var advice = ' Put a portable Firefox ESR 115 in the "browser\\firefox" folder next to Start-Lens86.cmd: Lens86 then uses it instead.';
+    var advice = ' Put a portable Firefox ESR 115 in the "browser\\firefox" folder next to Start-8086Atlas.cmd: 8086 Atlas then uses it instead.';
     if (tooOld) {
-      document.getElementById('hint').textContent = who + ' is older than Lens86 was tested with, so it may not start.' + advice;
+      document.getElementById('hint').textContent = who + ' is older than 8086 Atlas was tested with, so it may not start.' + advice;
     }
     // Still not started after 2 minutes: do not leave a silent blank page.
     setTimeout(function () {
       var hint = document.getElementById('hint');
-      if (hint) hint.textContent = 'Lens86 did not start in ' + who + '.' + advice;
+      if (hint) hint.textContent = '8086 Atlas did not start in ' + who + '.' + advice;
     }, 120000);
   </script>
   <script src="flutter_bootstrap.js" async></script>

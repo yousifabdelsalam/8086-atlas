@@ -1,4 +1,5 @@
 import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:lens_common/lens_common.dart';
 
 /// The program being edited.
@@ -19,7 +20,7 @@ final class SourceDocument {
 /// Assembles source text. The implementation runs off the UI thread.
 abstract interface class AssemblerService {
   /// [directory] is where INCLUDE files are looked up.
-  Future<Result<AsmOutput>> assemble(String source, {String? directory});
+  Future<Result<AsmOutput>> assemble(String source, {String? directory, CpuModel model = CpuModel.i8086});
 }
 
 /// Opens and saves source files.

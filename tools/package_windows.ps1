@@ -1,9 +1,9 @@
 <#
 .SYNOPSIS
-  Builds the portable, fully offline Windows package of Lens86.
+  Builds the portable, fully offline Windows package of 8086 Atlas.
 
 .DESCRIPTION
-  Produces dist\Lens86-<version>-portable\ (run Lens86.exe directly, no
+  Produces dist\8086-Atlas-<version>-portable\ (run 8086Atlas.exe directly, no
   install) and a .zip of it. The Visual C++ runtime DLLs are placed next to
   the exe (app-local deployment), so the package runs on a clean Windows 10/11
   x64 PC with no internet and nothing installed — including PCs locked by
@@ -22,7 +22,7 @@ $repo = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $repo 'apps\lens_desktop'
 $release = Join-Path $app 'build\windows\x64\runner\Release'
 $dist = Join-Path $repo 'dist'
-$name = "Lens86-$Version-portable"
+$name = "8086-Atlas-$Version-portable"
 $out = Join-Path $dist $name
 $zip = Join-Path $dist "$name.zip"
 
@@ -36,7 +36,7 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw "flutter build failed ($LASTEXITCODE)" }
   } finally { Pop-Location }
 }
-if (-not (Test-Path (Join-Path $release 'Lens86.exe'))) { throw "Lens86.exe not found in $release" }
+if (-not (Test-Path (Join-Path $release '8086Atlas.exe'))) { throw "8086Atlas.exe not found in $release" }
 
 Step "Preparing $out"
 function Remove-Retry($path) {
@@ -46,7 +46,7 @@ function Remove-Retry($path) {
       Get-ChildItem $path -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
       Remove-Item -Recurse -Force $path -ErrorAction Stop
     } catch {
-      if ($i -eq 5) { throw "Could not remove $path (is Lens86 running from it?): $_" }
+      if ($i -eq 5) { throw "Could not remove $path (is 8086 Atlas running from it?): $_" }
       Start-Sleep -Seconds 2
     }
   }
@@ -56,7 +56,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 # The build folder may contain a 'data' folder from local test runs (portable
 # settings/logs): never ship it.
-Get-ChildItem $release | Where-Object { $_.Name -ne 'data' } |
+Get-ChildItem $release | Where-Object { $_.Name -ne 'data' -and ($_.Extension -ne '.exe' -or $_.Name -eq '8086Atlas.exe') } |
   ForEach-Object { Copy-Item $_.FullName -Destination $out -Recurse }
 # Flutter's own asset folder is also called 'data'; copy it explicitly.
 Copy-Item (Join-Path $release 'data') -Destination $out -Recurse

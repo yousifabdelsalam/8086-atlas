@@ -1,4 +1,4 @@
-# Lens86 desktop (doctor app)
+# 8086 Atlas desktop
 
 The instructor's Windows app: projector view, Stage Mode, Memory & Stack
 Spotlight, editor, and the diagnostics terminal.
@@ -104,7 +104,7 @@ Everything is bundled; the app never touches the network.
    no separate install is needed.
 3. **Inno Setup**: point a script's `[Files]` section at the `Release` folder
    (recursive) plus the three VC++ DLLs, install to
-   `{autopf}\Lens86`, add a Start-menu shortcut. Inno Setup produces one
+   `{autopf}\8086 Atlas`, add a Start-menu shortcut. Inno Setup produces one
    offline `setup.exe`.
 4. **MSIX** (milestone M7): add the `msix` dev dependency and run
    `dart run msix:create`; some halls block MSIX, which is why the zip / Inno

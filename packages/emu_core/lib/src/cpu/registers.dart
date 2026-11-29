@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+enum CpuModel { i8086, i80386 }
+
 /// 16-bit general registers in 8086 encoding order (the `reg`/`rm` field value).
 enum Reg16 {
   ax('AX'),
@@ -15,6 +17,7 @@ enum Reg16 {
   final String label;
 
   CpuRegister get register => CpuRegister.values[index];
+  String get extendedLabel => 'E$label';
 }
 
 /// 8-bit registers in 8086 encoding order.
@@ -79,7 +82,7 @@ enum CpuRegister {
 }
 
 /// Which part of a 16-bit register an access touched.
-enum RegPart { full, low, high }
+enum RegPart { full, low, high, doubleword }
 
 /// Bit masks of the 8086 FLAGS register.
 abstract final class Flag {
@@ -132,25 +135,32 @@ final class FlagInfo {
 /// Mutable register file. Only the CPU executor and the machine mutate it;
 /// everyone else receives a [RegisterSnapshot].
 final class CpuRegisters {
-  CpuRegisters() : _values = Uint16List(CpuRegister.values.length) {
-    _values[CpuRegister.flags.index] = Flag.alwaysOne;
+  CpuRegisters({this.model = CpuModel.i8086})
+      : _values = model == CpuModel.i80386 ? Uint32List(CpuRegister.values.length) : Uint16List(CpuRegister.values.length) {
+    flags = 0;
   }
 
-  CpuRegisters._(this._values);
+  final CpuModel model;
+  final List<int> _values;
 
-  final Uint16List _values;
-
-  int operator [](CpuRegister r) => _values[r.index];
+  int operator [](CpuRegister r) => _values[r.index] & 0xFFFF;
   void operator []=(CpuRegister r, int value) {
-    _values[r.index] =
-        r == CpuRegister.flags ? Flag.normalize(value) : value & 0xFFFF;
+    if (r == CpuRegister.flags) {
+      flags = value;
+    } else if (r.index < 8) {
+      set16(Reg16.values[r.index], value);
+    } else {
+      _values[r.index] = value & 0xFFFF;
+    }
   }
 
-  int get16(Reg16 r) => _values[r.index];
-  void set16(Reg16 r, int value) => _values[r.index] = value & 0xFFFF;
+  int get16(Reg16 r) => _values[r.index] & 0xFFFF;
+  void set16(Reg16 r, int value) => _values[r.index] = (_values[r.index] & 0xFFFF0000) | (value & 0xFFFF);
+  int get32(Reg16 r) => _values[r.index];
+  void set32(Reg16 r, int value) => _values[r.index] = value & 0xFFFFFFFF;
 
   int get8(Reg8 r) {
-    final v = _values[r.parent.index];
+    final v = get16(r.parent);
     return r.isHigh ? v >> 8 : v & 0xFF;
   }
 
@@ -158,8 +168,8 @@ final class CpuRegisters {
     final i = r.parent.index;
     final v = _values[i];
     _values[i] = r.isHigh
-        ? (v & 0x00FF) | ((value & 0xFF) << 8)
-        : (v & 0xFF00) | (value & 0xFF);
+        ? (v & 0xFFFF00FF) | ((value & 0xFF) << 8)
+        : (v & 0xFFFFFF00) | (value & 0xFF);
   }
 
   int seg(SegReg s) => _values[8 + s.index];
@@ -170,39 +180,47 @@ final class CpuRegisters {
 
   int get flags => _values[CpuRegister.flags.index];
   set flags(int value) =>
-      _values[CpuRegister.flags.index] = Flag.normalize(value);
+      _values[CpuRegister.flags.index] = model == CpuModel.i80386 ? (value & 0x7FD5) | 2 : Flag.normalize(value);
 
   bool flag(int mask) => (flags & mask) != 0;
   void setFlag(int mask, bool on) =>
       flags = on ? flags | mask : flags & ~mask;
 
   RegisterSnapshot snapshot() =>
-      RegisterSnapshot._(Uint16List.fromList(_values));
+      RegisterSnapshot._(model, model == CpuModel.i80386 ? Uint32List.fromList(_values) : Uint16List.fromList(_values));
 
   void restore(RegisterSnapshot snapshot) =>
       _values.setAll(0, snapshot._values);
 
   /// A deep copy, used by tests.
-  CpuRegisters copy() => CpuRegisters._(Uint16List.fromList(_values));
+  CpuRegisters copy() => CpuRegisters(model: model)..restore(snapshot());
 }
 
 /// Immutable copy of all registers.
 final class RegisterSnapshot {
-  RegisterSnapshot._(this._values);
+  RegisterSnapshot._(this.model, this._values);
 
   /// Builds a snapshot from explicit values (tests, sync).
-  factory RegisterSnapshot.fromMap(Map<CpuRegister, int> values) {
-    final regs = CpuRegisters();
-    values.forEach((r, v) => regs[r] = v);
+  factory RegisterSnapshot.fromMap(Map<CpuRegister, int> values, {CpuModel model = CpuModel.i8086}) {
+    final regs = CpuRegisters(model: model);
+    values.forEach((r, v) {
+      if (model == CpuModel.i80386 && r.index < 8) {
+        regs.set32(Reg16.values[r.index], v);
+      } else {
+        regs[r] = v;
+      }
+    });
     return regs.snapshot();
   }
 
-  final Uint16List _values;
+  final CpuModel model;
+  final List<int> _values;
 
-  int operator [](CpuRegister r) => _values[r.index];
-  int get16(Reg16 r) => _values[r.index];
+  int operator [](CpuRegister r) => _values[r.index] & 0xFFFF;
+  int get16(Reg16 r) => _values[r.index] & 0xFFFF;
+  int get32(Reg16 r) => _values[r.index];
   int get8(Reg8 r) {
-    final v = _values[r.parent.index];
+    final v = get16(r.parent);
     return r.isHigh ? v >> 8 : v & 0xFF;
   }
 

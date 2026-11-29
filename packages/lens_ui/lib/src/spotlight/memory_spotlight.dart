@@ -19,6 +19,8 @@ final class MemorySpotlight extends StatefulWidget {
     required this.onExit,
     this.onStep,
     this.onBack,
+    this.onAddressTapOutside,
+    this.initialAddress,
     this.nextLength = 1,
     this.liveLabel,
   });
@@ -29,6 +31,8 @@ final class MemorySpotlight extends StatefulWidget {
   /// Step forward / back without leaving the spotlight (→ / ← work too).
   final VoidCallback? onStep;
   final VoidCallback? onBack;
+  final VoidCallback? onAddressTapOutside;
+  final String? initialAddress;
   final int nextLength;
 
   /// e.g. "LIVE · students see this spotlight too" (null when offline).
@@ -49,8 +53,11 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
     super.initState();
     final access = widget.snapshot.trace?.operandAccesses.firstOrNull;
     final mem = widget.snapshot.trace?.decoded.memoryOperand;
-    _controller.text = mem != null && access != null ? '${access.segmentRegister?.label ?? 'DS'}:${mem.addressText}' : 'CS:IP';
-    _go(_controller.text);
+    final fallback = mem != null && access != null ? '${access.segmentRegister?.label ?? 'DS'}:${mem.addressText}' : 'CS:IP';
+    final initial = widget.initialAddress?.trim();
+    _controller.text = initial == null || initial.isEmpty ? fallback : initial;
+    _resolve(fallback);
+    if (_controller.text != fallback) _resolve(_controller.text);
   }
 
   /// After a step, register-relative input such as [BX+SI] or SS:SP is
@@ -118,7 +125,7 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
                             SizedBox(width: t.px(14)),
                             SizedBox(
                               width: t.px(310),
-                              child: AddressField(controller: _controller, onSubmit: _go, large: true),
+                              child: AddressField(controller: _controller, onSubmit: _go, onTapOutside: widget.onAddressTapOutside, large: true),
                             ),
                             if (a != null) ...[
                               SizedBox(width: t.px(12)),

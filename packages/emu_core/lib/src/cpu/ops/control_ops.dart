@@ -128,18 +128,30 @@ mixin ControlOps on CpuCore {
     _flow(FlowKind.branch, taken: taken, target: target, condition: text);
   }
 
+  void execSetcc() {
+    final (met, text) = _condition(ins.condition!);
+    rec.testedCondition = text;
+    write(ins.operands.single, met ? 1 : 0);
+  }
+
   void execLoop() {
     final target = (ins.operands[0] as RelOperand).target;
-    final cx = r16(Reg16.cx, RegRole.count);
+    final wide = ins.width == 32;
+    final counter = wide ? 'ECX' : 'CX';
+    final cx = wide ? r32(Reg16.cx, RegRole.count) : r16(Reg16.cx, RegRole.count);
     if (ins.mnemonic == Mnemonic.jcxz) {
       final taken = cx == 0;
       if (taken) nextIp = target;
       _flow(FlowKind.branch,
-          taken: taken, target: target, condition: 'CX = ${hexText(cx, pad: 4)}');
+          taken: taken, target: target, condition: '$counter = ${hexText(cx, pad: wide ? 8 : 4)}');
       return;
     }
-    final newCx = (cx - 1) & 0xFFFF;
-    w16(Reg16.cx, newCx);
+    final newCx = (cx - 1) & (wide ? 0xFFFFFFFF : 0xFFFF);
+    if (wide) {
+      w32(Reg16.cx, newCx);
+    } else {
+      w16(Reg16.cx, newCx);
+    }
     final zf = flag(Flag.zf);
     final taken = switch (ins.mnemonic) {
       Mnemonic.loope => newCx != 0 && zf,
@@ -151,7 +163,7 @@ mixin ControlOps on CpuCore {
     _flow(FlowKind.loop,
         taken: taken,
         target: target,
-        condition: 'CX = ${hexText(newCx, pad: 4)}$zfText');
+        condition: '$counter = ${hexText(newCx, pad: wide ? 8 : 4)}$zfText');
   }
 
   (bool, String) _condition(int cc) {

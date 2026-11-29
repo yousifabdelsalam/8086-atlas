@@ -36,6 +36,8 @@ final class _ProjectorPageState extends State<ProjectorPage> {
 
   /// The program printed while the Stack tab was showing.
   bool _screenUnseen = false;
+  double _screenZoom = TextScreenPanel.defaultZoom;
+  String? _memoryAddress;
 
   /// The opened program (last file or the golden example) is assembled and
   /// loaded right away, so the projector is ready without pressing F5.
@@ -43,7 +45,11 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !AppScope.of(context).session.loaded) _assembleAndLoad();
+      if (!mounted) return;
+      final services = AppScope.of(context);
+      if (!services.session.loaded || services.session.snapshot.registers.model != services.settings.settings.cpuModel) {
+        _assembleAndLoad();
+      }
     });
   }
 
@@ -55,30 +61,39 @@ final class _ProjectorPageState extends State<ProjectorPage> {
 
   // ---------------------------------------------------------------- actions
 
-  Future<void> _assembleAndLoad() async {
+  Future<bool> _assembleAndLoad() async {
     final s = AppScope.of(context);
-    final assembly = await s.workspace.assemble();
-    if (!mounted) return;
+    final model = s.settings.settings.cpuModel;
+    if (s.session.snapshot.registers.model != model) {
+      s.stage.exit();
+      s.chip.exit();
+      s.session.pause();
+    }
+    final assembly = await s.workspace.assemble(model: model);
+    if (!mounted) return false;
     final doc = s.workspace.document;
     if (assembly == null) {
-      s.session.showFailed(fileName: doc.name, source: doc.text, errors: s.workspace.output?.errors.length ?? 1);
+      s.session.showFailed(fileName: doc.name, source: doc.text, errors: s.workspace.output?.errors.length ?? 1, model: model);
       setState(() => _editing = true);
-      return;
+      return false;
     }
     s.stage.exit();
     final r = s.session.load(assembly, fileName: doc.name, source: doc.text);
     if (r.isOk) setState(() => _editing = false);
     _focus.requestFocus();
+    return r.isOk;
   }
 
   Future<void> _loadExample(String name) async {
     final s = AppScope.of(context);
-    if (await s.workspace.loadExample(name)) await _assembleAndLoad();
+    if (await s.workspace.loadExample(name) && mounted && await _assembleAndLoad() && mounted) {
+      GuideControls.report(context, 'example:$name');
+    }
   }
 
   Future<void> _open() async {
     final s = AppScope.of(context);
-    if (await s.workspace.open()) {
+    if (await s.workspace.open() && mounted) {
       s.settings.update((x) => x.copyWith(lastFile: s.workspace.document.path));
       await _assembleAndLoad();
     }
@@ -104,6 +119,14 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     s.stage.exit();
     setState(() => _view = _View.full);
     s.chip.toggle();
+  }
+
+  void _toggleSpotlight() {
+    final s = AppScope.of(context);
+    s.stage.exit();
+    s.chip.exit();
+    setState(() => _view = _view == _View.spotlight ? _View.full : _View.spotlight);
+    _focus.requestFocus();
   }
 
   void _escape() {
@@ -136,6 +159,23 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     final ctrl = keys.isControlPressed;
     final shift = keys.isShiftPressed;
 
+    if (_editing && key == LogicalKeyboardKey.keyE && ctrl && !shift && !keys.isAltPressed && !keys.isMetaPressed) {
+      if (event is KeyDownEvent && !s.workspace.busy) {
+        final report = GuideControls.observer(context);
+        _assembleAndLoad().then((loaded) {
+          if (mounted && loaded) report?.call((key, ctrl, shift));
+        });
+      }
+      return KeyEventResult.handled;
+    }
+    final result = _handleKey(event, key, ctrl, shift, s);
+    if (event is KeyDownEvent && result == KeyEventResult.handled) {
+      GuideControls.report(context, (key, ctrl, shift));
+    }
+    return result;
+  }
+
+  KeyEventResult _handleKey(KeyEvent event, LogicalKeyboardKey key, bool ctrl, bool shift, AppServices s) {
     // Function keys and Ctrl shortcuts work everywhere, even in the editor.
     if (key == LogicalKeyboardKey.f5) {
       _assembleAndLoad();
@@ -161,7 +201,26 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       _escape();
       return KeyEventResult.handled;
     }
-    if (_editing) return KeyEventResult.ignored;
+    // Let Flutter handle navigation and editing keys inside text fields.
+    final focused = FocusManager.instance.primaryFocus?.context;
+    final addressShortcut =
+        key == LogicalKeyboardKey.keyM &&
+        !ctrl &&
+        !HardwareKeyboard.instance.isAltPressed &&
+        !HardwareKeyboard.instance.isMetaPressed &&
+        focused?.findAncestorWidgetOfExactType<AddressField>() != null;
+    if (!addressShortcut && focused?.findAncestorWidgetOfExactType<EditableText>() != null) return KeyEventResult.ignored;
+
+    if (ctrl &&
+        key == LogicalKeyboardKey.keyZ &&
+        !_blank &&
+        _view == _View.full &&
+        !s.stage.active &&
+        !s.chip.active &&
+        !s.settings.settings.layoutLocked) {
+      shift ? s.settings.redoLayout() : s.settings.undoLayout();
+      return KeyEventResult.handled;
+    }
 
     final stepKey = key == LogicalKeyboardKey.f8 || key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowRight;
     if (stepKey && shift) {
@@ -194,7 +253,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     }
 
     // While the program waits for input, typing goes to the program.
-    if (s.session.snapshot.waitingForKey) {
+    if (!addressShortcut && s.session.snapshot.waitingForKey) {
       final stroke = _strokeFor(event);
       if (stroke != null) {
         s.session.pushKey(stroke);
@@ -210,16 +269,14 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       case LogicalKeyboardKey.keyS:
         _toggleStage();
       case LogicalKeyboardKey.keyM:
-        s.stage.exit();
-        s.chip.exit();
-        setState(() => _view = _view == _View.spotlight ? _View.full : _View.spotlight);
+        _toggleSpotlight();
       case LogicalKeyboardKey.keyC:
         _toggleChip();
       case LogicalKeyboardKey.keyB:
         setState(() => _blank = !_blank);
       case LogicalKeyboardKey.keyH when s.stage.active:
         _toggleCard();
-      case LogicalKeyboardKey.keyE:
+      case LogicalKeyboardKey.keyE when !shift && !ctrl:
         setState(() => _editing = true);
       default:
         return KeyEventResult.ignored;
@@ -293,17 +350,20 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     if (_view == _View.spotlight) {
       return MemorySpotlight(
         snapshot: snapshot,
+        initialAddress: _memoryAddress,
         nextLength: s.session.nextLength,
         onExit: () => setState(() => _view = _View.full),
         onStep: s.session.step,
         onBack: s.session.stepBack,
+        onAddressTapOutside: _focus.requestFocus,
       );
     }
     final gap = t.px(16);
+    final gutter = t.px(24);
     final stage = s.stage;
     return Container(
       color: t.palette.canvas,
-      padding: EdgeInsets.all(t.px(24)),
+      padding: EdgeInsets.fromLTRB(gutter, gutter, gutter, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -317,11 +377,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
             cardVisible: s.settings.settings.stageCardVisible,
             chipLight: s.settings.settings.chipLight,
             actions: TopBarActions(
-              onSpotlight: () {
-                stage.exit();
-                s.chip.exit();
-                setState(() => _view = _View.spotlight);
-              },
+              onSpotlight: _toggleSpotlight,
               onStage: _toggleStage,
               onChip: _toggleChip,
               onTheme: s.settings.cycleTheme,
@@ -334,19 +390,20 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           SizedBox(height: gap),
           Expanded(
             child: s.chip.active
-                ? _chipView(context, snapshot)
+                ? Padding(padding: EdgeInsets.only(bottom: gutter), child: _chipView(context, snapshot))
                 : Stack(
                     children: [
-                      Positioned.fill(child: _grid(context, snapshot)),
+                      Positioned.fill(child: _grid(context, snapshot, bottomGutter: gutter)),
                       if (stage.active && stage.beats.isNotEmpty)
                         Positioned.fill(
+                          bottom: gutter,
                           child: StageOverlay(
                             registry: _anchors,
                             beats: stage.beats,
                             beatIndex: stage.beatIndex.clamp(0, stage.beats.length - 1),
                             instruction: snapshot.plan?.instruction ?? '',
                             motion: stage.motion,
-                            speed: s.session.stepsPerSecond.clamp(0.1, 4),
+                            speed: s.stage.stepsPerSecond,
                             replayToken: stage.replayToken,
                             onLanded: stage.landed,
                             cardVisible: s.settings.settings.stageCardVisible,
@@ -377,7 +434,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               plan: s.chip.plan,
               stepIndex: s.chip.stepIndex,
               replayToken: s.chip.replayToken,
-              speed: s.session.stepsPerSecond.clamp(0.1, 4),
+              speed: s.chip.stepsPerSecond,
               light: s.settings.settings.chipLight,
             ),
           ),
@@ -415,29 +472,39 @@ final class _ProjectorPageState extends State<ProjectorPage> {
 
   /// The visible panels on the free canvas ([PanelCanvas]): each keeps the
   /// place and size the doctor gave it; hiding one never moves the others.
-  Widget _grid(BuildContext context, LensSnapshot snapshot) {
+  Widget _grid(BuildContext context, LensSnapshot snapshot, {required double bottomGutter}) {
     final s = AppScope.of(context);
     final t = LensTheme.of(context);
     final settings = s.settings.settings;
     // In Stage Mode the panels show values only once their flight has landed.
     final staged = s.stage.active
-        ? snapshot.staged(registers: s.stage.revealRegisters, memory: s.stage.revealMemory, flags: s.stage.revealFlags)
+        ? snapshot.staged(
+            registers: s.stage.revealRegisters,
+            stackPointer: s.stage.revealStackPointer,
+            memory: s.stage.revealMemory,
+            flags: s.stage.revealFlags,
+          )
         : snapshot;
     final rects = settings.panelLayout;
     if (rects.isEmpty) {
-      return Center(
-        child: Text(
-          'Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
-          style: t.sans(22, color: t.palette.muted),
+      return Padding(
+        padding: EdgeInsets.only(bottom: bottomGutter),
+        child: Center(
+          child: Text(
+            'Every panel is hidden. Turn some back on in Settings → Appearance & motion → Panels.',
+            style: t.sans(22, color: t.palette.muted),
+          ),
         ),
       );
     }
     return PanelCanvas(
       rects: rects,
+      bottomGutter: bottomGutter,
       zoom: settings.zoom,
       zooms: settings.panelZoom,
       // No handles in Stage Mode (the overlay takes the pointer anyway).
       locked: settings.layoutLocked || s.stage.active,
+      onLayoutFocus: _focus.requestFocus,
       onRect: (panel, r) => s.settings.update((x) => x.withPanelRect(panel, r)),
       onZoom: (panel, z) => s.settings.update((x) => x.withPanelZoom(panel, z)),
       onHide: (panel) => s.settings.update((x) => x.toggle(panel)),
@@ -445,15 +512,14 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         MainPanel.source: (context) => _left(context, snapshot),
         MainPanel.registers: (context) => RegistersPanel(snapshot: staged),
         MainPanel.flags: (context) => FlagsStrip(snapshot: staged),
-        MainPanel.insight: (context) => InsightCard(
-          snapshot: snapshot,
-          running: s.stage.active,
-          onPredict: snapshot.nextInstruction == null
-              ? null
-              : () => s.logger.info('Prediction polls come with live sessions (milestone M6).'),
+        MainPanel.memory: (context) => MemoryPanel(
+          snapshot: staged,
+          nextLength: s.session.nextLength,
+          onSpotlight: _toggleSpotlight,
+          initialAddress: _memoryAddress,
+          onAddressChanged: (address) => _memoryAddress = address,
+          onAddressTapOutside: _focus.requestFocus,
         ),
-        MainPanel.memory: (context) =>
-            MemoryPanel(snapshot: staged, nextLength: s.session.nextLength, onSpotlight: () => setState(() => _view = _View.spotlight)),
         MainPanel.stack: (context) => _bottomRightPanel(context, staged),
       },
     );
@@ -464,6 +530,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       values: _BottomRight.values,
       selected: _bottomRight,
       label: (v) => v == _BottomRight.stack ? 'Stack' : (_screenUnseen ? 'Screen •' : 'Screen'),
+      guideId: (v) => v == _BottomRight.stack ? 'Stack' : 'Screen',
       onChanged: (v) => setState(() {
         _bottomRight = v;
         if (v == _BottomRight.screen) _screenUnseen = false;
@@ -471,7 +538,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
     );
     return _bottomRight == _BottomRight.stack
         ? StackPanel(snapshot: snapshot, action: toggle)
-        : TextScreenPanel(snapshot: snapshot, action: toggle);
+        : TextScreenPanel(snapshot: snapshot, action: toggle, zoom: _screenZoom, onZoom: (zoom) => setState(() => _screenZoom = zoom));
   }
 
   Widget _left(BuildContext context, LensSnapshot snapshot) {
@@ -482,7 +549,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       children: [
         LensButton(
           label: _editing ? 'Done' : 'Edit',
-          shortcut: _editing ? 'F5' : 'E',
+          shortcut: _editing ? 'Ctrl+E' : 'E',
           compact: true,
           selected: _editing,
           onPressed: _editing ? _assembleAndLoad : () => setState(() => _editing = true),
@@ -495,10 +562,13 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           onSelected: _loadExample,
           itemBuilder: (context) => [
             for (final name in s.workspace.exampleNames)
-              PopupMenuItem(
-                value: name,
-                child: Text(name, style: t.mono(16)),
-              ),
+              if (!name.startsWith('386_') || s.settings.settings.cpuModel == CpuModel.i80386)
+                PopupMenuItem(
+                  value: name,
+                  child: GuideControls.targets(context, 'example:$name')
+                      ? GuideHighlight(child: Text(name, style: t.mono(16)))
+                      : Text(name, style: t.mono(16)),
+                ),
           ],
           child: IgnorePointer(
             child: LensButton(label: 'Examples', compact: true, onPressed: () {}),
@@ -514,6 +584,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         onToggleBreakpoint: s.session.toggleBreakpoint,
         trailing: tools,
         codeZoom: s.settings.settings.codeZoom,
+        codeWeight: s.settings.settings.editorFontWeight.weight,
         onCodeZoom: (v) => s.settings.update((x) => x.copyWith(codeZoom: v)),
       );
     }
@@ -541,12 +612,17 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               type: MaterialType.transparency,
               child: LensTheme(
                 // The editor follows the source panel's own code size (A− / A+).
-                data: t.copyWith(scale: t.scale * s.settings.settings.codeZoom),
+                data: t.copyWith(scale: t.scale * s.settings.settings.codeZoom, codeWeight: s.settings.settings.editorFontWeight.weight),
                 child: CodeEditor(
+                  is386: s.settings.settings.cpuModel == CpuModel.i80386,
                   text: s.workspace.document.text,
                   revision: s.workspace.revision,
                   diagnostics: s.workspace.diagnostics,
-                  onChanged: s.workspace.edit,
+                  onChanged: (text) {
+                    if (text == s.workspace.document.text) return;
+                    s.workspace.edit(text);
+                    GuideControls.report(context, 'edit text');
+                  },
                 ),
               ),
             ),

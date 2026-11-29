@@ -156,6 +156,7 @@ final class Assembly {
     required this.codeSize,
     required this.options,
     this.warnings = const [],
+    this.model = CpuModel.i8086,
   });
 
   final ProgramFormat format;
@@ -173,6 +174,7 @@ final class Assembly {
   /// Bytes of code+data in the program (without the EXE header).
   final int codeSize;
   final BuildOptions options;
+  final CpuModel model;
   final List<AsmDiagnostic> warnings;
 
   /// The image as `emu_core` expects it.

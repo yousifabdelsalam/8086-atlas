@@ -24,6 +24,7 @@ final class SessionController extends ChangeNotifier {
   Duration _last = Duration.zero;
   double _budget = 0;
   String? _message;
+  static const _sourceCompleted = 'End of program. The last source instruction completed.';
 
   /// Safety cap for Step Over and Run bursts in one frame.
   static const _maxStepsPerFrame = 5000;
@@ -31,10 +32,10 @@ final class SessionController extends ChangeNotifier {
   bool get running => _running;
   bool get loaded => _session.loaded;
   double get stepsPerSecond => _stepsPerSecond;
-  String? get message => _message;
+  String? get message => snapshot.status.state == MachineState.completed ? _sourceCompleted : _message;
 
   /// The message is a stop or warning (shown in amber), not a success.
-  bool get messageIsNotice => _notice;
+  bool get messageIsNotice => snapshot.status.state != MachineState.completed && _notice;
   bool _notice = false;
   LensSnapshot get snapshot => _session.snapshot;
   DataPathPlan? get pathPlan => _session.pathPlan;
@@ -54,10 +55,10 @@ final class SessionController extends ChangeNotifier {
     return r;
   }
 
-  void showFailed({required String fileName, required String source, required int errors}) {
+  void showFailed({required String fileName, required String source, required int errors, CpuModel model = CpuModel.i8086}) {
     pause();
-    _session.showFailed(fileName: fileName, source: source, errors: errors);
-    _message = '$errors error${errors == 1 ? '' : 's'}: fix them in the editor (F5 to retry)';
+    _session.showFailed(fileName: fileName, source: source, errors: errors, model: model);
+    _message = '$errors error${errors == 1 ? '' : 's'}: fix them in the editor (Ctrl+E to retry)';
     notifyListeners();
   }
 
@@ -73,8 +74,10 @@ final class SessionController extends ChangeNotifier {
     _notice = false;
     switch (outcome) {
       case StepExecuted():
-        _message = switch (_session.snapshot.status.state) {
-          MachineState.terminated => 'Program ended (exit code ${_session.snapshot.status.exitCode})',
+        final status = _session.snapshot.status;
+        _notice = status.state == MachineState.faulted;
+        _message = switch (status.state) {
+          MachineState.terminated => 'Program ended (exit code ${status.exitCode})',
           MachineState.halted => 'HLT: the CPU stopped',
           MachineState.faulted => _session.snapshot.status.message,
           _ => null,
@@ -84,6 +87,10 @@ final class SessionController extends ChangeNotifier {
         _message = 'Waiting for a key: type it now';
         return false;
       case StepStopped(:final status):
+        if (status.state == MachineState.completed) {
+          _message = null;
+          return false;
+        }
         _notice = true;
         _message = status.state == MachineState.faulted && status.message != null
             ? status.message

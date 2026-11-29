@@ -57,7 +57,7 @@ final class MachineSession implements EmulatorSession {
   @override
   Result<LoadedProgram> load(Assembly assembly, {required String fileName, required String source}) {
     final devices = [for (final name in assembly.options.devices) ?DeviceCatalog.create(name)];
-    _machine = Machine(logger: _logger.child('emu'), devices: devices, config: _config);
+    _machine = Machine(logger: _logger.child('emu'), devices: devices, config: _config, model: assembly.model);
     final result = _machine.load(assembly.toProgramImage());
     switch (result) {
       case Err(:final failure):
@@ -87,7 +87,7 @@ final class MachineSession implements EmulatorSession {
   /// Runs a copy of the program without input to count its steps and to
   /// collect the journey cards of steps not yet run ("LATER").
   int? _dryRun(Assembly assembly) {
-    final probe = Machine(config: const MachineConfig(traceRetention: 1));
+    final probe = Machine(config: const MachineConfig(traceRetention: 1), model: assembly.model);
     final cards = <JourneyEntry>[];
     _plannedJourney = cards;
     if (probe.load(assembly.toProgramImage()).isErr) return null;
@@ -135,8 +135,8 @@ final class MachineSession implements EmulatorSession {
   }
 
   @override
-  void showFailed({required String fileName, required String source, required int errors}) {
-    _machine = Machine(logger: _logger.child('emu'), config: _config);
+  void showFailed({required String fileName, required String source, required int errors, CpuModel model = CpuModel.i8086}) {
+    _machine = Machine(logger: _logger.child('emu'), config: _config, model: model);
     _program = ProgramInfoMapper.failed(fileName, source, errors);
     _explainer = const Explainer();
     _planner = const DataPathPlanner();
@@ -163,30 +163,36 @@ final class MachineSession implements EmulatorSession {
     return cs == BiosLayout.stubSegment;
   }
 
+  MachineStatus _reportedStatus(RegisterSnapshot registers) {
+    final status = _machine.status;
+    final cs = registers.seg(SegReg.cs);
+    final ip = registers.ip;
+    if (!_loaded || status.state != MachineState.ready || _canExecuteAt(cs, ip)) return status;
+
+    final last = _machine.lastTrace;
+    if (last != null && last.csBefore == cs && last.decoded.nextOffset == ip &&
+        (last.flow?.taken != true || last.service != null)) {
+      return MachineStatus.completed;
+    }
+    return MachineStatus.faulted('Execution stopped at ${Fmt.segOff(cs, ip)}. This address is outside the assembled code.');
+  }
+
   @override
   StepOutcome step() {
     if (!_loaded) return StepStopped(_machine.status);
-    final r = _machine.registers;
-    if (_machine.status.state == MachineState.ready && !_canExecuteAt(r.seg(SegReg.cs), r.ip)) {
-      final next = _machine.peekNext().text;
-      final message =
-          'End of program: the last instruction has run. There is no RET, so the CPU would carry on into '
-          '${Fmt.segOff(r.seg(SegReg.cs), r.ip)} and run whatever is there ($next). End programs with RET (COM) '
-          'or MOV AH, 4Ch then INT 21h.';
-      // A teaching moment, not an error: logged once per program.
-      if (!_endLogged) {
-        _endLogged = true;
-        _logger.log(
-          LogLevel.info,
-          message,
-          failureCode: 'emu.ran_off_end',
-          category: FailureCategory.emulator,
-          context: {'step': _machine.stepIndex},
-        );
-      }
-      return StepStopped(MachineStatus.faulted(message));
-    }
+    final status = _reportedStatus(_machine.registers);
+    if (status.isFinal) return StepStopped(status);
     final o = _machine.step();
+    if (!_endLogged && o is StepExecuted && _reportedStatus(_machine.registers) == MachineStatus.completed) {
+      _endLogged = true;
+      _logger.log(
+        LogLevel.info,
+        'End of program. The last source instruction completed.',
+        failureCode: 'emu.ran_off_end',
+        category: FailureCategory.emulator,
+        context: {'step': _machine.stepIndex},
+      );
+    }
     _invalidate();
     return o;
   }
@@ -200,6 +206,10 @@ final class MachineSession implements EmulatorSession {
 
   @override
   int seek(int step) {
+    if (step > _machine.stepIndex) {
+      while (_machine.stepIndex < step && this.step() is StepExecuted) {}
+      return _machine.stepIndex;
+    }
     final reached = _machine.seek(step);
     _invalidate();
     return reached;
@@ -224,10 +234,13 @@ final class MachineSession implements EmulatorSession {
   }
 
   @override
-  int get nextLength => _loaded ? _machine.peekNext().length : 1;
+  int get nextLength => _nextInstruction?.length ?? 0;
 
   @override
-  Mnemonic? get nextMnemonic => _loaded ? _machine.peekNext().mnemonic : null;
+  Mnemonic? get nextMnemonic => _nextInstruction?.mnemonic;
+
+  DecodedInstruction? get _nextInstruction =>
+      _loaded && !_reportedStatus(_machine.registers).isFinal ? _machine.peekNext() : null;
 
   @override
   int? get nextLine {
@@ -250,19 +263,20 @@ final class MachineSession implements EmulatorSession {
       _explained = trace == null ? null : _explain(trace);
     }
     final regs = _machine.registers;
+    final status = _reportedStatus(regs);
     return LensSnapshot(
       program: _program,
       registers: regs,
       memory: _machine.memory,
-      status: _machine.status,
+      status: status,
       stepIndex: _machine.stepIndex,
       totalSteps: _total,
       trace: trace,
       insight: _explained?.$1,
       plan: _explained?.$2,
-      nextInstruction: _loaded && !_machine.status.isFinal ? _machine.peekNext().text : null,
+      nextInstruction: _loaded && !status.isFinal ? _machine.peekNext().text : null,
       ranLine: trace == null ? null : _program.lineOf?.call(trace.csBefore, trace.ipBefore),
-      nextLine: _loaded && !_machine.status.isFinal ? nextLine : null,
+      nextLine: _loaded && !status.isFinal ? nextLine : null,
       breakpoints: Set.unmodifiable(_breakpoints),
       revision: _revision,
       stackNotes: _stackNotes(regs),
@@ -286,8 +300,10 @@ final class MachineSession implements EmulatorSession {
       final ops = trace?.stack?.ops;
       if (trace == null || ops == null) continue;
       for (final op in ops.reversed) {
-        if (op.isPush && wanted.remove(op.spAfter)) {
-          notes[op.spAfter] = StackNote(instruction: trace.decoded.text, reason: op.reason, step: i);
+        if (!op.isPush) continue;
+        for (var byte = 0; byte < op.size; byte += 2) {
+          final offset = (op.spAfter + byte) & 0xFFFF;
+          if (wanted.remove(offset)) notes[offset] = StackNote(instruction: trace.decoded.text, reason: op.reason, step: i);
         }
       }
     }

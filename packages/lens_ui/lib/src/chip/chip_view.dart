@@ -210,7 +210,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     ),
                   ),
                 ),
-                _frame(ChipLayout.processor, '8086 MICROPROCESSOR', legend: true),
+                _frame(ChipLayout.processor, widget.snapshot.is386 ? '80386 REAL MODE' : '8086 MICROPROCESSOR', legend: true),
                 _frame(ChipLayout.memory, 'MEMORY'),
                 _control(step),
                 for (final n in const [
@@ -241,7 +241,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                   ),
                 _caption(const Offset(60, 170), 'GENERAL REGISTERS'),
                 _caption(const Offset(60, 604), 'SEGMENT REGISTERS & IP'),
-                _caption(const Offset(760, 344), 'INTERNAL DATA BUS · 16 BIT'),
+                _caption(const Offset(760, 344), widget.snapshot.is386 ? 'INTERNAL DATA BUS · 32 BIT' : 'INTERNAL DATA BUS · 16 BIT'),
                 _alu(active.contains(DataNode.alu)),
                 _flags(active.contains(DataNode.flags)),
                 _adder(step, active.contains(DataNode.adder)),
@@ -468,6 +468,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final changed = widget.snapshot.changed;
     final reg = CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
     final was = changed[reg];
+    final wide = widget.snapshot.hasExtendedValue(reg);
+    final value = wide ? Fmt.dword(widget.snapshot.registerValue(reg)) : Fmt.seg(_value(n));
     final border = feed ? _c.amber : (source || target || active ? _c.green : _c.border);
     final tag = source ? 'SOURCE' : (target ? 'RECEIVING' : (feed ? 'ADDRESS' : null));
     return _box(
@@ -480,7 +482,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         children: [
           Row(
             children: [
-              Text(n.name.toUpperCase(), style: _m(small ? 22 : 24)),
+              Text(widget.snapshot.registerLabel(reg), style: _m(small ? 22 : 24)),
               const SizedBox(width: 6),
               if (!small && tag == null)
                 Flexible(
@@ -509,11 +511,11 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text(Fmt.seg(_value(n)), style: _m(small ? 30 : 38, weight: FontWeight.w700).copyWith(height: 1.1)),
+                Text(value, style: _m(small ? 30 : 38, weight: FontWeight.w700).copyWith(height: 1.1)),
                 if (was != null && was.changed && !small) ...[
                   const SizedBox(width: 8),
                   Text(
-                    'was ${Fmt.seg(was.oldValue)}',
+                    'was ${was.part == RegPart.doubleword ? Fmt.dword(was.oldValue) : Fmt.seg(was.oldValue)}',
                     style: _t(14, weight: FontWeight.w600, color: _c.green),
                   ),
                 ],
@@ -541,11 +543,10 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         children: [
           Text('ALU${alu == null ? ' · idle' : ' · ${alu.mnemonic.text}'}', style: _m(22)),
           const Spacer(),
-          Text(
-            alu == null
-                ? 'no arithmetic this step'
-                : '${Fmt.sized(alu.a, alu.width)} · ${Fmt.sized(alu.b, alu.width)} → ${Fmt.sized(alu.result, alu.width)}',
-            style: _m(16, weight: FontWeight.w500),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(_aluSummary(alu), style: _m(16, weight: FontWeight.w500)),
           ),
           Text(
             set.isEmpty ? 'flags unchanged' : 'flags: ${set.join(' · ')}',
@@ -555,6 +556,18 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         ],
       ),
     );
+  }
+
+  String _aluSummary(AluOp? alu) {
+    if (alu == null) return 'no arithmetic this step';
+    final width = alu.width;
+    final low = Fmt.sized(alu.result, width);
+    final upper = alu.upper ?? 0;
+    return switch (alu.mnemonic) {
+      Mnemonic.mul || Mnemonic.imul => 'Product ${Fmt.pair(upper, alu.result, width)}',
+      Mnemonic.div || Mnemonic.idiv => 'Q $low · R ${Fmt.sized(upper, width)}',
+      _ => '${Fmt.sized(alu.a, width)} · ${Fmt.sized(alu.b, width)} → $low',
+    };
   }
 
   Widget _flags(bool active) => _box(
@@ -706,6 +719,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final sp = widget.snapshot.registers.get16(Reg16.sp);
     final offsets = _stackOffsets();
     final flow = step?.flows.where((f) => f.to == DataNode.stack && f.kind == StreamKind.data).firstOrNull;
+    final stackOp = widget.snapshot.trace?.stack?.ops.firstOrNull;
     final before = widget.snapshot.staged(registers: true, memory: false, flags: true).memory;
     return Stack(
       children: [
@@ -721,7 +735,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
           Builder(
             builder: (context) {
               final r = ChipLayout.stackRow(i);
-              final receiving = receivingY != null && r.center.dy == receivingY;
+              final secondWord = stackOp?.size == 4 && offsets[i] == ((stackOp!.spAfter + 2) & 0xFFFF);
+              final receiving = receivingY != null && (r.center.dy == receivingY || secondWord);
               final isSp = offsets[i] == sp;
               final value = widget.snapshot.memory.read16(ss, offsets[i]);
               return Positioned.fromRect(

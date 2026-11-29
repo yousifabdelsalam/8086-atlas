@@ -18,6 +18,7 @@ final class TraceRecorder {
   int? effectiveAddress;
   AluOp? alu;
   ControlFlow? flow;
+  String? testedCondition;
   ServiceCall? service;
   RepeatInfo? repeat;
   int stackRelease = 0;
@@ -47,12 +48,10 @@ final class TraceRecorder {
     for (var i = 0; i < regWrites.length; i++) {
       final w = regWrites[i];
       if (w.register == register) {
-        regWrites[i] = RegWrite(
-          register,
-          w.part == part ? part : RegPart.full,
-          w.oldValue,
-          newValue,
-        );
+        final wide = part == RegPart.doubleword || w.part == RegPart.doubleword;
+        final old = wide && w.part != RegPart.doubleword ? (oldValue & 0xFFFF0000) | w.oldValue : w.oldValue;
+        final next = wide && part != RegPart.doubleword ? (w.newValue & 0xFFFF0000) | newValue : newValue;
+        regWrites[i] = RegWrite(register, wide ? RegPart.doubleword : (w.part == part ? part : RegPart.full), old, next);
         return;
       }
     }
@@ -97,6 +96,7 @@ final class TraceRecorder {
           ? null
           : StackEffect(List.unmodifiable(stackOps), extraRelease: stackRelease),
       flow: flow,
+      testedCondition: testedCondition,
       screen: screen,
       service: service,
       repeat: repeat,

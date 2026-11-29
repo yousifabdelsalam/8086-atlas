@@ -1,4 +1,4 @@
-# Lens86 browser version: a tiny local web server and launcher.
+# 8086 Atlas browser version: a tiny local web server and launcher.
 #
 # Written for Windows PowerShell 2.0 (what Windows 7 SP1 ships with): no
 # installation, no administrator rights, nothing outside this folder.
@@ -12,7 +12,7 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Definition
 $root = Join-Path $here 'app'
 if (-not (Test-Path (Join-Path $root 'index.html'))) {
-  Write-Host "The 'app' folder is missing next to this script. Unzip the whole Lens86 folder again."
+  Write-Host "The 'app' folder is missing next to this script. Unzip the whole 8086 Atlas folder again."
   Read-Host 'Press Enter to close'
   exit 1
 }
@@ -36,16 +36,16 @@ for ($p = $Port; $p -lt $Port + 20; $p++) {
   } catch { }
 }
 if ($listener -eq $null) {
-  Write-Host 'No free port was found for Lens86.'
+  Write-Host 'No free port was found for 8086 Atlas.'
   Read-Host 'Press Enter to close'
   exit 1
 }
 
 $url = "http://127.0.0.1:$Port/"
-$Host.UI.RawUI.WindowTitle = 'Lens86 - keep this window open'
+$Host.UI.RawUI.WindowTitle = '8086 Atlas - keep this window open'
 Write-Host ''
-Write-Host "  Lens86 is running at $url"
-Write-Host '  Keep this window open while you teach. Close it to stop Lens86.'
+Write-Host "  8086 Atlas is running at $url"
+Write-Host '  Keep this window open while you teach. Close it to stop 8086 Atlas.'
 Write-Host ''
 
 # Use the browser supplied in the "browser" folder if there is one (it keeps
@@ -81,16 +81,17 @@ try {
       )
       [System.IO.File]::WriteAllLines((Join-Path $store 'user.js'), $prefs)
     }
-    $browserExe = $firefox
     $browser = [System.Diagnostics.Process]::Start($firefox, "-no-remote -profile `"$store`" -url $url")
+    $browserExe = $firefox
   } elseif (Test-Path $chrome) {
     $store = Join-Path $data 'chrome-profile'
-    $browserExe = $chrome
     $browser = [System.Diagnostics.Process]::Start($chrome, "--user-data-dir=`"$store`" --no-first-run --no-default-browser-check --app=$url")
+    $browserExe = $chrome
   } else {
     [System.Diagnostics.Process]::Start($url) | Out-Null
   }
 } catch {
+  Write-Host "  Browser startup error: $($_.Exception.Message)"
   Write-Host "  The browser did not start by itself. Open this address in a browser: $url"
 }
 
@@ -107,7 +108,7 @@ function Get-Reply([string]$requestLine) {
     # and keep it in data\start-log.txt for later.
     $note = [System.Uri]::UnescapeDataString($parts[1].Substring(10)).Replace('?', ': ')
     $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '  ' + $note
-    if ($note.StartsWith('ready')) { Write-Host "  OK - Lens86 $note" } else { Write-Host "  PROBLEM - $note" }
+    if ($note.StartsWith('ready')) { Write-Host "  OK - 8086 Atlas $note" } else { Write-Host "  PROBLEM - $note" }
     try {
       if (-not (Test-Path $data)) { New-Item -ItemType Directory -Path $data | Out-Null }
       Add-Content -Path (Join-Path $data 'start-log.txt') -Value $line

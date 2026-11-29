@@ -49,7 +49,7 @@ final class RegistersPanel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _caption(t, 'GENERAL PURPOSE — 16-bit, split into High / Low bytes'),
+                _caption(t, snapshot.is386 ? 'GENERAL PURPOSE — 32-bit with byte and word aliases' : 'GENERAL PURPOSE — 16-bit, split into High / Low bytes'),
                 Row(
                   children: [
                     Expanded(child: _general(context, CpuRegister.ax)),
@@ -119,7 +119,7 @@ final class RegistersPanel extends StatelessWidget {
         width: t.emphasis,
         background: p.changedTint,
         chip: LensChip(
-          'CHANGED · was ${Fmt.seg(changed.oldValue)}',
+          'CHANGED · was ${changed.part == RegPart.doubleword ? Fmt.dword(changed.oldValue) : Fmt.seg(changed.oldValue)}',
           color: p.changed,
           background: p.panel.withValues(alpha: 0.7),
           maxLines: 2,
@@ -177,7 +177,7 @@ final class RegistersPanel extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(r.label, style: t.mono(26, weight: FontWeight.w700)),
+                Text(snapshot.registerLabel(r), style: t.mono(26, weight: FontWeight.w700)),
                 SizedBox(width: t.px(8)),
                 Flexible(
                   child: Text(
@@ -205,7 +205,7 @@ final class RegistersPanel extends StatelessWidget {
             ),
             SizedBox(height: t.px(4)),
             Text(
-              'dec $value · ${_binary(value)}',
+              snapshot.is386 ? '${Fmt.dword(snapshot.registerValue(r))}h · ${snapshot.registerValue(r)}' : 'dec $value · ${_binary(value)}',
               style: t.mono(14, color: p.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -240,7 +240,7 @@ final class RegistersPanel extends StatelessWidget {
           children: [
             Row(
               children: [
-                Text(r.label, style: t.mono(22, weight: FontWeight.w700)),
+                Text(snapshot.registerLabel(r), style: t.mono(22, weight: FontWeight.w700)),
                 SizedBox(width: t.px(6)),
                 Flexible(
                   child: Text(
@@ -252,8 +252,8 @@ final class RegistersPanel extends StatelessWidget {
               ],
             ),
             Text(
-              Fmt.seg(snapshot.registers[r]),
-              style: t.mono(compact ? 24 : 28, weight: FontWeight.w700, color: isSp ? p.stack : null),
+              snapshot.is386 ? Fmt.dword(snapshot.registerValue(r)) : Fmt.seg(snapshot.registers[r]),
+              style: t.mono(snapshot.is386 ? 20 : (compact ? 24 : 28), weight: FontWeight.w700, color: isSp ? p.stack : null),
             ),
           ],
         ),

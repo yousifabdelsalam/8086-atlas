@@ -4,6 +4,7 @@ import 'instruction.dart';
 import 'ops/arithmetic_ops.dart';
 import 'ops/control_ops.dart';
 import 'ops/transfer_ops.dart';
+import 'registers.dart';
 
 /// The 8086 executor: dispatches a decoded instruction to its family.
 ///
@@ -64,7 +65,7 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
             Mnemonic.setmo ||
             Mnemonic.sar:
         execShift();
-      case Mnemonic.mov:
+      case Mnemonic.mov || Mnemonic.movsx || Mnemonic.movzx:
         execMov();
       case Mnemonic.xchg:
         execXchg();
@@ -122,6 +123,8 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
         execInto();
       case Mnemonic.jcc:
         execJcc();
+      case Mnemonic.setcc:
+        execSetcc();
       case Mnemonic.loop ||
             Mnemonic.loope ||
             Mnemonic.loopne ||
@@ -144,6 +147,11 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
       case Mnemonic.nop || Mnemonic.wait:
         break;
       case Mnemonic.undefined:
+        if (regs.model == CpuModel.i80386) {
+          nextIp = ins.offset;
+          fault('cpu.unsupported_386_opcode', 'Instruction ${ins.bytes.map((b) => hexText(b, pad: 2)).join(' ')} is outside the supported 80386 real-mode subset.');
+          break;
+        }
         rec.notices.add(EmuNotice(
           NoticeLevel.warning,
           'cpu.undefined_opcode',

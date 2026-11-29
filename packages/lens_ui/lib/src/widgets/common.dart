@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../theme/lens_theme.dart';
+import 'guide_controls.dart';
 
 /// A docked panel: white card, 1.5 px border, title row.
 final class LensPanel extends StatelessWidget {
@@ -117,6 +118,7 @@ final class LensButton extends StatefulWidget {
     this.selected = false,
     this.compact = false,
     this.tooltip,
+    this.guideId,
   });
 
   final String label;
@@ -130,6 +132,7 @@ final class LensButton extends StatefulWidget {
   final bool selected;
   final bool compact;
   final String? tooltip;
+  final String? guideId;
 
   @override
   State<LensButton> createState() => _LensButtonState();
@@ -143,6 +146,7 @@ final class _LensButtonState extends State<LensButton> {
     final t = LensTheme.of(context);
     final p = t.palette;
     final enabled = widget.onPressed != null;
+    final guideId = widget.guideId ?? widget.label;
     final Color bg;
     final Color fg;
     final Color border;
@@ -183,7 +187,7 @@ final class _LensButtonState extends State<LensButton> {
       onEnter: (_) => setState(() => _hover = true),
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
-        onTap: widget.onPressed,
+        onTap: enabled ? () => GuideControls.activate(context, guideId, widget.onPressed!) : null,
         child: Opacity(
           opacity: enabled ? 1 : 0.45,
           child: Container(
@@ -198,7 +202,7 @@ final class _LensButtonState extends State<LensButton> {
         ),
       ),
     );
-    return Semantics(button: true, enabled: enabled, label: widget.label, child: button);
+    return Semantics(button: true, enabled: enabled, label: widget.label, child: GuideControls.mark(context, guideId, button));
   }
 }
 
@@ -211,6 +215,7 @@ final class LensSegmented<T> extends StatelessWidget {
     required this.label,
     required this.onChanged,
     this.dark = false,
+    this.guideId,
   });
 
   final List<T> values;
@@ -218,6 +223,7 @@ final class LensSegmented<T> extends StatelessWidget {
   final String Function(T) label;
   final ValueChanged<T> onChanged;
   final bool dark;
+  final String Function(T)? guideId;
 
   @override
   Widget build(BuildContext context) {
@@ -234,22 +240,26 @@ final class LensSegmented<T> extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           for (final v in values)
-            GestureDetector(
-              onTap: () => onChanged(v),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Container(
-                  padding: EdgeInsets.symmetric(horizontal: t.px(12), vertical: t.px(6)),
-                  decoration: BoxDecoration(
-                    color: v == selected ? (dark ? const Color(0xFFFFFFFF) : p.ink) : null,
-                    borderRadius: BorderRadius.circular(t.px(7)),
-                  ),
-                  child: Text(
-                    label(v),
-                    style: t.sans(
-                      16,
-                      weight: FontWeight.w600,
-                      color: v == selected ? (dark ? p.topBar : p.panel) : (dark ? const Color(0xFFE9EDF3) : p.ink),
+            GuideControls.mark(
+              context,
+              guideId?.call(v) ?? label(v),
+              GestureDetector(
+                onTap: () => GuideControls.activate(context, guideId?.call(v) ?? label(v), () => onChanged(v)),
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  child: Container(
+                    padding: EdgeInsets.symmetric(horizontal: t.px(12), vertical: t.px(6)),
+                    decoration: BoxDecoration(
+                      color: v == selected ? (dark ? const Color(0xFFFFFFFF) : p.ink) : null,
+                      borderRadius: BorderRadius.circular(t.px(7)),
+                    ),
+                    child: Text(
+                      label(v),
+                      style: t.sans(
+                        16,
+                        weight: FontWeight.w600,
+                        color: v == selected ? (dark ? p.topBar : p.panel) : (dark ? const Color(0xFFE9EDF3) : p.ink),
+                      ),
                     ),
                   ),
                 ),

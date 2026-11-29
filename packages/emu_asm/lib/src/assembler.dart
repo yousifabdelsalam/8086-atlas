@@ -17,7 +17,9 @@ import 'symbols.dart';
 /// Never throws: every problem, including internal bugs, comes back as an
 /// [AsmDiagnostic] inside the [AsmOutput].
 final class Assembler {
-  const Assembler({this.includes = const NoIncludes()});
+  const Assembler({this.includes = const NoIncludes(), this.model = CpuModel.i8086});
+
+  final CpuModel model;
 
   final IncludeResolver includes;
 
@@ -31,7 +33,7 @@ final class Assembler {
       final longJcc = <int>{};
       Map<String, int> layout = const {};
       for (var iteration = 0; iteration < _maxIterations; iteration++) {
-        final run = _Run(lines, settings, longJcc, layout);
+        final run = _Run(lines, settings, longJcc, layout, model);
         run.execute();
         if (run.needLong.isNotEmpty) {
           longJcc.addAll(run.needLong);
@@ -144,7 +146,7 @@ final class _Settings {
 enum _Mode { size, resolve, emit }
 
 final class _Run implements ExprContext {
-  _Run(this._lines, this._settings, this._longJcc, this._previousLayout)
+  _Run(this._lines, this._settings, this._longJcc, this._previousLayout, this.model)
       : _choices = List.generate(_lines.length, (_) => Choices()),
         _sizes = List.filled(_lines.length, 0);
 
@@ -156,6 +158,7 @@ final class _Run implements ExprContext {
   final Map<String, int> _previousLayout;
   final List<Choices> _choices;
   final List<int> _sizes;
+  final CpuModel model;
   final Encoder _encoder = const Encoder();
 
   @override
@@ -229,16 +232,14 @@ final class _Run implements ExprContext {
     _checkProgramEnd();
   }
 
-  /// A program whose last instruction is not RET/INT/JMP/HLT keeps running
-  /// into whatever bytes follow (often 00 00 = ADD [BX+SI], AL).
+  /// Remind students when the source has no explicit CPU or DOS exit.
   void _checkProgramEnd() {
     final last = _lastInstruction;
     if (last == null || _endings.contains(last.$1)) return;
     _warn(
       last.$2,
       'asm.no_program_end',
-      'The program has no ending: after this line the CPU keeps running '
-          'whatever bytes come next.',
+      'The assembled code ends here without an explicit exit instruction.',
       hint: _settings.format == ProgramFormat.exe
           ? 'End it with MOV AH, 4Ch then INT 21h.'
           : 'End it with RET (or MOV AH, 4Ch then INT 21h).',
@@ -753,6 +754,7 @@ final class _Run implements ExprContext {
       inFarProc: _procs.isNotEmpty && _procs.last.far,
       longJcc: _longJcc.contains(index),
       operandTexts: texts,
+      model: model,
     );
     final encoded = _encoder.encode(upper, operands, ctx);
     if (_mode == _Mode.emit) _lastInstruction = (upper, sl);
@@ -787,7 +789,7 @@ final class _Run implements ExprContext {
         );
       }
     }
-    return OperandParser.parse(tokens, this);
+    return OperandParser.parse(tokens, this, model: model);
   }
 
   AsmError _unknownMnemonic(Token m, List<Token> t) {
@@ -921,6 +923,7 @@ final class _Run implements ExprContext {
         ],
         codeSize: image.length,
         options: _settings.options,
+        model: model,
         warnings: diagnostics.where((d) => !d.isError).toList(),
       );
     }
@@ -988,6 +991,7 @@ final class _Run implements ExprContext {
       ],
       codeSize: total,
       options: _settings.options,
+      model: model,
       warnings: diagnostics.where((d) => !d.isError).toList(),
     );
   }

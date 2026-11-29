@@ -4,8 +4,7 @@ import 'package:lens_ui/lens_ui.dart';
 
 import '../domain/app_settings.dart';
 
-/// Holds the current settings, saves every change, and tracks whether Lite
-/// mode is active right now (manual or automatic).
+/// Holds preferences and the in-progress layout while the canvas is unlocked.
 final class SettingsController extends ChangeNotifier {
   SettingsController(this._repository, this._logger);
 
@@ -13,6 +12,9 @@ final class SettingsController extends ChangeNotifier {
   final Logger _logger;
 
   AppSettings _settings = const AppSettings();
+  AppSettings _savedLayout = const AppSettings();
+  final _layoutUndo = <AppSettings>[];
+  final _layoutRedo = <AppSettings>[];
   bool _autoLite = false;
 
   AppSettings get settings => _settings;
@@ -30,21 +32,65 @@ final class SettingsController extends ChangeNotifier {
       case Err(:final failure):
         _logger.failure(failure);
     }
+    _savedLayout = _settings;
+    _clearLayoutHistory();
     notifyListeners();
   }
 
   void update(AppSettings Function(AppSettings) change) {
     final next = change(_settings);
     if (next == _settings) return;
+    if (next.layoutLocked != _settings.layoutLocked) {
+      _clearLayoutHistory();
+      _savedLayout = next;
+    } else if (!_sameLayout(next, _settings)) {
+      if (next.layoutLocked) {
+        _savedLayout = next;
+      } else {
+        _layoutUndo.add(_settings);
+        _layoutRedo.clear();
+      }
+    }
     _settings = next;
     notifyListeners();
     _scheduleSave();
   }
 
-  /// One write at a time: changes that arrive while a write is running (a
-  /// drag sends dozens per second) are folded into one more write of the
-  /// latest settings. Two writes racing on the same temporary file is what
-  /// produced "file is being used by another process".
+  void undoLayout() => _restoreLayout(_layoutUndo, _layoutRedo);
+  void redoLayout() => _restoreLayout(_layoutRedo, _layoutUndo);
+
+  void finishLayoutEditing({required bool save}) {
+    if (_settings.layoutLocked) return;
+    update((s) => (save ? s : _withLayout(s, _savedLayout)).copyWith(layoutLocked: true));
+  }
+
+  void _restoreLayout(List<AppSettings> from, List<AppSettings> to) {
+    if (_settings.layoutLocked || from.isEmpty) return;
+    to.add(_settings);
+    _settings = _withLayout(_settings, from.removeLast());
+    notifyListeners();
+  }
+
+  void _clearLayoutHistory() {
+    _layoutUndo.clear();
+    _layoutRedo.clear();
+  }
+
+  static AppSettings _withLayout(AppSettings settings, AppSettings layout) => settings.copyWith(
+    hiddenPanels: layout.hiddenPanels,
+    panelRects: layout.panelRects,
+    panelZoom: layout.panelZoom,
+    autoArrange: layout.autoArrange,
+  );
+
+  static bool _sameLayout(AppSettings a, AppSettings b) =>
+      setEquals(a.hiddenPanels, b.hiddenPanels) &&
+      mapEquals(a.panelRects, b.panelRects) &&
+      listEquals(a.panelRects.keys.toList(), b.panelRects.keys.toList()) &&
+      mapEquals(a.panelZoom, b.panelZoom) &&
+      a.autoArrange == b.autoArrange;
+
+  /// Serialize writes because the repository uses a shared temporary file.
   bool _saving = false;
   bool _dirty = false;
 
@@ -64,7 +110,8 @@ final class SettingsController extends ChangeNotifier {
     _saving = true;
     while (_dirty) {
       _dirty = false;
-      if (await _repository.save(_settings) case Err(:final failure)) _logger.failure(failure);
+      final preferences = _settings.layoutLocked ? _settings : _withLayout(_settings, _savedLayout);
+      if (await _repository.save(preferences) case Err(:final failure)) _logger.failure(failure);
     }
     _saving = false;
   }

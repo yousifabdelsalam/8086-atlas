@@ -192,5 +192,10 @@ table_end:
     test('number formats', () {
       expect(bytesOf('DB 0Ah, 1010b, 12o, 10, 10d, 0x0A'), [10, 10, 10, 10, 10, 10]);
     });
+
+    test('lecture shorthand allows alphabetic hex and compact size modifiers', () {
+      expect(bytesOf('MOV AL, D6H\nDIV BYTEPTR[BP]\nMOV CL, A3H\nA3H EQU 5'),
+          [0xB0, 0xD6, 0xF6, 0x76, 0, 0xB1, 5]);
+    });
   });
 }

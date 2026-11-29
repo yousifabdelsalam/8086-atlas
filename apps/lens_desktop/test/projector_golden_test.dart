@@ -4,7 +4,6 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
 import 'package:lens_desktop/core/di/app_scope.dart';
-import 'package:lens_desktop/features/settings/domain/app_settings.dart';
 import 'package:lens_ui/lens_ui.dart';
 
 import 'support/test_app.dart';
@@ -28,7 +27,7 @@ void main() {
       final doc = services.workspace.document;
       services.session.load(assembly!, fileName: doc.name, source: doc.text);
     });
-    await tester.pumpWidget(LensDesktopApp(services: services));
+    await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     for (var i = 0; i < 4; i++) {
       services.session.step();
     }
@@ -44,13 +43,10 @@ void main() {
     expect(find.text('NEXT ▸ IP'), findsOneWidget);
     expect(find.textContaining('CHANGED · was 0000'), findsOneWidget);
     expect(find.text('USED FOR ADDRESS'), findsWidgets);
-    // Default layout: no insight card, the stack gets a full column.
-    expect(find.byType(InsightCard), findsNothing);
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/projector_step4.png'));
-    // The insight card is still one click away in Settings → Panels.
-    services.settings.update((x) => x.toggle(MainPanel.insight));
+    await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Copy one word from memory into CX'), findsOneWidget);
+    expect(find.textContaining('Instruction insight'), findsNothing);
   });
 
   testWidgets('Chip View: PUSH AX, step 3 "AX to memory" (M5)', (tester) async {
@@ -66,7 +62,7 @@ void main() {
     expect(services.chip.plan!.labels, ['SP − 2', 'SS:SP to address bus', 'AX to memory']);
     expect(services.chip.stepIndex, 2);
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump(const Duration(milliseconds: 2400));
     expect(find.byType(ChipView), findsOneWidget);
     expect(find.text('receiving 1333h'), findsOneWidget);
     final journey = services.chip.journey;
@@ -111,7 +107,7 @@ void main() {
     addTearDown(services.dispose);
     await tester.runAsync(() => services.workspace.loadExample('lecture06_addressing.asm'));
     expect(services.session.loaded, isFalse);
-    await tester.pumpWidget(LensDesktopApp(services: services));
+    await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     await tester.pump();
     await tester.pump();
     expect(services.session.loaded, isTrue);
@@ -169,10 +165,10 @@ void main() {
     expect(find.text('BEAT 4 OF 5 · MOVE'), findsOneWidget);
     expect(find.byType(StageOverlay), findsOneWidget);
     // Freeze the flight half-way so the crossing bytes are visible.
-    await tester.pumpWidget(LensDesktopApp(services: services));
+    await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     services.stage.replay();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 420));
+    await tester.pump(const Duration(milliseconds: 1100));
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_beat4.png'));
     await tester.pumpAndSettle();
   });

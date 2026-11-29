@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:lens_common/lens_common.dart';
 import 'package:web/web.dart' as web;
@@ -88,8 +89,8 @@ final class _PageAssembler implements AssemblerService {
   const _PageAssembler();
 
   @override
-  Future<Result<AsmOutput>> assemble(String source, {String? directory}) async =>
-      Result.guard(() => const Assembler().assemble(source), category: FailureCategory.assembler, context: 'Running the assembler');
+  Future<Result<AsmOutput>> assemble(String source, {String? directory, CpuModel model = CpuModel.i8086}) async =>
+      Result.guard(() => Assembler(model: model).assemble(source), category: FailureCategory.assembler, context: 'Running the assembler');
 }
 
 /// Open through the browser's file dialog; save as a download.

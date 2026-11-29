@@ -16,8 +16,8 @@ final class AluResult {
 /// Pure 8086 arithmetic. Every function takes the incoming FLAGS so that
 /// flags the operation does not touch are preserved exactly.
 abstract final class Alu {
-  static int mask(int width) => width == 8 ? 0xFF : 0xFFFF;
-  static int signBit(int width) => width == 8 ? 0x80 : 0x8000;
+  static int mask(int width) => switch (width) { 8 => 0xFF, 32 => 0xFFFFFFFF, _ => 0xFFFF };
+  static int signBit(int width) => switch (width) { 8 => 0x80, 32 => 0x80000000, _ => 0x8000 };
 
   static bool parityEven(int value) {
     var v = value & 0xFF;
@@ -52,7 +52,7 @@ abstract final class Alu {
     return AluResult(
       r,
       _set(flags, Flag.arithmetic, f),
-      carryBits: (a ^ b ^ raw) & ((m << 1) | 1),
+      carryBits: width == 32 ? ((a ^ b ^ raw) & m) + (raw > m ? 0x100000000 : 0) : (a ^ b ^ raw) & ((m << 1) | 1),
     );
   }
 
@@ -68,7 +68,7 @@ abstract final class Alu {
     return AluResult(
       r,
       _set(flags, Flag.arithmetic, f),
-      carryBits: (a ^ b ^ raw) & ((m << 1) | 1),
+      carryBits: width == 32 ? ((a ^ b ^ raw) & m) + (raw < 0 ? 0x100000000 : 0) : (a ^ b ^ raw) & ((m << 1) | 1),
     );
   }
 

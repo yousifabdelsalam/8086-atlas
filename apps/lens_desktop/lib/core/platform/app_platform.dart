@@ -4,7 +4,7 @@ import '../../features/settings/domain/app_settings.dart';
 import '../../features/workspace/domain/workspace.dart';
 import 'app_platform_io.dart' if (dart.library.js_interop) 'app_platform_web.dart' as impl;
 
-/// Everything that differs between Lens86.exe (64-bit Windows) and the
+/// Everything that differs between 8086Atlas.exe (64-bit Windows) and the
 /// browser build (for PCs the .exe cannot run on, such as 32-bit Windows 7):
 /// where settings and logs live, how files are opened and saved, and how the
 /// assembler runs. The rest of the app never touches `dart:io`.

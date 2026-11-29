@@ -18,7 +18,7 @@ PanelLayout<MainPanel> _solve(Set<MainPanel> hidden) {
     defaultColumns: [
       shown([MainPanel.source]),
       shown([MainPanel.registers, MainPanel.memory]),
-      shown([MainPanel.flags, MainPanel.insight, MainPanel.stack]),
+      shown([MainPanel.flags, MainPanel.stack]),
     ].where((c) => c.isNotEmpty).toList(),
     size: _area,
     gap: 16,
@@ -35,14 +35,14 @@ void main() {
   group('automatic arrangement', () {
     test('everything shown keeps the familiar layout at full size', () {
       final l = _solve({});
-      expect(l.signature, 'source|registers+memory|flags+insight+stack');
+      expect(l.signature, 'source|registers+memory|flags+stack');
       for (final p in [MainPanel.registers, MainPanel.flags]) {
         expect(l.scales[p]!, closeTo(1.0, 0.03));
       }
     });
 
-    test('hiding memory and insight rearranges the rest so the text grows', () {
-      final l = _solve({MainPanel.memory, MainPanel.insight});
+    test('hiding memory rearranges the rest so the text grows', () {
+      final l = _solve({MainPanel.memory});
       expect(l.signature, isNot('source|registers|flags+stack'));
       expect(l.scales[MainPanel.registers]!, greaterThan(1.1), reason: '${l.signature} ${l.scales}');
     });
@@ -51,9 +51,8 @@ void main() {
       for (final hidden in [
         <MainPanel>{},
         {MainPanel.memory},
-        {MainPanel.insight, MainPanel.memory},
         {MainPanel.source, MainPanel.stack},
-        {MainPanel.flags, MainPanel.insight, MainPanel.memory, MainPanel.stack},
+        {MainPanel.flags, MainPanel.memory, MainPanel.stack},
       ]) {
         final l = _solve(hidden);
         final rects = l.rects.values.toList();
@@ -159,6 +158,14 @@ void main() {
       expect(s.withPanelZoom(MainPanel.memory, 1.0).panelZoom, isEmpty);
       // Settings written by older versions (no layout keys) still load.
       expect(AppSettings.fromJson({'theme': 'labDark', 'layouts': <String, Object?>{}}).panelLayout, fresh.panelLayout);
+      final oldLayout = AppSettings.fromJson({
+        'hiddenPanels': ['insight'],
+        'panelRects': {'insight': [0.6, 0.2, 0.3, 0.35], 'memory': [0.5, 0.6, 0.25, 0.3]},
+        'panelZoom': {'insight': 1.4, 'memory': 1.2},
+      });
+      expect(oldLayout.hiddenPanels, isEmpty);
+      expect(oldLayout.panelRects, {MainPanel.memory: const Rect.fromLTWH(0.5, 0.6, 0.25, 0.3)});
+      expect(oldLayout.panelZoom, {MainPanel.memory: 1.2});
     });
   });
 }

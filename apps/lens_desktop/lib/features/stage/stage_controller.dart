@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/foundation.dart';
 import 'package:lens_ui/lens_ui.dart';
@@ -20,19 +21,23 @@ final class StageController extends ChangeNotifier {
   int _replay = 0;
   MotionLevel _motion = MotionLevel.full;
   bool _auto = false;
+  double _stepsPerSecond = 0.5;
   Timer? _timer;
 
   /// The beat whose movement has finished (its values landed), or -1.
   int _landed = -1;
-
-  /// Stage Mode turns itself off above this Run speed.
-  static const maxStepsPerSecond = 4.0;
 
   bool get active => _active;
   int get beatIndex => _beat;
   int get replayToken => _replay;
   MotionLevel get motion => _motion;
   bool get auto => _auto;
+  double get stepsPerSecond => _stepsPerSecond;
+
+  set stepsPerSecond(double value) {
+    _stepsPerSecond = value.clamp(0.1, 4);
+    _setAuto(_auto);
+  }
 
   /// Beats for the current step at the current motion level.
   List<Beat> get beats {
@@ -65,7 +70,21 @@ final class StageController extends ChangeNotifier {
     BeatKind.service, BeatKind.port, BeatKind.advance,
   };
 
-  bool get revealRegisters => _revealed(_registerBeats);
+  bool get _isPop => _session.snapshot.trace?.decoded.mnemonic == Mnemonic.pop;
+  bool get _isCall => const {Mnemonic.call, Mnemonic.callFar}.contains(_session.snapshot.trace?.decoded.mnemonic);
+
+  bool get revealRegisters => _revealed(
+    _isPop ? const {BeatKind.result} : (_isCall ? const {BeatKind.jump} : _registerBeats),
+  );
+
+  bool get revealStackPointer {
+    if (_isCall) return _revealed(const {BeatKind.stack}, orElse: const {BeatKind.jump});
+    if (!_isPop) return revealRegisters;
+    final destination = _session.snapshot.trace?.decoded.operands.firstOrNull;
+    // POP SP/ESP replaces the stack pointer with the popped value itself.
+    if (destination is Reg16Operand && destination.reg == Reg16.sp) return revealRegisters;
+    return _revealed(const {BeatKind.stack}, orElse: const {BeatKind.result});
+  }
   bool get revealMemory => _revealed(const {BeatKind.write, BeatKind.service}, orElse: _registerBeats);
   bool get revealFlags => _revealed(const {BeatKind.flags}, orElse: _registerBeats);
 
@@ -133,18 +152,14 @@ final class StageController extends ChangeNotifier {
   void _setAuto(bool on) {
     _auto = on;
     _timer?.cancel();
-    _timer = on ? Timer.periodic(Duration(milliseconds: (1800 / _session.stepsPerSecond.clamp(0.1, 4)).round()), (_) => next()) : null;
+    _timer = on ? Timer.periodic(Duration(milliseconds: (1800 / _stepsPerSecond).round()), (_) => next()) : null;
     notifyListeners();
   }
 
-  /// Called when the session changes (Run, speed): Stage Mode stops in Run
-  /// mode and above 4 steps/s.
+  /// Stage Mode stops when normal Run starts.
   void sessionChanged() {
     if (_active && _session.running && !_auto) exit();
   }
-
-  /// Run speed allows Stage Mode (Auto pacing included).
-  bool get speedAllowsStage => _session.stepsPerSecond <= maxStepsPerSecond;
 
   @override
   void dispose() {

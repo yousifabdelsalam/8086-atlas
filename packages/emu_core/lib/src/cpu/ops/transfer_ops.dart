@@ -7,7 +7,11 @@ import '../registers.dart';
 /// MOV, XCHG, LEA, LDS/LES, PUSH/POP, PUSHF/POPF, LAHF/SAHF, CBW/CWD, XLAT,
 /// IN/OUT, SALC and the string instructions.
 mixin TransferOps on CpuCore {
-  void execMov() => write(ins.operands[0], read(ins.operands[1]));
+  void execMov() {
+    final source = ins.operands[1];
+    final value = read(source);
+    write(ins.operands[0], ins.mnemonic == Mnemonic.movsx ? Alu.signExtend(value, source.width) : value);
+  }
 
   void execXchg() {
     final a = read(ins.operands[0]);
@@ -23,12 +27,7 @@ mixin TransferOps on CpuCore {
       return;
     }
     // LEA computes the offset only: no segment, no memory access.
-    var offset = src.displacement;
-    if (src.base != null) offset += r16(src.base!, RegRole.address);
-    if (src.index != null) offset += r16(src.index!, RegRole.address);
-    offset &= 0xFFFF;
-    rec.effectiveAddress = offset;
-    write(ins.operands[0], offset);
+    write(ins.operands[0], effectiveOffset(src));
   }
 
   void execLoadFarPointer() {
@@ -46,15 +45,15 @@ mixin TransferOps on CpuCore {
 
   void execPush() {
     final op = ins.operands[0];
-    if (op is Reg16Operand && op.reg == Reg16.sp) {
+    if (regs.model == CpuModel.i8086 && op is Reg16Operand && op.reg == Reg16.sp) {
       // The 8086 pushes SP *after* it was decremented.
       push((r16(Reg16.sp) - 2) & 0xFFFF, StackReason.data);
       return;
     }
-    push(read(op), StackReason.data);
+    push(read(op), StackReason.data, size: ins.width == 32 ? 4 : 2);
   }
 
-  void execPop() => write(ins.operands[0], pop(StackReason.data));
+  void execPop() => write(ins.operands[0], pop(StackReason.data, size: ins.width == 32 ? 4 : 2));
 
   void execPushf() => push(flags, StackReason.flags);
 

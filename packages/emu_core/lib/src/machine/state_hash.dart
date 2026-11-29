@@ -25,6 +25,7 @@ String computeStateHash({
 
   for (final v in registers.toList()) {
     addWord(v);
+    if (registers.model == CpuModel.i80386) addWord(v >> 16);
   }
   memory.forEachPage((_, page) {
     for (final byte in page) {

@@ -16,6 +16,7 @@ enum Family {
   call,
   ret,
   branch,
+  setCondition,
   loop,
   jump,
   string,
@@ -41,6 +42,11 @@ final class Facts {
   String get instruction => decoded.text;
   Mnemonic get mnemonic => decoded.mnemonic;
   int get width => decoded.width == 0 ? 16 : decoded.width;
+  bool get isMultiply => mnemonic == Mnemonic.mul || mnemonic == Mnemonic.imul;
+  bool get usesCarryInput => const {Mnemonic.adc, Mnemonic.sbb, Mnemonic.rcl, Mnemonic.rcr}.contains(mnemonic);
+
+  String dividendHex(AluOp alu) =>
+      alu.width == 32 ? Fmt.pair(alu.dividendHigh ?? 0, alu.a, 32) : Fmt.sized(alu.a, alu.width * 2);
 
   late final int? line = context.lineFor(trace.csBefore, trace.ipBefore);
   late final String codeAnchor = line == null ? Anchors.codeNext : Anchors.codeLine(line!);
@@ -54,11 +60,24 @@ final class Facts {
 
   late final List<RegRead> addressRegs = trace.readsWithRole(RegRole.address).toList();
 
+  List<({RegRead read, int scale})> get addressTerms {
+    final mem = decoded.memoryOperand;
+    if (mem == null || mem.addressWidth != 32) return [for (final read in addressRegs) (read: read, scale: 1)];
+    RegRead? readOf(Reg16? register) => addressRegs.where((read) => read.register == register?.register).firstOrNull;
+    return [
+      if (readOf(mem.base) case final read?) (read: read, scale: 1),
+      if (readOf(mem.index) case final read?) (read: read, scale: mem.indexScale),
+    ];
+  }
+
+  static String addressTermName(RegRead read, int scale) =>
+      '${read.part == RegPart.doubleword ? 'E' : ''}${read.register.label}${scale == 1 ? '' : '*$scale'}';
+
   late final Family family = _classify();
 
   Family _classify() {
     switch (mnemonic) {
-      case Mnemonic.mov:
+      case Mnemonic.mov || Mnemonic.movsx || Mnemonic.movzx:
         if (dataRead != null) return Family.moveRead;
         if (dataWrite != null) return Family.moveWrite;
         return Family.move;
@@ -98,6 +117,8 @@ final class Facts {
         return Family.ret;
       case Mnemonic.jcc || Mnemonic.jcxz:
         return Family.branch;
+      case Mnemonic.setcc:
+        return Family.setCondition;
       case Mnemonic.loop || Mnemonic.loope || Mnemonic.loopne:
         return Family.loop;
       case Mnemonic.jmp || Mnemonic.jmpFar:
@@ -146,7 +167,7 @@ final class Facts {
   /// Short spoken name of an operand: `CX`, `memory`, `1234h`, `arr`.
   String nameOf(Operand o) => switch (o) {
         Reg8Operand(:final reg) => reg.label,
-        Reg16Operand(:final reg) => reg.label,
+        Reg16Operand() => o.toString(),
         SegOperand(:final seg) => seg.label,
         ImmOperand(:final value) => Fmt.sized(value, o.width == 0 ? 16 : o.width),
         MemOperand() => _memoryName(),
@@ -214,7 +235,7 @@ final class Facts {
   static int partValue(RegWrite w, {bool old = false}) {
     final v = old ? w.oldValue : w.newValue;
     return switch (w.part) {
-      RegPart.full => v,
+      RegPart.full || RegPart.doubleword => v,
       RegPart.low => v & 0xFF,
       RegPart.high => v >> 8,
     };
@@ -222,9 +243,14 @@ final class Facts {
 
   static String partName(RegWrite w) => switch (w.part) {
         RegPart.full => w.register.label,
+        RegPart.doubleword => 'E${w.register.label}',
         RegPart.low => '${w.register.label[0]}L',
         RegPart.high => '${w.register.label[0]}H',
       };
 
-  static int partWidth(RegWrite w) => w.part == RegPart.full ? 16 : 8;
+  static int partWidth(RegWrite w) => switch (w.part) {
+        RegPart.full => 16,
+        RegPart.doubleword => 32,
+        _ => 8,
+      };
 }

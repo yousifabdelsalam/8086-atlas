@@ -182,13 +182,21 @@ final class LensPalette {
 abstract final class LensFonts {
   static const sans = 'IBMPlexSans';
   static const mono = 'JetBrainsMono';
+  static const projectionMono = 'JetBrainsMonoProjection';
   static const package = 'lens_ui';
 }
 
 /// Theme data for every Lens86 widget: palette, scale and stroke weights.
 @immutable
 final class LensThemeData {
-  const LensThemeData({this.kind = LensThemeKind.projectorLight, this.scale = 1.0, this.liteMode = false, this.weightBoost = 0, this.ink});
+  const LensThemeData({
+    this.kind = LensThemeKind.projectorLight,
+    this.scale = 1.0,
+    this.liteMode = false,
+    this.weightBoost = 0,
+    this.ink,
+    this.codeWeight,
+  });
 
   final LensThemeKind kind;
 
@@ -204,6 +212,9 @@ final class LensThemeData {
 
   /// The doctor's own colour for normal text (null = the theme's).
   final Color? ink;
+
+  /// An explicit JetBrains Mono weight, scoped to the source and editor.
+  final FontWeight? codeWeight;
 
   LensPalette get palette => ink == null ? LensPalette.of(kind) : LensPalette.of(kind).withInk(ink!);
   bool get highContrast => kind == LensThemeKind.highContrast;
@@ -237,19 +248,20 @@ final class LensThemeData {
 
   /// Code, values and addresses (JetBrains Mono).
   TextStyle mono(double size, {FontWeight weight = FontWeight.w500, Color? color, double? height}) => TextStyle(
-    fontFamily: LensFonts.mono,
+    fontFamily: codeWeight == null ? LensFonts.mono : LensFonts.projectionMono,
     package: LensFonts.package,
     fontSize: (size < 14 ? 14 : size) * scale,
-    fontWeight: _w(weight),
+    fontWeight: codeWeight ?? _w(weight),
     color: color ?? palette.ink,
     height: height,
   );
 
-  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode}) => LensThemeData(
+  LensThemeData copyWith({LensThemeKind? kind, double? scale, bool? liteMode, FontWeight? codeWeight}) => LensThemeData(
     kind: kind ?? this.kind,
     scale: scale ?? this.scale,
     liteMode: liteMode ?? this.liteMode,
     weightBoost: weightBoost,
+    codeWeight: codeWeight ?? this.codeWeight,
     // A custom text colour belongs to the theme it was picked for.
     ink: kind == null || kind == this.kind ? ink : null,
   );
@@ -261,10 +273,11 @@ final class LensThemeData {
       other.scale == scale &&
       other.liteMode == liteMode &&
       other.weightBoost == weightBoost &&
+      other.codeWeight == codeWeight &&
       other.ink == ink;
 
   @override
-  int get hashCode => Object.hash(kind, scale, liteMode, weightBoost, ink);
+  int get hashCode => Object.hash(kind, scale, liteMode, weightBoost, ink, codeWeight);
 }
 
 /// Provides [LensThemeData] to the widget tree.

@@ -7,7 +7,7 @@ abstract final class Anchors {
 
   /// `reg.AX.hi` / `reg.AX.lo` for byte parts; `reg.AX` for the whole word.
   static String regPart(CpuRegister r, RegPart part) => switch (part) {
-        RegPart.full => reg(r),
+        RegPart.full || RegPart.doubleword => reg(r),
         RegPart.high => '${reg(r)}.hi',
         RegPart.low => '${reg(r)}.lo',
       };

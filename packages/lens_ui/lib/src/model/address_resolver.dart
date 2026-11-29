@@ -74,10 +74,24 @@ final class AddressResolver {
       final inner = offPart.substring(1, offPart.length - 1);
       var offset = 0;
       var usesBp = false;
+      final is386 = registers.model == CpuModel.i80386;
+      var hasExtended = false;
+      var hasWordRegister = false;
+      var hasBase = false;
       for (final term in inner.split('+')) {
         final tt = term.trim();
+        final scaled = is386 ? RegExp(r'^(E[A-Z]{2})(?:\s*\*\s*([1248]))?$').firstMatch(tt) : null;
+        final wide = scaled == null ? null : _regs[scaled[1]!.substring(1)];
         final r = _regs[tt];
-        if (r != null) {
+        if (wide != null) {
+          hasExtended = true;
+          offset += registers.get32(wide) * (int.tryParse(scaled![2] ?? '1') ?? 1);
+          if (!hasBase && scaled[2] == null) {
+            hasBase = true;
+            usesBp = wide == Reg16.bp || wide == Reg16.sp;
+          }
+        } else if (r != null) {
+          hasWordRegister = true;
           offset += registers.get16(r);
           if (r == Reg16.bp) usesBp = true;
         } else {
@@ -86,6 +100,8 @@ final class AddressResolver {
           offset += n;
         }
       }
+      if (hasExtended && hasWordRegister) return _fail('Use either 16-bit or 32-bit address registers.');
+      if (hasExtended && (offset & 0xFFFFFFFF) > 0xFFFF) return _fail('The offset exceeds the real-mode segment limit.');
       final segName = segPart ?? (usesBp ? 'SS' : 'DS');
       final seg = _segmentValue(segName);
       if (seg == null) return _fail("Unknown segment '$segName'");

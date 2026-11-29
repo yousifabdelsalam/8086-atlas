@@ -10,8 +10,8 @@ import 'panel_layout.dart';
 /// The projector panels on a free canvas. Every panel has its own place and
 /// size; nothing moves unless the doctor moves it.
 ///
-/// * Point at the top edge of a panel for its handle: drag it to **move** the
-///   panel, use A− / A+ for the panel's own text size, × to hide it.
+/// * Click a panel to select it. Drag the grip on its outline or use the
+///   controls below the canvas to move, zoom, or hide it.
 /// * Drag any edge or corner to **resize**. The text follows the width; a
 ///   list panel made shorter shows fewer rows.
 /// * Edges snap to the canvas and to the other panels (with the usual gap),
@@ -22,9 +22,11 @@ final class PanelCanvas extends StatefulWidget {
     super.key,
     required this.rects,
     required this.builders,
+    required this.bottomGutter,
     this.zoom = 1.0,
     this.zooms = const {},
     this.locked = false,
+    this.onLayoutFocus,
     this.onRect,
     this.onZoom,
     this.onHide,
@@ -33,6 +35,7 @@ final class PanelCanvas extends StatefulWidget {
   /// Visible panels as fractions of the canvas, in drawing order.
   final Map<MainPanel, Rect> rects;
   final Map<MainPanel, WidgetBuilder> builders;
+  final double bottomGutter;
 
   /// Text size for all panels, and each panel's own factor on top.
   final double zoom;
@@ -40,6 +43,7 @@ final class PanelCanvas extends StatefulWidget {
 
   /// No handles: the layout cannot be changed by accident in a lecture.
   final bool locked;
+  final VoidCallback? onLayoutFocus;
   final void Function(MainPanel panel, Rect fractions)? onRect;
   final void Function(MainPanel panel, double zoom)? onZoom;
   final ValueChanged<MainPanel>? onHide;
@@ -54,6 +58,7 @@ typedef _Edges = ({bool left, bool top, bool right, bool bottom});
 const _Edges _move = (left: true, top: true, right: true, bottom: true);
 
 final class _PanelCanvasState extends State<PanelCanvas> {
+  MainPanel? _selected;
   MainPanel? _dragging;
   _Edges _edges = _move;
 
@@ -64,8 +69,22 @@ final class _PanelCanvasState extends State<PanelCanvas> {
 
   Rect _px(Rect f) => Rect.fromLTWH(f.left * _size.width, f.top * _size.height, f.width * _size.width, f.height * _size.height);
 
+  @override
+  void didUpdateWidget(PanelCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.locked || !widget.rects.containsKey(_selected)) _selected = null;
+    if (widget.locked || !widget.rects.containsKey(_dragging)) _dragging = null;
+  }
+
+  void _select(MainPanel? panel) {
+    if (_selected != panel) setState(() => _selected = panel);
+    if (panel != null) GuideControls.report(context, 'panel:${panel.label}');
+  }
+
   void _start(MainPanel panel, _Edges edges) {
+    widget.onLayoutFocus?.call();
     setState(() {
+      _selected = panel;
       _dragging = panel;
       _edges = edges;
       _raw = _live = _px(widget.rects[panel]!);
@@ -96,8 +115,9 @@ final class _PanelCanvasState extends State<PanelCanvas> {
     if (panel == null) return;
     final r = _live;
     setState(() => _dragging = null);
-    if (_size.isEmpty) return;
+    if (_size.isEmpty || r == _px(widget.rects[panel]!)) return;
     widget.onRect?.call(panel, Rect.fromLTWH(r.left / _size.width, r.top / _size.height, r.width / _size.width, r.height / _size.height));
+    GuideControls.report(context, _edges == _move ? 'move panel' : 'resize panel');
   }
 
   // ------------------------------------------------------------- snapping
@@ -201,8 +221,9 @@ final class _PanelCanvasState extends State<PanelCanvas> {
     final t = LensTheme.of(context);
     return LayoutBuilder(
       builder: (context, box) {
-        _size = box.biggest;
+        _size = Size(box.maxWidth, math.max(0, box.maxHeight - widget.bottomGutter));
         final gap = PanelArranger.gap * _size.width / PanelArranger.design.width;
+        final selected = _selected;
         // The dragged panel is drawn last, above the others.
         final order = [
           for (final p in widget.rects.keys)
@@ -212,6 +233,10 @@ final class _PanelCanvasState extends State<PanelCanvas> {
         return Stack(
           clipBehavior: Clip.none,
           children: [
+            if (_selected != null)
+              Positioned.fill(
+                child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _select(null)),
+              ),
             for (final panel in order)
               if (widget.rects[panel] case final fractions?)
                 Positioned.fromRect(
@@ -223,16 +248,38 @@ final class _PanelCanvasState extends State<PanelCanvas> {
                     zoom: widget.zoom,
                     panelZoom: widget.zooms[panel] ?? 1.0,
                     locked: widget.locked,
-                    active: panel == _dragging,
+                    selected: panel == selected,
                     theme: t,
+                    onSelect: () => _select(panel),
+                    onLayoutFocus: widget.onLayoutFocus,
                     onStart: (edges) => _start(panel, edges),
                     onUpdate: (d) => _update(d, gap),
                     onEnd: _end,
-                    onZoom: widget.onZoom == null ? null : (z) => widget.onZoom!(panel, z),
-                    onHide: widget.onHide == null ? null : () => widget.onHide!(panel),
                     child: Builder(builder: widget.builders[panel]!),
                   ),
                 ),
+            if (selected != null && !widget.locked)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: widget.bottomGutter,
+                child: Center(
+                  child: Listener(
+                    onPointerDown: (_) => widget.onLayoutFocus?.call(),
+                    child: _Handle(
+                      label: selected.label,
+                      zoom: widget.zooms[selected] ?? 1.0,
+                      theme: t,
+                      onMoveStart: () => _start(selected, _move),
+                      onMoveUpdate: (d) => _update(d, gap),
+                      onMoveEnd: _end,
+                      onZoom: widget.onZoom == null ? null : (z) => widget.onZoom!(selected, z),
+                      onHide: widget.onHide == null ? null : () => widget.onHide!(selected),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },
@@ -248,13 +295,13 @@ final class _Frame extends StatefulWidget {
     required this.zoom,
     required this.panelZoom,
     required this.locked,
-    required this.active,
+    required this.selected,
     required this.theme,
+    required this.onSelect,
+    required this.onLayoutFocus,
     required this.onStart,
     required this.onUpdate,
     required this.onEnd,
-    required this.onZoom,
-    required this.onHide,
     required this.child,
   });
 
@@ -264,16 +311,15 @@ final class _Frame extends StatefulWidget {
   final double panelZoom;
   final bool locked;
 
-  /// Being moved or resized right now.
-  final bool active;
+  final bool selected;
 
   /// The canvas theme (the handle keeps one size on every panel).
   final LensThemeData theme;
+  final VoidCallback onSelect;
+  final VoidCallback? onLayoutFocus;
   final ValueChanged<_Edges> onStart;
   final ValueChanged<Offset> onUpdate;
   final VoidCallback onEnd;
-  final ValueChanged<double>? onZoom;
-  final VoidCallback? onHide;
   final Widget child;
 
   @override
@@ -281,9 +327,6 @@ final class _Frame extends StatefulWidget {
 }
 
 final class _FrameState extends State<_Frame> {
-  /// The pointer is near the top edge (or on the handle).
-  bool _showHandle = false;
-
   Widget _edge(
     _Edges edges,
     MouseCursor cursor, {
@@ -293,6 +336,7 @@ final class _FrameState extends State<_Frame> {
     double? bottom,
     double? width,
     double? height,
+    Widget? child,
   }) => Positioned(
     left: left,
     top: top,
@@ -308,6 +352,7 @@ final class _FrameState extends State<_Frame> {
         onPanUpdate: (d) => widget.onUpdate(d.delta),
         onPanEnd: (_) => widget.onEnd(),
         onPanCancel: widget.onEnd,
+        child: child,
       ),
     ),
   );
@@ -322,20 +367,21 @@ final class _FrameState extends State<_Frame> {
         final scale = widget.spec.scaleFor(box.biggest) * widget.zoom * widget.panelZoom;
         final content = _ScaledPanel(spec: widget.spec, scale: scale, child: widget.child);
         if (widget.locked) return content;
-        final handle = _showHandle || widget.active;
-        return MouseRegion(
-          onHover: (event) {
-            final near = event.localPosition.dy < t.px(46);
-            if (near != _showHandle) setState(() => _showHandle = near);
+        return GuideControls.mark(context, 'panel:${widget.panel.label}', Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerDown: (_) {
+            final focused = FocusManager.instance.primaryFocus?.context;
+            if (focused?.findAncestorStateOfType<_FrameState>() != this) {
+              widget.onLayoutFocus?.call();
+            }
           },
-          onExit: (_) {
-            if (_showHandle) setState(() => _showHandle = false);
-          },
+          onPointerUp: (_) => widget.onSelect(),
           child: Stack(
             children: [
               Positioned.fill(child: content),
-              if (widget.active)
+              if (widget.selected)
                 Positioned.fill(
+                  key: ValueKey(('selected outline', widget.panel)),
                   child: IgnorePointer(
                     child: DecoratedBox(
                       decoration: BoxDecoration(
@@ -345,14 +391,7 @@ final class _FrameState extends State<_Frame> {
                     ),
                   ),
                 ),
-              _edge(
-                (left: true, top: false, right: false, bottom: false),
-                SystemMouseCursors.resizeLeftRight,
-                left: 0,
-                top: c,
-                bottom: c,
-                width: e,
-              ),
+              _edge((left: true, top: false, right: false, bottom: false), SystemMouseCursors.resizeLeftRight, left: 0, top: c, bottom: c, width: e),
               _edge(
                 (left: false, top: false, right: true, bottom: false),
                 SystemMouseCursors.resizeLeftRight,
@@ -360,23 +399,12 @@ final class _FrameState extends State<_Frame> {
                 top: c,
                 bottom: c,
                 width: e,
+                child: widget.panel == MainPanel.memory && GuideControls.targets(context, 'resize panel')
+                    ? const GuideHighlight(child: SizedBox.expand())
+                    : null,
               ),
-              _edge(
-                (left: false, top: true, right: false, bottom: false),
-                SystemMouseCursors.resizeUpDown,
-                top: 0,
-                left: c,
-                right: c,
-                height: e,
-              ),
-              _edge(
-                (left: false, top: false, right: false, bottom: true),
-                SystemMouseCursors.resizeUpDown,
-                bottom: 0,
-                left: c,
-                right: c,
-                height: e,
-              ),
+              _edge((left: false, top: true, right: false, bottom: false), SystemMouseCursors.resizeUpDown, top: 0, left: c, right: c, height: e),
+              _edge((left: false, top: false, right: false, bottom: true), SystemMouseCursors.resizeUpDown, bottom: 0, left: c, right: c, height: e),
               _edge(
                 (left: true, top: true, right: false, bottom: false),
                 SystemMouseCursors.resizeUpLeftDownRight,
@@ -409,33 +437,30 @@ final class _FrameState extends State<_Frame> {
                 width: c,
                 height: c,
               ),
-              if (handle)
-                Positioned(
-                  top: e,
-                  left: 0,
-                  right: 0,
-                  child: Center(
-                    child: _Handle(
-                      label: widget.panel.label,
-                      zoom: widget.panelZoom,
-                      theme: t,
-                      onMoveStart: () => widget.onStart(_move),
-                      onMoveUpdate: widget.onUpdate,
-                      onMoveEnd: widget.onEnd,
-                      onZoom: widget.onZoom,
-                      onHide: widget.onHide,
+              if (widget.selected)
+                _edge(
+                  _move,
+                  SystemMouseCursors.move,
+                  top: 0,
+                  left: box.maxWidth * 0.35,
+                  right: box.maxWidth * 0.35,
+                  height: e,
+                  child: GuideControls.mark(context, 'move panel', DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: t.palette.code,
+                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(e / 2)),
                     ),
-                  ),
+                  )),
                 ),
             ],
           ),
-        );
+        ));
       },
     );
   }
 }
 
-/// The small dark bar at a panel's top edge: drag to move, A− / A+, hide.
+/// The selected panel's move, zoom and hide controls below the canvas.
 final class _Handle extends StatelessWidget {
   const _Handle({
     required this.label,
@@ -461,14 +486,15 @@ final class _Handle extends StatelessWidget {
   static const _fg = Color(0xFFFFFFFF);
   static const _dim = Color(0xFF98A2B3);
 
-  Widget _button(String text, VoidCallback? onTap, {String? tip}) {
+  Widget _button(BuildContext context, String text, VoidCallback? onTap, {String? tip}) {
     final t = theme;
+    final id = 'panel $text';
     final button = GestureDetector(
-      onTap: onTap,
+      onTap: onTap == null ? null : () => GuideControls.activate(context, id, onTap),
       child: MouseRegion(
         cursor: onTap == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
         child: Container(
-          padding: EdgeInsets.symmetric(horizontal: t.px(8), vertical: t.px(3)),
+          padding: EdgeInsets.symmetric(horizontal: t.px(8), vertical: t.px(1)),
           decoration: BoxDecoration(color: const Color(0xFF1D2939), borderRadius: BorderRadius.circular(t.px(6))),
           child: Text(
             text,
@@ -477,7 +503,8 @@ final class _Handle extends StatelessWidget {
         ),
       ),
     );
-    return tip == null ? button : Tooltip(message: tip, waitDuration: const Duration(milliseconds: 500), child: button);
+    final marked = GuideControls.mark(context, id, button);
+    return tip == null ? marked : Tooltip(message: tip, waitDuration: const Duration(milliseconds: 500), child: marked);
   }
 
   @override
@@ -485,7 +512,7 @@ final class _Handle extends StatelessWidget {
     final t = theme;
     void step(double d) => onZoom?.call((((zoom + d) * 10).round() / 10).clamp(PanelArranger.minZoom, PanelArranger.maxZoom));
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: t.px(6), vertical: t.px(4)),
+      padding: EdgeInsets.symmetric(horizontal: t.px(6), vertical: t.px(1)),
       decoration: BoxDecoration(color: _bg, borderRadius: BorderRadius.circular(t.px(10))),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -498,7 +525,7 @@ final class _Handle extends StatelessWidget {
             child: MouseRegion(
               cursor: SystemMouseCursors.move,
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: t.px(6), vertical: t.px(2)),
+                padding: EdgeInsets.symmetric(horizontal: t.px(6), vertical: t.px(1)),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -513,7 +540,7 @@ final class _Handle extends StatelessWidget {
                               Container(
                                 width: t.px(4),
                                 height: t.px(4),
-                                margin: EdgeInsets.symmetric(vertical: t.px(1.5)),
+                                margin: EdgeInsets.symmetric(vertical: t.px(0.5)),
                                 decoration: const BoxDecoration(color: _dim, shape: BoxShape.circle),
                               ),
                           ],
@@ -531,7 +558,7 @@ final class _Handle extends StatelessWidget {
           ),
           if (onZoom != null) ...[
             SizedBox(width: t.px(6)),
-            _button('A−', zoom <= PanelArranger.minZoom + 0.001 ? null : () => step(-0.1), tip: 'Smaller text in this panel'),
+            _button(context, 'A−', zoom <= PanelArranger.minZoom + 0.001 ? null : () => step(-0.1), tip: 'Smaller text in this panel'),
             GestureDetector(
               onTap: () => onZoom!(1.0),
               child: MouseRegion(
@@ -546,12 +573,9 @@ final class _Handle extends StatelessWidget {
                 ),
               ),
             ),
-            _button('A+', zoom >= PanelArranger.maxZoom - 0.001 ? null : () => step(0.1), tip: 'Bigger text in this panel'),
+            _button(context, 'A+', zoom >= PanelArranger.maxZoom - 0.001 ? null : () => step(0.1), tip: 'Bigger text in this panel'),
           ],
-          if (onHide != null) ...[
-            SizedBox(width: t.px(6)),
-            _button('Hide', onHide, tip: 'Hide this panel (Settings → Panels brings it back)'),
-          ],
+          if (onHide != null) ...[SizedBox(width: t.px(6)), _button(context, 'Hide', onHide, tip: 'Hide this panel (Settings → Panels brings it back)')],
         ],
       ),
     );

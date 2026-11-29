@@ -153,12 +153,18 @@ final class LensSnapshot {
     this.memoryStart,
     this.revision = 0,
     this.pendingRegisters = false,
+    this.pendingStackPointer = false,
     this.pendingFlags = false,
     this.stackNotes = const {},
   });
 
   final ProgramInfo program;
   final RegisterSnapshot registers;
+  bool get is386 => registers.model == CpuModel.i80386;
+
+  bool hasExtendedValue(CpuRegister r) => is386 && r.index < 8;
+  String registerLabel(CpuRegister r) => hasExtendedValue(r) ? 'E${r.label}' : r.label;
+  int registerValue(CpuRegister r) => hasExtendedValue(r) ? registers.get32(Reg16.values[r.index]) : registers[r];
   final MemoryView memory;
   final MachineStatus status;
   final int stepIndex;
@@ -184,6 +190,7 @@ final class LensSnapshot {
   /// Stage Mode: the step's register writes have not "landed" yet, so the
   /// registers show their old values and no CHANGED chips.
   final bool pendingRegisters;
+  final bool pendingStackPointer;
 
   /// Stage Mode: the flags have not been updated yet.
   final bool pendingFlags;
@@ -194,19 +201,20 @@ final class LensSnapshot {
   /// The snapshot as it looks part-way through a step in Stage Mode: values
   /// that have not landed are shown as they were *before* the step, so a
   /// value never appears in its destination before its flight arrives.
-  LensSnapshot staged({required bool registers, required bool memory, required bool flags}) {
+  LensSnapshot staged({required bool registers, required bool memory, required bool flags, bool? stackPointer}) {
+    final showSp = stackPointer ?? registers;
     final t = trace;
-    if (t == null || (registers && memory && flags)) return this;
+    if (t == null || (registers && showSp && memory && flags)) return this;
     var regs = this.registers;
-    if (!registers || !flags) {
-      final values = {for (final r in CpuRegister.values) r: this.registers[r]};
-      if (!registers) {
-        for (final w in t.regWrites) {
-          values[w.register] = w.oldValue;
-        }
+    if (!registers || !showSp || !flags) {
+      final values = {for (final r in CpuRegister.values) r: registerValue(r)};
+      for (final w in t.regWrites) {
+        if (w.register == CpuRegister.sp ? showSp : registers) continue;
+        final high = hasExtendedValue(w.register) && w.part != RegPart.doubleword ? values[w.register]! & 0xFFFF0000 : 0;
+        values[w.register] = high | w.oldValue;
       }
       if (!flags) values[CpuRegister.flags] = t.flags.before;
-      regs = RegisterSnapshot.fromMap(values);
+      regs = RegisterSnapshot.fromMap(values, model: this.registers.model);
     }
     final writes = memory ? const <MemAccess>[] : t.memAccesses.where((a) => a.kind == AccessKind.write).toList();
     return LensSnapshot(
@@ -226,6 +234,7 @@ final class LensSnapshot {
       memoryStart: memoryStart,
       revision: revision,
       pendingRegisters: !registers,
+      pendingStackPointer: !showSp,
       pendingFlags: !flags,
       stackNotes: stackNotes,
     );
@@ -237,8 +246,10 @@ final class LensSnapshot {
   int get ssSp => physicalAddress(registers.seg(SegReg.ss), registers.get16(Reg16.sp));
 
   /// Registers changed by the last step.
-  Map<CpuRegister, RegWrite> get changed =>
-      pendingRegisters ? const {} : {for (final w in trace?.regWrites ?? const <RegWrite>[]) w.register: w};
+  Map<CpuRegister, RegWrite> get changed => {
+    for (final w in trace?.regWrites ?? const <RegWrite>[])
+      if (!(w.register == CpuRegister.sp ? pendingStackPointer : pendingRegisters)) w.register: w,
+  };
 
   /// Registers used to build an address in the last step.
   Set<CpuRegister> get addressRole => {for (final r in trace?.readsWithRole(RegRole.address) ?? const <RegRead>[]) r.register};

@@ -91,6 +91,8 @@ abstract interface class ExprContext {
 final class ExpressionParser {
   ExpressionParser(this._tokens, this._ctx);
 
+  static final _lectureHex = RegExp(r'^[A-F][0-9A-F]+H$');
+
   final List<Token> _tokens;
   final ExprContext _ctx;
   int _pos = 0;
@@ -318,6 +320,9 @@ final class ExpressionParser {
       return Value(_ctx.segmentParagraph(seg), segment: seg, isSegmentBase: true);
     }
     final symbol = _ctx.symbols[t.text];
+    // Some course examples omit the leading zero in hex literals such as D6H.
+    // A declared symbol, including a forward reference, takes precedence.
+    if (symbol == null && _lectureHex.hasMatch(upper)) return Value(Lexer.parseNumber(t.text, t.column));
     if (symbol == null || (!_ctx.finalPass && !_ctx.symbols.isKnownNow(t.text))) {
       if (symbol == null && _ctx.finalPass) {
         throw AsmError(

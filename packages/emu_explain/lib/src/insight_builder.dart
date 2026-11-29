@@ -18,13 +18,15 @@ final class InsightBuilder {
   Insight build() {
     final title = _title();
     _calculations();
+    final modrm = f.decoded.modrm?.binary;
+    final sib = f.decoded.memoryOperand?.sib;
     return Insight(
       instruction: f.instruction,
       title: title,
       lines: List.unmodifiable(_lines),
       flags: _flagReasons(),
       bytes: Fmt.bytes(t.bytes),
-      modrm: f.decoded.modrm?.binary,
+      modrm: sib == null ? modrm : '$modrm / SIB ${sib.toRadixString(2).padLeft(8, '0')}',
       addressingMode: s('mode.${f.decoded.addressingMode.name}'),
       line: f.line,
       notes: _notes(),
@@ -38,7 +40,7 @@ final class InsightBuilder {
   String _title() {
     final ops = f.decoded.operands;
     String op(int i) => i < ops.length ? f.nameOf(ops[i]) : '';
-    final size = f.width == 8 ? s('word.byte') : s('word.word');
+    final size = switch (f.width) { 8 => s('word.byte'), 32 => s('word.doubleword'), _ => s('word.word') };
     switch (f.family) {
       case Family.move:
         return ops.length > 1 && ops[1] is ImmOperand
@@ -53,9 +55,13 @@ final class InsightBuilder {
         final m = f.mnemonic.name;
         return s('title.alu.$m', {'dst': op(0), 'src': op(1)});
       case Family.mulDiv:
-        final key = f.mnemonic == Mnemonic.mul || f.mnemonic == Mnemonic.imul ? 'mul' : 'div';
+        final key = f.isMultiply ? 'mul' : 'div';
         return s('title.$key', {
-          'acc': f.width == 8 ? (key == 'mul' ? 'AL' : 'AX') : (key == 'mul' ? 'AX' : 'DX:AX'),
+          'acc': switch (f.width) {
+            8 => f.isMultiply ? 'AL' : 'AX',
+            32 => f.isMultiply ? 'EAX' : 'EDX:EAX',
+            _ => f.isMultiply ? 'AX' : 'DX:AX',
+          },
           'src': op(0),
           'signed': f.mnemonic == Mnemonic.imul || f.mnemonic == Mnemonic.idiv
               ? s('word.signed')
@@ -78,6 +84,8 @@ final class InsightBuilder {
         });
       case Family.loop:
         return s(t.flow!.taken ? 'title.loop_taken' : 'title.loop_done', {'target': _targetName()});
+      case Family.setCondition:
+        return s('title.set_condition', {'dst': op(0)});
       case Family.jump:
         return s('title.jmp', {'target': _targetName()});
       case Family.string:
@@ -176,6 +184,11 @@ final class InsightBuilder {
       case Family.branch || Family.loop || Family.jump:
         _registerLines();
         _flowLine();
+      case Family.setCondition:
+        _add([Span(t.testedCondition ?? '')]);
+        _addressLines();
+        _writeLine();
+        _registerLines();
       case Family.string:
         _stringLines();
       case Family.interrupt:
@@ -216,33 +229,34 @@ final class InsightBuilder {
       _add([
         Span('${s('calc.ea')} = '),
         if (name != null) Span('$name = '),
-        Span(Fmt.w(ea), SpanRole.address),
+        Span(Fmt.sized(ea, mem.addressWidth), SpanRole.address),
       ]);
       return;
     }
     final names = <String>[];
     final values = <String>[];
-    for (final r in f.addressRegs) {
-      names.add(r.register.label);
-      values.add(Fmt.w(r.value));
+    for (final (read: r, :scale) in f.addressTerms) {
+      final width = r.part == RegPart.doubleword ? 32 : 16;
+      names.add('${width == 32 ? 'E' : ''}${r.register.label}${scale == 1 ? '' : '*$scale'}');
+      values.add('${Fmt.sized(r.value, width)}${scale == 1 ? '' : '*$scale'}');
     }
     if (mem.hasDisplacement && mem.displacement != 0) {
       names.add(s('calc.displacement'));
-      values.add(Fmt.w(mem.displacement));
+      values.add(Fmt.sized(mem.displacement, mem.addressWidth));
     }
     _add([
       Span('${s('calc.ea')} = ${names.join(' + ')} = ${values.join(' + ')} = '),
-      Span(Fmt.w(ea), SpanRole.address),
+      Span(Fmt.sized(ea, mem.addressWidth), SpanRole.address),
     ]);
   }
 
   void _readLine() {
     final a = f.dataRead;
     if (a == null) return;
-    if (a.size == 2) {
+    if (a.size > 1) {
       _add([
         Span('${s('calc.read')} ${Fmt.bytes(a.bytes)} → ${s('calc.little_endian')} → '),
-        Span(Fmt.w(a.value), SpanRole.changed),
+        Span(Fmt.sized(a.value, a.size * 8), SpanRole.changed),
       ]);
     } else {
       _add([Span('${s('calc.read')} '), Span(Fmt.b(a.value), SpanRole.changed)]);
@@ -256,7 +270,7 @@ final class InsightBuilder {
       Span('${s('calc.write')} '),
       Span(Fmt.bytes(a.bytes), SpanRole.changed),
       Span(' → ${Fmt.phys(a.physical)}'),
-      if (a.size == 2) Span(' (${s('calc.low_byte_first')})'),
+      if (a.size > 1) Span(' (${s('calc.low_byte_first')})'),
       Span(' ${s('calc.was', {'value': Fmt.bytes(a.oldBytes)})}'),
     ]);
   }
@@ -329,20 +343,21 @@ final class InsightBuilder {
     final alu = t.alu;
     if (alu == null) return;
     final w = alu.width;
-    final isMul = alu.mnemonic == Mnemonic.mul || alu.mnemonic == Mnemonic.imul;
     final signed = alu.mnemonic == Mnemonic.imul || alu.mnemonic == Mnemonic.idiv;
     int dec(int v, int width) => signed ? Fmt.signed(v, width) : v;
-    if (isMul) {
-      final product = ((alu.upper ?? 0) << w) | alu.result;
+    BigInt pair(int high, int low) => (BigInt.from(high) << w) | BigInt.from(low);
+    if (f.isMultiply) {
+      final product = pair(alu.upper ?? 0, alu.result);
       _add([
         Span('${dec(alu.a, w)} × ${dec(alu.b, w)} = '),
-        Span('${signed ? Fmt.signed(product, w * 2 == 32 ? 16 : w * 2) : product}', SpanRole.changed),
-        Span(' = ${w == 8 ? Fmt.w(product) : '${Fmt.w(product >> 16)}:${Fmt.w(product)}'}'),
+        Span('${signed ? product.toSigned(w * 2) : product}', SpanRole.changed),
+        Span(' = ${Fmt.pair(alu.upper ?? 0, alu.result, w)}'),
       ]);
     } else {
+      final dividend = w == 32 ? pair(alu.dividendHigh ?? 0, alu.a) : BigInt.from(alu.a);
       _add([
         Span(s('calc.divide', {
-          'a': alu.a,
+          'a': signed ? dividend.toSigned(w * 2) : dividend,
           'b': dec(alu.b, w),
           'q': dec(alu.result, w),
           'r': dec(alu.upper ?? 0, w),
@@ -359,14 +374,14 @@ final class InsightBuilder {
       final reason = s('stack.${op.reason.name}');
       if (op.isPush) {
         _add([
-          Span('SP = ${Fmt.w(op.spBefore)} − 2 = '),
+          Span('SP = ${Fmt.w(op.spBefore)} − ${op.size} = '),
           Span(Fmt.w(op.spAfter), SpanRole.stack),
-          Span(' · ${s('calc.push_value', {'value': Fmt.w(op.value), 'reason': reason})}'),
+          Span(' · ${s('calc.push_value', {'value': Fmt.sized(op.value, op.size * 8), 'reason': reason})}'),
         ]);
       } else {
         _add([
-          Span(s('calc.pop_value', {'value': Fmt.w(op.value), 'reason': reason})),
-          Span(' · SP = ${Fmt.w(op.spBefore)} + 2 = '),
+          Span(s('calc.pop_value', {'value': Fmt.sized(op.value, op.size * 8), 'reason': reason})),
+          Span(' · SP = ${Fmt.w(op.spBefore)} + ${op.size} = '),
           Span(Fmt.w(op.spAfter), SpanRole.stack),
         ]);
       }
@@ -521,14 +536,14 @@ final class InsightBuilder {
         return s(isSub ? 'flag.af_sub.$bit' : 'flag.af.$bit');
       case 'CF':
         if (isLogic) return s('flag.logic_clear');
-        if (isMul) return s('flag.mul.$bit', {'upper': w == 8 ? 'AH' : 'DX'});
+        if (isMul) return s('flag.mul.$bit', {'upper': w == 8 ? 'AH' : (w == 32 ? 'EDX' : 'DX')});
         if (isShift) return s('flag.cf_shift', {'bit': bit});
         return isSub
             ? s('flag.cf_sub.$bit', {'a': Fmt.sized(alu.a, w), 'b': Fmt.sized(alu.b, w)})
             : s('flag.cf.$bit', {'max': w == 8 ? 255 : 65535, 'top': top});
       case 'OF':
         if (isLogic) return s('flag.logic_clear');
-        if (isMul) return s('flag.mul.$bit', {'upper': w == 8 ? 'AH' : 'DX'});
+        if (isMul) return s('flag.mul.$bit', {'upper': w == 8 ? 'AH' : (w == 32 ? 'EDX' : 'DX')});
         if (isShift) return s('flag.of_shift.$bit');
         final sa = Fmt.signed(alu.a, w);
         final sb = Fmt.signed(alu.b, w);

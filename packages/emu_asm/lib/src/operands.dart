@@ -19,13 +19,14 @@ sealed class AsmOperand {
 }
 
 final class RegOperand extends AsmOperand {
-  const RegOperand(super.column, {this.r8, this.r16});
+  const RegOperand(super.column, {this.r8, this.r16, this.extended = false});
   final Reg8? r8;
   final Reg16? r16;
 
-  int get width => r8 != null ? 8 : 16;
+  final bool extended;
+  int get width => r8 != null ? 8 : (extended ? 32 : 16);
   int get code => r8?.index ?? r16!.index;
-  String get name => r8?.label ?? r16!.label;
+  String get name => r8?.label ?? (extended ? r16!.extendedLabel : r16!.label);
   bool get isAccumulator => code == 0;
 }
 
@@ -42,6 +43,8 @@ final class MemOperandSpec extends AsmOperand {
     this.base,
     this.index,
     this.segmentOverride,
+    this.addressWidth = 16,
+    this.indexScale = 1,
     super.size,
     super.distance,
   });
@@ -51,6 +54,8 @@ final class MemOperandSpec extends AsmOperand {
   final Value displacement;
   final bool hasDisplacement;
   final SegReg? segmentOverride;
+  final int addressWidth;
+  final int indexScale;
 
   bool get isDirect => base == null && index == null;
 
@@ -63,7 +68,7 @@ final class MemOperandSpec extends AsmOperand {
   }
 
   /// The segment register the CPU uses without a prefix.
-  SegReg get defaultSegment => base == Reg16.bp ? SegReg.ss : SegReg.ds;
+  SegReg get defaultSegment => base == Reg16.bp || base == Reg16.sp ? SegReg.ss : SegReg.ds;
 }
 
 final class ImmOperandSpec extends AsmOperand {
@@ -95,7 +100,7 @@ abstract final class OperandParser {
   static bool isRegisterName(String upper) =>
       reg8.containsKey(upper) || reg16.containsKey(upper) || segRegs.containsKey(upper);
 
-  static AsmOperand parse(List<Token> input, ExprContext ctx) {
+  static AsmOperand parse(List<Token> input, ExprContext ctx, {CpuModel model = CpuModel.i8086}) {
     if (input.isEmpty) {
       throw const AsmError('asm.missing_operand', 'An operand is missing.');
     }
@@ -112,6 +117,9 @@ abstract final class OperandParser {
         'BYTE' => 1,
         'WORD' => 2,
         'DWORD' => 4,
+        'BYTEPTR' when next != null && ctx.symbols[t.text] == null => 1,
+        'WORDPTR' when next != null && ctx.symbols[t.text] == null => 2,
+        'DWORDPTR' when next != null && ctx.symbols[t.text] == null => 4,
         _ => null,
       };
       if (sizeWord != null && t.kind == TokenKind.identifier) {
@@ -159,6 +167,10 @@ abstract final class OperandParser {
       if (tokens.first.kind == TokenKind.identifier) {
         if (reg8.containsKey(upper)) return RegOperand(column, r8: reg8[upper]);
         if (reg16.containsKey(upper)) return RegOperand(column, r16: reg16[upper]);
+        if (model == CpuModel.i80386 && upper.startsWith('E')) {
+          final register = reg16[upper.substring(1)];
+          if (register != null) return RegOperand(column, r16: register, extended: true);
+        }
         if (segRegs.containsKey(upper)) return SegRegOperand(column, segRegs[upper]!);
       }
     }
@@ -179,8 +191,11 @@ abstract final class OperandParser {
         distance: distance,
       );
     }
-    return _memory(tokens, ctx, column, override, size, distance);
+    return _memory(tokens, ctx, column, override, size, distance, model);
   }
+
+  static Reg16? _extendedRegister(Token token) => token.kind == TokenKind.identifier && token.upper.startsWith('E')
+      ? reg16[token.upper.substring(1)] : null;
 
   static MemOperandSpec _memory(
     List<Token> tokens,
@@ -189,6 +204,7 @@ abstract final class OperandParser {
     SegReg? override,
     int? size,
     Distance? distance,
+    CpuModel model,
   ) {
     // Split into signed additive terms; brackets act as '+'.
     final terms = <(int, List<Token>)>[];
@@ -223,6 +239,8 @@ abstract final class OperandParser {
 
     Reg16? base;
     Reg16? index;
+    final extended = model == CpuModel.i80386 && terms.any((entry) => entry.$2.any((token) => _extendedRegister(token) != null));
+    var indexScale = 1;
     final disp = <Token>[];
     for (final (s, term) in terms) {
       // `ES:[BX]` written inside brackets: `[ES:BX]`.
@@ -230,7 +248,26 @@ abstract final class OperandParser {
         override = segRegs[term[0].upper];
         term.removeRange(0, 2);
       }
+      final register = extended ? _extendedRegister(term.first) : null;
+      if (register != null) {
+        final scale = term.length == 1 ? 1 : (term.length == 3 && term[1].isPunct('*') ? int.tryParse(term[2].text) : null);
+        if (s < 0 || !const {1, 2, 4, 8}.contains(scale)) {
+          throw AsmError('asm.bad_scaled_index', 'Use a 32-bit register with a scale of 1, 2, 4 or 8.', column: term.first.column);
+        }
+        if (term.length == 1 && base == null) {
+          base = register;
+        } else if (index == null && register != Reg16.sp) {
+          index = register;
+          indexScale = scale!;
+        } else {
+          throw AsmError('asm.bad_address_registers', 'A 32-bit address can have one base and one index. ESP can only be the base.', column: term.first.column);
+        }
+        continue;
+      }
       if (term.length == 1 && term[0].kind == TokenKind.identifier && isRegisterName(term[0].upper)) {
+        if (extended) {
+          throw AsmError('asm.mixed_address_width', 'Use either 16-bit or 32-bit registers in an address.', column: term[0].column);
+        }
         final t = term[0];
         final r = reg16[t.upper];
         if (s < 0) {
@@ -275,6 +312,8 @@ abstract final class OperandParser {
       column,
       base: base,
       index: index,
+      addressWidth: extended ? 32 : 16,
+      indexScale: indexScale,
       displacement: value,
       hasDisplacement: disp.isNotEmpty,
       segmentOverride: override,

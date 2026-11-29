@@ -1,5 +1,6 @@
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/material.dart' show Material, MaterialType, TextField, TextSelectionTheme, TextSelectionThemeData;
 import 'package:flutter/widgets.dart';
 
 import '../anchors/lens_anchor.dart';
@@ -7,6 +8,7 @@ import '../model/address_resolver.dart';
 import '../model/lens_snapshot.dart';
 import '../theme/lens_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/guide_controls.dart';
 
 /// How memory cells are printed.
 enum ByteFormat { hex, dec, bin, words }
@@ -35,13 +37,25 @@ Set<int> ipBytes(LensSnapshot s, int length) => {for (var i = 0; i < length; i++
 /// The memory panel: Go-to box and a 16-column hex grid with region tints and
 /// IP / last-access markers.
 final class MemoryPanel extends StatefulWidget {
-  const MemoryPanel({super.key, required this.snapshot, this.rows, this.onSpotlight, this.nextLength = 1});
+  const MemoryPanel({
+    super.key,
+    required this.snapshot,
+    this.rows,
+    this.onSpotlight,
+    this.onAddressTapOutside,
+    this.initialAddress,
+    this.onAddressChanged,
+    this.nextLength = 1,
+  });
 
   final LensSnapshot snapshot;
 
   /// Rows of 16 bytes; null = as many as fit the panel's height.
   final int? rows;
   final VoidCallback? onSpotlight;
+  final VoidCallback? onAddressTapOutside;
+  final String? initialAddress;
+  final ValueChanged<String>? onAddressChanged;
 
   /// Length of the instruction at CS:IP.
   final int nextLength;
@@ -51,9 +65,21 @@ final class MemoryPanel extends StatefulWidget {
 }
 
 final class _MemoryPanelState extends State<MemoryPanel> {
-  final _controller = TextEditingController(text: 'DS:0100');
+  late final TextEditingController _controller;
   ResolvedAddress? _pinned;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final address = widget.initialAddress;
+    _controller = TextEditingController(text: address ?? 'DS:0100');
+    if (address != null && address.trim().isNotEmpty) {
+      final resolver = AddressResolver(widget.snapshot.registers, widget.snapshot.program);
+      _pinned = resolver.resolve(address);
+      _error = resolver.error;
+    }
+  }
 
   @override
   void dispose() {
@@ -68,6 +94,10 @@ final class _MemoryPanelState extends State<MemoryPanel> {
       _error = r.error;
       if (a != null) _pinned = a;
     });
+    if (a != null) {
+      widget.onAddressChanged?.call(text);
+      GuideControls.report(context, 'memory address');
+    }
   }
 
   /// Follows the last data access unless the user pinned an address.
@@ -106,7 +136,16 @@ final class _MemoryPanelState extends State<MemoryPanel> {
               SizedBox(width: t.px(8)),
               SizedBox(
                 width: t.px(170),
-                child: AddressField(controller: _controller, onSubmit: _go),
+                child: GuideControls.mark(
+                  context,
+                  'memory address',
+                  AddressField(
+                    controller: _controller,
+                    onSubmit: _go,
+                    onChanged: widget.onAddressChanged,
+                    onTapOutside: widget.onAddressTapOutside,
+                  ),
+                ),
               ),
               SizedBox(width: t.px(10)),
               Expanded(
@@ -173,9 +212,11 @@ final class _MemoryPanelState extends State<MemoryPanel> {
 
 /// The monospace "Go to" box used by the memory panel and the spotlight.
 final class AddressField extends StatefulWidget {
-  const AddressField({super.key, required this.controller, required this.onSubmit, this.large = false});
+  const AddressField({super.key, required this.controller, required this.onSubmit, this.onChanged, this.onTapOutside, this.large = false});
   final TextEditingController controller;
   final ValueChanged<String> onSubmit;
+  final ValueChanged<String>? onChanged;
+  final VoidCallback? onTapOutside;
   final bool large;
 
   @override
@@ -195,23 +236,37 @@ final class _AddressFieldState extends State<AddressField> {
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final p = t.palette;
-    return GestureDetector(
-      onTap: _focus.requestFocus,
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(widget.large ? 10 : 6)),
-        decoration: BoxDecoration(
-          color: p.panel,
-          borderRadius: BorderRadius.circular(t.px(8)),
-          border: Border.all(color: p.ink, width: t.border),
-        ),
-        child: EditableText(
-          controller: widget.controller,
-          focusNode: _focus,
-          style: t.mono(widget.large ? 30 : 19, weight: FontWeight.w700),
-          cursorColor: p.code,
-          backgroundCursorColor: p.muted,
-          onSubmitted: widget.onSubmit,
-          maxLines: 1,
+    return TextFieldTapRegion(
+      groupId: _focus,
+      child: GestureDetector(
+        onTap: _focus.requestFocus,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(widget.large ? 10 : 6)),
+          decoration: BoxDecoration(
+            color: p.panel,
+            borderRadius: BorderRadius.circular(t.px(8)),
+            border: Border.all(color: p.ink, width: t.border),
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: TextSelectionTheme(
+              data: TextSelectionThemeData(selectionColor: p.codeTint),
+              child: TextField(
+                groupId: _focus,
+                controller: widget.controller,
+                focusNode: _focus,
+                style: t.mono(widget.large ? 30 : 19, weight: FontWeight.w700)
+                    .copyWith(inherit: false, textBaseline: TextBaseline.alphabetic),
+                cursorColor: p.code,
+                autocorrect: false,
+                decoration: null,
+                onChanged: widget.onChanged,
+                onEditingComplete: widget.controller.clearComposing,
+                onSubmitted: widget.onSubmit,
+                onTapOutside: widget.onTapOutside == null ? null : (_) => widget.onTapOutside!(),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -348,9 +403,16 @@ final class HexGrid extends StatelessWidget {
 
 /// The BIOS 80×25 text screen (B800:0000), drawn with the CGA palette.
 final class TextScreenPanel extends StatelessWidget {
-  const TextScreenPanel({super.key, required this.snapshot, this.action});
+  const TextScreenPanel({super.key, required this.snapshot, required this.zoom, required this.onZoom, this.action});
   final LensSnapshot snapshot;
   final Widget? action;
+  final double zoom;
+  final ValueChanged<double> onZoom;
+
+  static const defaultZoom = 1.6;
+  static const _minZoom = 1.0;
+  static const _maxZoom = 3.0;
+  static const _step = 0.2;
 
   static const _cga = [
     Color(0xFF000000),
@@ -386,42 +448,86 @@ final class TextScreenPanel extends StatelessWidget {
           if (action != null) ...[SizedBox(width: t.px(8)), action!],
         ],
       ),
-      child: LensAnchor(
-        id: Anchors.screen,
-        child: Container(
-          color: const Color(0xFF000000),
-          padding: EdgeInsets.all(t.px(8)),
-          child: FittedBox(
-            fit: BoxFit.contain,
-            alignment: Alignment.topLeft,
-            child: RichText(
-              text: TextSpan(
-                children: [
-                  for (var r = 0; r < 25; r++) ...[
-                    for (var c = 0; c < 80; c++)
-                      TextSpan(
-                        text: _glyph(screen.cells[r][c].char, r == screen.cursorRow && c == screen.cursorColumn),
-                        style: TextStyle(
-                          fontFamily: LensFonts.mono,
-                          package: LensFonts.package,
-                          fontSize: 16,
-                          height: 1.2,
-                          color: _cga[screen.cells[r][c].foreground],
-                          backgroundColor: r == screen.cursorRow && c == screen.cursorColumn
-                              ? const Color(0xFFAAAAAA)
-                              : _cga[screen.cells[r][c].background],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: t.px(6),
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text('Screen text', style: t.sans(14, color: p.muted)),
+              LensButton(
+                label: 'A−',
+                guideId: 'screen A−',
+                compact: true,
+                onPressed: zoom <= _minZoom + 0.001 ? null : () => onZoom((zoom - _step).clamp(_minZoom, _maxZoom)),
+              ),
+              Text('${(100 * zoom).round()} %', style: t.mono(14)),
+              LensButton(
+                label: 'A+',
+                guideId: 'screen A+',
+                compact: true,
+                onPressed: zoom >= _maxZoom - 0.001 ? null : () => onZoom((zoom + _step).clamp(_minZoom, _maxZoom)),
+              ),
+            ],
+          ),
+          SizedBox(height: t.px(6)),
+          Expanded(
+            child: LensAnchor(
+              id: Anchors.screen,
+              child: Container(
+                color: const Color(0xFF000000),
+                padding: EdgeInsets.all(t.px(8)),
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final width = bounds.maxWidth * zoom;
+                    return SingleChildScrollView(
+                      key: const PageStorageKey('screen vertical'),
+                      primary: false,
+                      child: SingleChildScrollView(
+                        key: const PageStorageKey('screen horizontal'),
+                        primary: false,
+                        scrollDirection: Axis.horizontal,
+                        child: SizedBox(
+                          width: width,
+                          height: width * 0.65,
+                          child: FittedBox(fit: BoxFit.contain, alignment: Alignment.topLeft, child: _screenText(screen)),
                         ),
                       ),
-                    if (r < 24) const TextSpan(text: '\n'),
-                  ],
-                ],
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
 
-  static String _glyph(int c, bool cursor) => c < 0x20 || c > 0x7E ? ' ' : String.fromCharCode(c);
+  Widget _screenText(TextScreen screen) => RichText(
+    text: TextSpan(
+      children: [
+        for (var r = 0; r < 25; r++) ...[
+          for (var c = 0; c < 80; c++)
+            TextSpan(
+              text: _glyph(screen.cells[r][c].char),
+              style: TextStyle(
+                fontFamily: LensFonts.mono,
+                package: LensFonts.package,
+                fontSize: 16,
+                height: 1.2,
+                color: _cga[screen.cells[r][c].foreground],
+                backgroundColor: r == screen.cursorRow && c == screen.cursorColumn
+                    ? const Color(0xFFAAAAAA)
+                    : _cga[screen.cells[r][c].background],
+              ),
+            ),
+          if (r < 24) const TextSpan(text: '\n'),
+        ],
+      ],
+    ),
+  );
+
+  static String _glyph(int c) => c < 0x20 || c > 0x7E ? ' ' : String.fromCharCode(c);
 }

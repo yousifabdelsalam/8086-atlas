@@ -7,6 +7,7 @@ import '../anchors/lens_anchor.dart';
 import '../model/lens_snapshot.dart';
 import '../theme/lens_theme.dart';
 import '../widgets/common.dart';
+import '../widgets/guide_controls.dart';
 
 enum SourceTab { source, machineCode, symbols }
 
@@ -74,6 +75,7 @@ final class SourcePanel extends StatefulWidget {
     this.onTab,
     this.trailing,
     this.codeZoom = 1.0,
+    this.codeWeight,
     this.onCodeZoom,
   });
 
@@ -88,6 +90,7 @@ final class SourcePanel extends StatefulWidget {
   /// Size of the code lines only (the panel's own zoom, separate from the
   /// whole app's Ctrl + / −). [onCodeZoom] shows the − / + buttons.
   final double codeZoom;
+  final FontWeight? codeWeight;
   final ValueChanged<double>? onCodeZoom;
 
   static const minCodeZoom = 0.6;
@@ -183,7 +186,7 @@ final class _SourcePanelState extends State<SourcePanel> {
           Expanded(
             child: Builder(
               builder: (context) {
-                final code = t.copyWith(scale: t.scale * widget.codeZoom);
+                final code = t.copyWith(scale: t.scale * widget.codeZoom, codeWeight: widget.codeWeight);
                 return LensTheme(
                   data: code,
                   child: switch (widget.tab) {
@@ -301,18 +304,27 @@ final class _SourcePanelState extends State<SourcePanel> {
         child: Text('No program loaded', style: t.sans(18, color: p.muted)),
       );
     }
-    var widest = 0.0;
+    var labelWidth = t.px(100);
+    var mnemonicWidth = t.px(96);
+    var operandsWidth = 0.0;
+    var commentWidth = 0.0;
     for (final row in rows) {
       final parts = SourceParts.parse(row.text);
       final comment = (parts.mnemonic.isEmpty && parts.label == null) || row.text.trimLeft().startsWith('#');
-      final w = comment ? _monoWidth(t, row.text.trim().length, 22) : t.px(196) + _monoWidth(t, parts.operands.trim().length, 23);
-      if (w > widest) widest = w;
+      if (comment) {
+        commentWidth = math.max(commentWidth, _monoWidth(t, row.text.trim().length, 22));
+      } else {
+        labelWidth = math.max(labelWidth, _monoWidth(t, parts.label?.length ?? 0, 22) + t.px(12));
+        mnemonicWidth = math.max(mnemonicWidth, _monoWidth(t, parts.mnemonic.length, 23) + t.px(12));
+        operandsWidth = math.max(operandsWidth, _monoWidth(t, parts.operands.trim().length, 23));
+      }
     }
     final fixed = t.px(6 + 30 + 38 + 14 + 62 + 12 + 120);
-    return _horizontal(t, _hSource, fixed + widest, _sourceList(t, rows));
+    final widest = math.max(commentWidth, labelWidth + mnemonicWidth + operandsWidth);
+    return _horizontal(t, _hSource, fixed + widest, _sourceList(t, rows, labelWidth, mnemonicWidth));
   }
 
-  Widget _sourceList(LensThemeData t, List<SourceRow> rows) {
+  Widget _sourceList(LensThemeData t, List<SourceRow> rows, double labelWidth, double mnemonicWidth) {
     final p = t.palette;
     return ListView.builder(
       controller: _scroll,
@@ -339,8 +351,12 @@ final class _SourcePanelState extends State<SourcePanel> {
             padding: EdgeInsets.only(right: t.px(12)),
             child: Row(
               children: [
-                GestureDetector(
-                  onTap: row.offset == null ? null : () => widget.onToggleBreakpoint?.call(row.line),
+                GuideControls.mark(context, 'breakpoint:${parts.mnemonic.toUpperCase()}', GestureDetector(
+                  onTap: row.offset == null || widget.onToggleBreakpoint == null
+                      ? null
+                      : () => GuideControls.activate(context, 'breakpoint:${parts.mnemonic.toUpperCase()}', () {
+                          widget.onToggleBreakpoint!(row.line);
+                        }),
                   child: MouseRegion(
                     cursor: row.offset == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
                     child: SizedBox(
@@ -358,7 +374,7 @@ final class _SourcePanelState extends State<SourcePanel> {
                       ),
                     ),
                   ),
-                ),
+                )),
                 SizedBox(
                   width: t.px(38),
                   child: Text(
@@ -383,7 +399,7 @@ final class _SourcePanelState extends State<SourcePanel> {
                       : Row(
                           children: [
                             SizedBox(
-                              width: t.px(100),
+                              width: labelWidth,
                               child: Text(
                                 parts.label ?? '',
                                 style: t.mono(22, weight: FontWeight.w600),
@@ -392,7 +408,7 @@ final class _SourcePanelState extends State<SourcePanel> {
                               ),
                             ),
                             SizedBox(
-                              width: t.px(96),
+                              width: mnemonicWidth,
                               child: Text(
                                 parts.mnemonic,
                                 style: t.mono(23, weight: FontWeight.w700, color: p.code),

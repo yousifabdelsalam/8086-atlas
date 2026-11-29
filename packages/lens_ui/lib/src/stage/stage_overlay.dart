@@ -2,17 +2,29 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:emu_explain/emu_explain.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 
 import '../anchors/lens_anchor.dart';
 import '../model/lens_snapshot.dart';
 import '../theme/lens_theme.dart';
 
+/// Keep the usual oval padding, growing both axes only when a target's
+/// corners would otherwise fall outside it.
+Rect _spotlightOval(Rect target, double padding) {
+  final padded = target.inflate(padding);
+  final covered = target.inflate(padding * 0.05);
+  final x = covered.width / padded.width;
+  final y = covered.height / padded.height;
+  final fit = math.max(1.0, math.sqrt(x * x + y * y));
+  return Rect.fromCenter(center: target.center, width: padded.width * fit, height: padded.height * fit);
+}
+
 /// Stage Mode: the dimmed screen with one moving "light", flights of values
 /// between anchors, and the caption card. Driven beat by beat by the caller.
 ///
 /// Targets are resolved **live** every frame while anything moves (and
-/// checked every frame afterwards), so fast stepping, scrolling panels or a
+/// checked periodically afterwards), so fast stepping, scrolling panels or a
 /// resized window can never leave the light or a flight behind. A missing
 /// anchor (hidden panel, memory scrolled away) falls back to a related one,
 /// so a flight is never silently dropped.
@@ -115,52 +127,55 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
 
   // ----------------------------------------------------------- resolution
 
-  Rect? _local(String id) {
+  Rect? _local(String id, {bool visibleOnly = false}) {
     final box = context.findRenderObject();
     if (box is! RenderBox || !box.hasSize || !box.attached) return null;
-    final global = widget.registry.resolveGlobal(id);
+    final global = widget.registry.resolveGlobal(id, visibleOnly: visibleOnly);
     if (global == null) return null;
     return global.shift(-box.localToGlobal(Offset.zero));
   }
 
   /// Related anchors to use when [id] is not on screen.
   static List<String> _fallbacks(String id) {
-    if (id == Anchors.alu) return const [Anchors.insight, Anchors.flagsStrip];
-    if (id.startsWith('flags.')) return const [Anchors.flagsStrip, Anchors.alu, Anchors.insight];
-    if (id.startsWith('code.')) return const [Anchors.pairCode, Anchors.insight];
-    if (id.startsWith('mem.')) return const [Anchors.pairData, Anchors.insight];
-    if (id.startsWith('stack.')) return const [Anchors.pairStack, Anchors.insight];
-    if (id == Anchors.screen) return const ['reg.AX.lo', Anchors.insight];
-    if (id.startsWith('reg.CS') || id == Anchors.pairCode) return const [Anchors.pairCode, Anchors.insight];
-    if (id.startsWith('reg.SS') || id.startsWith('reg.SP')) return const [Anchors.pairStack, Anchors.insight];
-    return const [Anchors.insight];
+    if (id == Anchors.alu) return const [Anchors.flagsStrip];
+    if (id.startsWith('flags.')) return const [Anchors.flagsStrip, Anchors.alu];
+    if (id.startsWith('code.')) return const [Anchors.pairCode];
+    if (id.startsWith('mem.')) return const [Anchors.pairData];
+    if (id.startsWith('stack.')) return const [Anchors.pairStack];
+    if (id == Anchors.screen) return const ['reg.AX.lo'];
+    if (id.startsWith('reg.CS') || id == Anchors.pairCode) return const [Anchors.pairCode];
+    if (id.startsWith('reg.SS') || id.startsWith('reg.SP')) return const [Anchors.pairStack];
+    return const [];
   }
 
-  /// Stand-in ALU drawn by the overlay when no panel shows one (the insight
-  /// card is hidden), so operands fly into an ALU, not into the flags.
-  Rect? _virtualAlu;
-  Object? _aluKey;
+  Rect? _virtualUnit;
+  String? _virtualAnchor;
+  Object? _unitKey;
 
-  bool get _needsAlu =>
-      widget.beats.any((b) => b.focus == Anchors.alu || b.flights.any((f) => f.from == Anchors.alu || f.to == Anchors.alu));
-
-  /// Places the stand-in ALU near the values it works on, where it covers
+  /// Places the stand-in ALU or I/O port near the values it works on, where it covers
   /// as little of them as possible. Stable for the whole instruction.
-  void _placeAlu(Size size, LensThemeData t) {
+  void _placeUnit(Size size, LensThemeData t) {
     final key = (identityHashCode(widget.beats), size);
-    if (_aluKey == key) return;
+    if (_unitKey == key) return;
     // Anchors can only be measured once this overlay has been laid out.
     final self = context.findRenderObject();
     if (self is! RenderBox || !self.hasSize) return;
-    _aluKey = key;
-    _virtualAlu = null;
-    if (!_needsAlu || _local(Anchors.alu) != null) return;
+    _unitKey = key;
+    _virtualUnit = null;
+    _virtualAnchor = null;
+    final anchor = widget.beats
+        .expand((b) => [b.focus, for (final f in b.flights) ...[f.from, f.to]])
+        .where((id) => id == Anchors.alu || id.startsWith('port.'))
+        .firstOrNull;
+    if (anchor == null || _local(anchor) != null) return;
+    _virtualAnchor = anchor;
+    final isAlu = anchor == Anchors.alu;
     final rects = <Rect>[
       for (final b in widget.beats)
-        for (final f in b.flights) ...[if (f.from != Anchors.alu) ?_resolve(f.from), if (f.to != Anchors.alu) ?_resolve(f.to)],
+        for (final f in b.flights) ...[if (f.from != anchor) ?_resolve(f.from), if (f.to != anchor) ?_resolve(f.to)],
     ];
-    final w = t.px(210);
-    final h = t.px(130);
+    final w = t.px(isAlu ? 210 : 145);
+    final h = t.px(isAlu ? 130 : 72);
     final margin = t.px(24);
     var center = Offset(size.width / 2, size.height / 2);
     if (rects.isNotEmpty) {
@@ -181,7 +196,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     // flags) should stay visible; the instruction's own values most of all.
     final others = <Rect>[
       for (final id in widget.registry.ids)
-        if (id != Anchors.insight) ?_local(id),
+        ?_local(id),
     ];
     double cover(Rect r, List<Rect> list) {
       var area = 0.0;
@@ -210,12 +225,12 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
         }
       }
     }
-    _virtualAlu = best;
+    _virtualUnit = best;
   }
 
-  Rect? _resolve(String id) {
-    if (id == Anchors.alu && _virtualAlu != null) return _virtualAlu;
-    final direct = _local(id);
+  Rect? _resolve(String id, {bool visibleOnly = false}) {
+    if (id == _virtualAnchor && _virtualUnit != null) return _virtualUnit;
+    final direct = _local(id, visibleOnly: visibleOnly);
     if (direct != null) return direct;
     for (final f in _fallbacks(id)) {
       final r = _local(f);
@@ -226,8 +241,10 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
 
   Rect? _target() {
     final beat = _beat;
-    return beat == null ? null : _resolve(beat.focus);
+    return beat == null ? null : _visibleTarget(beat.focus);
   }
+
+  Rect? _visibleTarget(String id) => _resolve(id, visibleOnly: id.startsWith('code.'));
 
   List<(Flight, Rect, Rect)> _flights() {
     final beat = _beat;
@@ -235,7 +252,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     return [
       for (final f in beat.flights)
         if (_resolve(f.from) case final a?)
-          if (_resolve(f.to) case final b?)
+          if (_visibleTarget(f.to) case final b?)
             if (a != b) (f, a, b),
     ];
   }
@@ -288,7 +305,9 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     final beat = _beat;
     return LayoutBuilder(
       builder: (context, box) {
-        _placeAlu(box.biggest, t);
+        _placeUnit(box.biggest, t);
+        final unitAnchor = _virtualAnchor;
+        final isAlu = unitAnchor == Anchors.alu;
         final target = _target() ?? _lastTarget;
         final flights = _flights();
         return Stack(
@@ -307,11 +326,14 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
                         progress: _flight.value,
                         scale: t.scale,
                         lite: t.liteMode,
-                        alu: _virtualAlu,
-                        aluActive:
+                        unit: _virtualUnit,
+                        unitActive:
                             beat != null &&
-                            (beat.focus == Anchors.alu || beat.flights.any((f) => f.from == Anchors.alu || f.to == Anchors.alu)),
-                        aluOp: widget.instruction.split(' ').first,
+                            (beat.focus == unitAnchor || beat.flights.any((f) => f.from == unitAnchor || f.to == unitAnchor)),
+                        isAlu: isAlu,
+                        unitLabel: isAlu
+                            ? widget.instruction.split(' ').first
+                            : (unitAnchor == null ? '' : Fmt.w(int.parse(unitAnchor.substring('port.'.length)))),
                       ),
                     );
                   },
@@ -323,9 +345,9 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
                 child: CustomSingleChildLayout(
                   delegate: _CaptionLayout(
                     avoid: [
-                      if (target != null) target.inflate(t.px(48)),
+                      if (target != null) _spotlightOval(target, t.px(40)).inflate(t.px(8)),
                       for (final (_, a, b) in flights) ...[a.inflate(t.px(12)), b.inflate(t.px(12))],
-                      ?_virtualAlu?.inflate(t.px(12)),
+                      ?_virtualUnit?.inflate(t.px(12)),
                     ],
                     manual: _manual,
                     margin: t.px(24),
@@ -595,7 +617,7 @@ final class _GripPainter extends CustomPainter {
   bool shouldRepaint(_GripPainter old) => old.scale != scale;
 }
 
-/// Paints the dim layer with its elliptical hole, then the flights.
+/// Paints the dim layer around the focus and landing targets, then the flights.
 final class _StagePainter extends CustomPainter {
   _StagePainter({
     required this.hole,
@@ -603,17 +625,18 @@ final class _StagePainter extends CustomPainter {
     required this.progress,
     required this.scale,
     required this.lite,
-    this.alu,
-    this.aluActive = false,
-    this.aluOp = '',
+    this.unit,
+    this.unitActive = false,
+    this.isAlu = false,
+    this.unitLabel = '',
   });
 
   final Rect? hole;
 
-  /// Stand-in ALU (null when a panel shows the real one).
-  final Rect? alu;
-  final bool aluActive;
-  final String aluOp;
+  final Rect? unit;
+  final bool unitActive;
+  final bool isAlu;
+  final String unitLabel;
   final List<(Flight, Rect, Rect)> flights;
   final double progress;
   final double scale;
@@ -624,23 +647,47 @@ final class _StagePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final full = Path()..addRect(Offset.zero & size);
+    final bounds = Offset.zero & size;
     final h = hole;
-    if (h == null) {
-      canvas.drawPath(full, Paint()..color = LensPalette.stageDim);
+    final opening = h == null ? null : _spotlightOval(h, 40 * scale);
+    final ellipse = opening == null ? null : RRect.fromRectXY(opening, opening.width / 2, opening.height / 2);
+    final dim = Paint()..color = LensPalette.stageDim;
+    canvas.save();
+    canvas.clipRect(bounds);
+    if (progress >= 0.85) {
+      for (final (_, _, destination) in flights) {
+        if (ellipse != null &&
+            ellipse.contains(destination.topLeft) &&
+            ellipse.contains(destination.topRight) &&
+            ellipse.contains(destination.bottomLeft) &&
+            ellipse.contains(destination.bottomRight)) {
+          continue;
+        }
+        final landing = _spotlightOval(destination, 12 * scale);
+        canvas.clipPath(
+          Path()
+            ..fillType = PathFillType.evenOdd
+            ..addRect(bounds.expandToInclude(landing))
+            ..addOval(landing),
+        );
+      }
+    }
+    if (opening == null || ellipse == null) {
+      canvas.drawRect(bounds, dim);
     } else {
-      final oval = Path()..addOval(h.inflate(40 * scale));
-      canvas.drawPath(Path.combine(PathOperation.difference, full, oval), Paint()..color = LensPalette.stageDim);
-      canvas.drawPath(
-        oval,
+      // Paint the oval directly without a path boolean operation per frame.
+      canvas.drawDRRect(RRect.fromRectXY(bounds.expandToInclude(opening), 0, 0), ellipse, dim);
+      canvas.drawOval(
+        opening,
         Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2 * scale
           ..color = const Color(0x8CFFFFFF),
       );
     }
-    final a = alu;
-    if (a != null) _paintAlu(canvas, a);
+    canvas.restore();
+    final a = unit;
+    if (a != null) _paintUnit(canvas, a);
     // Once the values have landed the chips disappear, so the destination
     // shows its new value.
     if (progress >= 1) return;
@@ -652,21 +699,26 @@ final class _StagePainter extends CustomPainter {
 
   /// The classic ALU symbol: a wide trapezoid with a notch in its top edge
   /// (two inputs) and one output at the bottom.
-  void _paintAlu(Canvas canvas, Rect r) {
+  void _paintUnit(Canvas canvas, Rect r) {
     const amber = Color(0xFFFDB022);
     final notch = r.width * 0.16;
     final inset = r.width * 0.18;
-    final shape = Path()
-      ..moveTo(r.left, r.top)
-      ..lineTo(r.center.dx - notch, r.top)
-      ..lineTo(r.center.dx, r.top + r.height * 0.22)
-      ..lineTo(r.center.dx + notch, r.top)
-      ..lineTo(r.right, r.top)
-      ..lineTo(r.right - inset, r.bottom)
-      ..lineTo(r.left + inset, r.bottom)
-      ..close();
-    final pulse = aluActive && progress < 1 ? 0.5 + 0.5 * math.sin(progress * math.pi * 4).abs() : 1.0;
-    if (aluActive && !lite) {
+    final shape = Path();
+    if (isAlu) {
+      shape
+        ..moveTo(r.left, r.top)
+        ..lineTo(r.center.dx - notch, r.top)
+        ..lineTo(r.center.dx, r.top + r.height * 0.22)
+        ..lineTo(r.center.dx + notch, r.top)
+        ..lineTo(r.right, r.top)
+        ..lineTo(r.right - inset, r.bottom)
+        ..lineTo(r.left + inset, r.bottom)
+        ..close();
+    } else {
+      shape.addRRect(RRect.fromRectXY(r, 10 * scale, 10 * scale));
+    }
+    final pulse = unitActive && progress < 1 ? 0.5 + 0.5 * math.sin(progress * math.pi * 4).abs() : 1.0;
+    if (unitActive && !lite) {
       canvas.drawPath(
         shape,
         Paint()
@@ -684,7 +736,7 @@ final class _StagePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 3 * scale
           ..strokeJoin = StrokeJoin.round
-          ..color = aluActive ? amber : const Color(0xFF667085),
+          ..color = unitActive ? amber : const Color(0xFF667085),
       );
     TextPainter label(String text, double size, Color color) => TextPainter(
       text: TextSpan(
@@ -699,9 +751,9 @@ final class _StagePainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    final title = label('ALU', 30, aluActive ? amber : const Color(0xFFD0D5DD));
-    final op = label(aluOp, 20, const Color(0xFF84ADFF));
-    final y = r.top + r.height * 0.30;
+    final title = label(isAlu ? 'ALU' : 'I/O PORT', isAlu ? 30 : 19, unitActive ? amber : const Color(0xFFD0D5DD));
+    final op = label(unitLabel, 20, const Color(0xFF84ADFF));
+    final y = isAlu ? r.top + r.height * 0.30 : r.center.dy - (title.height + op.height) / 2;
     title.paint(canvas, Offset(r.center.dx - title.width / 2, y));
     op.paint(canvas, Offset(r.center.dx - op.width / 2, y + title.height));
   }
@@ -807,9 +859,11 @@ final class _StagePainter extends CustomPainter {
   bool shouldRepaint(_StagePainter old) =>
       old.hole != hole ||
       old.progress != progress ||
-      old.flights.length != flights.length ||
+      !listEquals(old.flights, flights) ||
+      old.scale != scale ||
       old.lite != lite ||
-      old.alu != alu ||
-      old.aluActive != aluActive ||
-      old.aluOp != aluOp;
+      old.unit != unit ||
+      old.unitActive != unitActive ||
+      old.isAlu != isAlu ||
+      old.unitLabel != unitLabel;
 }

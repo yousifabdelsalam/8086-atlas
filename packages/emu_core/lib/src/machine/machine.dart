@@ -81,6 +81,7 @@ final class Machine {
     EmuClock clock = const FixedClock(),
     List<IoDevice> devices = const [],
     this.config = const MachineConfig(),
+    this.model = CpuModel.i8086,
     Logger? logger,
   })  : _ports = PortBus(devices),
         _logger = logger ?? Logger('emu_core') {
@@ -97,12 +98,13 @@ final class Machine {
   }
 
   final MachineConfig config;
+  final CpuModel model;
   final Logger _logger;
-  final CpuRegisters _regs = CpuRegisters();
+  late final CpuRegisters _regs = CpuRegisters(model: model);
   final Memory _memory = Memory();
   final PortBus _ports;
   final KeyboardQueue keyboard = KeyboardQueue();
-  final Decoder _decoder = const Decoder();
+  late final Decoder _decoder = Decoder(model: model);
   late final Cpu _cpu;
 
   MachineStatus _status = MachineStatus.ready;
@@ -159,7 +161,7 @@ final class Machine {
   /// Power-on state: empty RAM, IVT pointing at the BIOS stubs, text mode 3.
   void reset() {
     _memory.clear();
-    _regs.restore(CpuRegisters().snapshot());
+    _regs.restore(CpuRegisters(model: model).snapshot());
     _ports.reset();
     keyboard.reset();
     _history.clear();
@@ -191,7 +193,7 @@ final class Machine {
         ..write8(p, 0x20)
         ..write8(p + 1, BiosLayout.defaultAttribute);
     }
-    _regs.flags = Flag.alwaysOne;
+    _regs.flags = 0;
     _snapshots[0] = _takeSnapshot();
   }
 
@@ -249,7 +251,7 @@ final class Machine {
     _regs
       ..ip = 0x100
       ..set16(Reg16.sp, 0xFFFE)
-      ..flags = Flag.alwaysOne | Flag.ifl;
+      ..flags = Flag.ifl;
     // A word 0000h on the stack: a final RET jumps to PSP:0000 (INT 20h).
     _memory
       ..write8(physicalAddress(seg, 0xFFFE), 0)
@@ -291,7 +293,7 @@ final class Machine {
         ..set16(Reg16.sp, header.initialSp)
         ..setSeg(SegReg.ds, psp)
         ..setSeg(SegReg.es, psp)
-        ..flags = Flag.alwaysOne | Flag.ifl;
+        ..flags = Flag.ifl;
       return LoadedProgram(
         format: ProgramFormat.exe,
         entrySegment: (header.initialCs + start) & 0xFFFF,
@@ -313,7 +315,7 @@ final class Machine {
     _regs
       ..ip = image.loadOffset
       ..set16(Reg16.sp, 0xFFFE)
-      ..flags = Flag.alwaysOne | Flag.ifl;
+      ..flags = Flag.ifl;
     image.registers.forEach((r, v) => _regs[r] = v);
     return Ok(LoadedProgram(
       format: ProgramFormat.bin,
@@ -339,7 +341,7 @@ final class Machine {
       ..ip = 0x7C00
       ..set16(Reg16.sp, 0x7C00)
       ..set8(Reg8.dl, 0)
-      ..flags = Flag.alwaysOne;
+      ..flags = 0;
     return Ok(LoadedProgram(
       format: ProgramFormat.boot,
       entrySegment: 0,
@@ -426,6 +428,11 @@ final class Machine {
       _rollback(rec, regsBefore, keyboardBefore);
       _status = MachineStatus.waitingForKey;
       return StepWaiting(signal.call);
+    } on SegmentLimitSignal catch (signal) {
+      _rollback(rec, regsBefore, keyboardBefore);
+      final offset = hexText(signal.offset, pad: 8);
+      _status = MachineStatus.faulted('${signal.segment.label}:$offset exceeds the real-mode segment limit.');
+      return StepStopped(_status);
     } catch (error, stackTrace) {
       _rollback(rec, regsBefore, keyboardBefore);
       final failure = EmulatorFailure(

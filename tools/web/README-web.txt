@@ -1,7 +1,7 @@
-LENS86 - BROWSER VERSION (FOR PCs THAT CANNOT RUN Lens86.exe)
+8086 ATLAS - BROWSER VERSION (FOR PCs THAT CANNOT RUN 8086Atlas.exe)
 ================================================================
 
-Lens86.exe needs 64-bit Windows 10 or 11. This folder is the same app
+8086Atlas.exe needs 64-bit Windows 10 or 11. This folder is the same app
 running inside a web browser instead, for older PCs such as 32-bit
 Windows 7. It is still fully offline: nothing is installed, nothing is
 downloaded, and no other computer can reach it.
@@ -9,15 +9,15 @@ downloaded, and no other computer can reach it.
 START
 -----
 1. Copy this whole folder to a USB stick (keep the files together).
-2. Double-click Start-Lens86.cmd.
-   A small black window opens ("Lens86 - keep this window open") and
-   the browser opens Lens86. Keep the black window open while you teach;
-   closing it stops Lens86.
+2. Double-click Start-8086Atlas.cmd.
+   A small black window opens ("8086 Atlas - keep this window open") and
+   the browser opens 8086 Atlas. Keep the black window open while you teach;
+   closing it stops 8086 Atlas.
 3. Press F11 in the browser for full screen.
 
 WHICH BROWSER
 -------------
-Lens86 needs a browser from 2022 or newer. On Windows 7 that means:
+8086 Atlas needs a browser from 2022 or newer. On Windows 7 that means:
   * Firefox ESR 115 (the last Firefox for Windows 7), or
   * Chrome 109 (the last Chrome for Windows 7).
 Internet Explorer does not work.
@@ -26,7 +26,7 @@ If the hall PC has no such browser (or Deep Freeze removes it), put a
 portable copy on the USB stick:
   browser\firefox\firefox.exe      (a Firefox ESR 115 32-bit folder), or
   browser\chrome\chrome.exe        (a Chrome 109 32-bit folder)
-Start-Lens86.cmd uses that copy automatically and keeps its settings in
+Start-8086Atlas.cmd uses that copy automatically and keeps its settings in
 the "data" folder here, so they survive the reboot.
 
 SPEED ON AN OLD PC
@@ -34,7 +34,7 @@ SPEED ON AN OLD PC
 The first start can take up to a minute. In Settings -> Lite mode choose
 "On" if the animations stutter; Stage Mode motion "Quick" also helps.
 
-WHAT IS DIFFERENT FROM Lens86.exe
+WHAT IS DIFFERENT FROM 8086Atlas.exe
 ---------------------------------
 * Open uses the browser's file dialog; Save downloads the .asm file to
   the browser's Downloads folder.

@@ -11,7 +11,7 @@ abstract interface class EmulatorSession {
   Result<LoadedProgram> load(Assembly assembly, {required String fileName, required String source});
 
   /// Shows the source of a program that failed to assemble.
-  void showFailed({required String fileName, required String source, required int errors});
+  void showFailed({required String fileName, required String source, required int errors, CpuModel model = CpuModel.i8086});
 
   bool get loaded;
   StepOutcome step();

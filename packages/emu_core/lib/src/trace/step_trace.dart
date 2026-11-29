@@ -110,10 +110,16 @@ final class MemAccess {
   final List<int> oldBytes;
 
   /// The little-endian value of [bytes].
-  int get value => size == 1 ? bytes[0] : bytes[0] | (bytes[1] << 8);
-  int? get oldValue => oldBytes.isEmpty
-      ? null
-      : (size == 1 ? oldBytes[0] : oldBytes[0] | (oldBytes[1] << 8));
+  int get value => _littleEndian(bytes);
+  int? get oldValue => oldBytes.isEmpty ? null : _littleEndian(oldBytes);
+
+  static int _littleEndian(List<int> data) {
+    var value = 0;
+    for (var i = 0; i < data.length; i++) {
+      value |= data[i] << (8 * i);
+    }
+    return value;
+  }
 
   @override
   String toString() =>
@@ -144,6 +150,7 @@ final class AluOp {
     this.carryIn = 0,
     this.carryBits = 0,
     this.upper,
+    this.dividendHigh,
   });
 
   final Mnemonic mnemonic;
@@ -158,6 +165,9 @@ final class AluOp {
 
   /// High half for MUL/IMUL (DX or AH), remainder for DIV/IDIV.
   final int? upper;
+
+  /// EDX for doubleword DIV/IDIV. [a] then contains EAX, the low half.
+  final int? dividendHigh;
 }
 
 /// FLAGS before and after one step.
@@ -197,6 +207,7 @@ final class StackOp {
     required this.kind,
     required this.spBefore,
     required this.spAfter,
+    this.size = 2,
     required this.value,
     required this.reason,
   });
@@ -205,6 +216,7 @@ final class StackOp {
   final AccessKind kind;
   final int spBefore;
   final int spAfter;
+  final int size;
   final int value;
   final StackReason reason;
 
@@ -357,6 +369,7 @@ final class StepTrace {
     this.alu,
     this.stack,
     this.flow,
+    this.testedCondition,
     this.screen,
     this.service,
     this.repeat,
@@ -380,6 +393,7 @@ final class StepTrace {
   final FlagsDelta flags;
   final StackEffect? stack;
   final ControlFlow? flow;
+  final String? testedCondition;
   final ScreenDelta? screen;
   final ServiceCall? service;
   final RepeatInfo? repeat;

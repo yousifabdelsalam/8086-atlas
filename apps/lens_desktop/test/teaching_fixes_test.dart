@@ -1,7 +1,9 @@
+import 'dart:ui' as ui;
+
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart' show Scrollbar;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -25,7 +27,17 @@ PUSH AX
 POP DX
 ''';
 
-Future<AppServices> _pump(WidgetTester tester, {String? source, String example = 'lecture06_addressing.asm'}) async {
+const _stackLesson = '''
+MOV AX, 1234H
+MOV BX, 5678H
+PUSH AX
+PUSH BX
+POP DX
+POP CX
+END
+''';
+
+Future<AppServices> _pump(WidgetTester tester, {String? source, String example = 'lecture06_addressing.asm', GlobalKey? boundaryKey}) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
     ..devicePixelRatio = 1;
@@ -41,31 +53,145 @@ Future<AppServices> _pump(WidgetTester tester, {String? source, String example =
     final asm = await s.workspace.assemble();
     s.session.load(asm!, fileName: 't.asm', source: s.workspace.document.text);
   });
-  await tester.pumpWidget(LensDesktopApp(services: s));
+  final app = LensDesktopApp(services: s, offerTutorial: false);
+  await tester.pumpWidget(boundaryKey == null ? app : RepaintBoundary(key: boundaryKey, child: app));
   await tester.pump();
   return s;
 }
 
+Future<List<int>?> _redPixels(WidgetTester tester, GlobalKey boundaryKey, List<(int, int)> points) => tester.runAsync(() async {
+  final boundary = boundaryKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final image = await boundary.toImage();
+  try {
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    return [for (final (x, y) in points) bytes.getUint8((y * image.width + x) * 4)];
+  } finally {
+    image.dispose();
+  }
+});
+
 void main() {
   setUpAll(loadLensFonts);
 
-  testWidgets('a program without RET stops at its end instead of running ADD [BX+SI], AL', (tester) async {
-    final s = await _pump(tester, source: _noEnding);
+  testWidgets('END completes the stack lesson without decoding past the last POP', (tester) async {
+    final s = await _pump(tester, source: _stackLesson);
+    expect(find.text('8086 Atlas'), findsOneWidget);
     expect(s.workspace.output!.warnings.single.code, 'asm.no_program_end');
     expect(s.session.snapshot.totalSteps, 6);
     for (var i = 0; i < 6; i++) {
       expect(s.session.step(), isTrue);
     }
-    expect(s.session.snapshot.registers.get16(Reg16.dx), 0x3456);
-    expect(s.session.step(), isFalse, reason: 'must not execute past POP DX');
+    expect(s.session.snapshot.registers.get16(Reg16.dx), 0x5678);
+    expect(s.session.snapshot.registers.get16(Reg16.cx), 0x1234);
+    expect(s.session.snapshot.status.state, MachineState.completed);
+    expect(s.session.snapshot.nextInstruction, isNull);
+    expect(s.session.nextLength, 0);
+    expect(s.session.step(), isFalse, reason: 'must not execute past POP CX');
     expect(s.session.snapshot.stepIndex, 6);
     expect(s.session.message, contains('End of program'));
-    expect(s.session.messageIsNotice, isTrue);
+    expect(s.session.messageIsNotice, isFalse);
     s.session.step(); // stepping again does not log it again
     expect(s.logStore.records.where((r) => r.failureCode == 'emu.ran_off_end'), hasLength(1));
-    expect(s.session.message, contains('ADD [BX+SI], AL'));
-    expect(s.logStore.records.any((r) => r.failureCode == 'emu.ran_off_end'), isTrue);
+    expect(s.session.message, isNot(contains('ADD')));
+    s.session.stepBack();
+    expect(s.session.snapshot.status.state, MachineState.ready);
+    expect(s.session.snapshot.nextInstruction, 'POP CX');
+    s.session.seek(12);
+    expect(s.session.snapshot.stepIndex, 6);
+    expect(s.session.snapshot.status.state, MachineState.completed);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('Stage Mode adjusts SP in place and reveals POP CX when the value lands', (tester) async {
+    final s = await _pump(tester, source: _stackLesson);
+    for (var i = 0; i < 3; i++) {
+      expect(s.session.step(), isTrue);
+    }
+    final push = s.session.snapshot.plan!;
+    expect(push.beats.singleWhere((beat) => beat.kind == BeatKind.stack).focus, Anchors.reg(CpuRegister.sp));
+    expect(push.beats.expand((beat) => beat.flights).map((flight) => flight.from), isNot(contains(Anchors.alu)));
+    for (var i = 0; i < 3; i++) {
+      expect(s.session.step(), isTrue);
+    }
+    await tester.pumpAndSettle();
+    s.stage.enter();
+    await tester.pumpAndSettle();
+    while (s.stage.beats[s.stage.beatIndex].kind != BeatKind.stack) {
+      s.stage.next();
+      await tester.pumpAndSettle();
+    }
+    expect(s.stage.beats[s.stage.beatIndex].flights, isEmpty);
+    expect(find.text('ALU'), findsNothing);
+    final adjustingSp = s.session.snapshot.staged(
+      registers: s.stage.revealRegisters,
+      stackPointer: s.stage.revealStackPointer,
+      memory: s.stage.revealMemory,
+      flags: s.stage.revealFlags,
+    );
+    expect(adjustingSp.registers.get16(Reg16.sp), 0xFFFE);
+    expect(adjustingSp.registers.get16(Reg16.cx), 0);
+    s.stage.next();
+    await tester.pump();
+    final flight = s.stage.beats[s.stage.beatIndex].flights.single;
+    expect(flight.from, Anchors.stack(0xFFFC));
+    expect(flight.to, Anchors.reg(CpuRegister.cx));
+    expect(s.stage.revealRegisters, isFalse);
+    await tester.pumpAndSettle();
+    expect(s.stage.revealRegisters, isTrue);
+    expect(s.session.snapshot.registers.get16(Reg16.cx), 0x1234);
+  });
+
+  testWidgets('Stage Mode reveals MUL and DIV register values after their result flights', (tester) async {
+    final s = await _pump(tester, source: 'MOV AL, 25\nMOV BL, 12\nMUL BL\nMOV BL, 7\nDIV BL\nEND');
+    for (final (steps, expected, headline) in [
+      (3, 0x012C, 'AX = 012Ch'),
+      (2, 0x062A, 'AL = 2Ah · AH = 06h'),
+    ]) {
+      for (var i = 0; i < steps; i++) {
+        expect(s.session.step(), isTrue);
+      }
+      s.stage.enter();
+      await tester.pumpAndSettle();
+      while (s.stage.beats[s.stage.beatIndex].kind != BeatKind.result) {
+        s.stage.next();
+        await tester.pump();
+      }
+      expect(find.text(headline), findsOneWidget);
+      expect(s.stage.revealRegisters, isFalse);
+      expect(s.stage.beats[s.stage.beatIndex].flights, isNotEmpty);
+      await tester.pumpAndSettle();
+      expect(s.stage.revealRegisters, isTrue);
+      expect(s.session.snapshot.registers.get16(Reg16.ax), expected);
+      s.stage.exit();
+    }
+  });
+
+  testWidgets('Stage Mode draws a destination for a general OUT port', (tester) async {
+    final s = await _pump(tester, source: 'MOV DX, 037Bh\nMOV AL, 42h\nOUT DX, AL\nHLT\nEND');
+    for (var i = 0; i < 3; i++) {
+      expect(s.session.step(), isTrue);
+    }
+    await tester.pumpAndSettle();
+    s.stage.enter();
+    await tester.pumpAndSettle();
+    s.stage.next();
+    await tester.pumpAndSettle();
+    s.stage.next();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1125));
+    final result = s.stage.beats[s.stage.beatIndex];
+    expect(result.flights.single.to, Anchors.port(0x037B));
+    expect(find.text('42h goes to port 037Bh'), findsOneWidget);
+    await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_io_port.png'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a jump into data still stops with an address error', (tester) async {
+    final s = await _pump(tester, source: 'ORG 100h\nJMP dataBytes\ndataBytes: DB 0, 0\nEND');
+    expect(s.session.step(), isTrue);
+    expect(s.session.snapshot.status.state, MachineState.faulted);
+    expect(s.session.snapshot.nextInstruction, isNull);
+    expect(s.session.message, contains('outside the assembled code'));
   });
 
   testWidgets('Stage Mode shows a value only after its flight lands', (tester) async {
@@ -95,6 +221,134 @@ void main() {
     await tester.pumpAndSettle(); // the flight lands
     expect(s.stage.revealRegisters, isTrue);
     expect(find.textContaining('CHANGED · was 0000'), findsOneWidget);
+  });
+
+  testWidgets('Stage Mode keeps the focus and landing spotlights oval', (tester) async {
+    final registry = AnchorRegistry();
+    final boundaryKey = GlobalKey();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RepaintBoundary(
+          key: boundaryKey,
+          child: AnchorScope(
+            registry: registry,
+            child: LensTheme(
+              data: const LensThemeData(),
+              child: Stack(
+                children: [
+                  const Positioned.fill(child: ColoredBox(color: Color(0xFFFFFFFF))),
+                  const Positioned(
+                    left: 100,
+                    top: 50,
+                    child: LensAnchor(id: 'source', child: SizedBox(width: 50, height: 30)),
+                  ),
+                  const Positioned(
+                    left: 100,
+                    top: 170,
+                    child: LensAnchor(id: 'focus', child: SizedBox(width: 250, height: 180)),
+                  ),
+                  const Positioned(
+                    left: 500,
+                    top: 170,
+                    child: LensAnchor(id: 'destination', child: SizedBox(width: 50, height: 30)),
+                  ),
+                  Positioned.fill(
+                    child: StageOverlay(
+                      registry: registry,
+                      beats: const [
+                        Beat(
+                          kind: BeatKind.move,
+                          name: 'Move',
+                          headline: '',
+                          body: '',
+                          focus: 'focus',
+                          flights: [Flight(value: 'FF', from: 'source', to: 'destination')],
+                        ),
+                      ],
+                      beatIndex: 0,
+                      instruction: 'MOV',
+                      cardVisible: false,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<List<int>?> sample(List<(int, int)> points) => _redPixels(tester, boundaryKey, points);
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(await sample([(525, 185)]), [lessThan(100)], reason: 'the second oval appears only near landing');
+
+    await tester.pumpAndSettle();
+    expect(await sample([(101, 171), (348, 348), (80, 260), (80, 145)]), [255, 255, 255, lessThan(100)]);
+    expect(await sample([(525, 185), (491, 185), (491, 162), (425, 185)]), [255, 255, lessThan(100), lessThan(100)]);
+  });
+
+  testWidgets('a wide source line keeps its Stage spotlight near the visible row', (tester) async {
+    final boundary = GlobalKey();
+    final source = 'ORG 100h\nMOV AX, 1234h\nRET\n; ${'wide source comment ' * 12}';
+    final s = await _pump(tester, source: source, boundaryKey: boundary);
+    s.settings.update((settings) => settings.copyWith(stageCardVisible: false));
+    s.stage.enter();
+    await tester.pumpAndSettle();
+
+    final overlay = tester.widget<StageOverlay>(find.byType(StageOverlay));
+    final row = overlay.registry.globalRectOf(Anchors.codeLine(2))!;
+    final panel = tester.getRect(find.byType(SourcePanel));
+    expect(row.right, greaterThan(panel.right + 150), reason: 'the source must actually overflow');
+    final y = row.center.dy.round();
+    final inside = (panel.left + panel.width * 0.75).round();
+    final registerSide = (panel.right + 75).round();
+    final pixels = await _redPixels(tester, boundary, [(inside, y), (registerSide, y)]);
+    expect(pixels, [greaterThan(140), lessThan(100)]);
+  });
+
+  testWidgets('the processor setting reassembles source and adapts Stage and Chip View', (tester) async {
+    final s = await _pump(tester);
+    s.workspace.edit('''
+      ORG 100h
+      MOV EAX, 12345678h
+      MOV EBX, OFFSET items
+      MOV ESI, 1
+      MOV EDI, [EBX+ESI*4]
+      RET
+      items DD 0, 11223344h
+    ''');
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('80386 (real mode subset)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('‹ Back'));
+    await tester.pumpAndSettle();
+    expect(s.session.loaded, isTrue);
+    expect(s.session.snapshot.registers.model, CpuModel.i80386);
+    expect(AppSettings.fromJson(s.settings.settings.toJson()).cpuModel, CpuModel.i80386);
+    expect(find.text('EAX'), findsOneWidget);
+    expect(find.textContaining('32-bit with byte and word aliases'), findsOneWidget);
+    expect(s.session.step(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('12345678h'), findsWidgets);
+    s.stage.enter();
+    await tester.pumpAndSettle();
+    expect(s.stage.beats[1].flights.single.value, '12345678');
+    final staged = s.session.snapshot.staged(registers: false, memory: true, flags: true);
+    expect(staged.registers.get32(Reg16.ax), 0);
+    s.stage.exit();
+    for (var i = 0; i < 3; i++) {
+      expect(s.session.step(), isTrue);
+    }
+    s.chip.enter();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('80386 REAL MODE'), findsOneWidget);
+    expect(find.text('INTERNAL DATA BUS · 32 BIT'), findsOneWidget);
+    expect(find.textContaining('EBX+ESI*4 to address bus'), findsWidgets);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('fast stepping keeps the light on the current target', (tester) async {
@@ -157,32 +411,33 @@ void main() {
     final s = await _pump(tester);
     await tester.pumpAndSettle();
     final registers = tester.getRect(find.byType(RegistersPanel));
-    final memory = tester.getRect(find.byType(MemoryPanel));
+    final memoryFrame = find.byKey(const ValueKey(MainPanel.memory));
+    final memory = tester.getRect(memoryFrame);
     // Make the memory shorter by dragging its top edge down.
     await tester.dragFrom(memory.topCenter + const Offset(0, 3), const Offset(0, 90));
     await tester.pumpAndSettle();
-    final shorter = tester.getRect(find.byType(MemoryPanel));
+    final shorter = tester.getRect(memoryFrame);
     expect(shorter.height, closeTo(memory.height - 90, 12));
     expect(shorter.bottom, closeTo(memory.bottom, 1));
     expect(tester.getRect(find.byType(RegistersPanel)), registers, reason: 'only the memory changed');
-    // The handle appears at the panel's top edge; drag it to move the panel.
-    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: shorter.topCenter + const Offset(0, 20));
-    await mouse.moveTo(shorter.topCenter + const Offset(0, 22));
-    await tester.pump();
+    // Resizing selects the panel and shows its controls below the canvas.
     final handle = find.text('Move · Memory');
     expect(handle, findsOneWidget);
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/panel_handle.png'));
     await tester.drag(handle, const Offset(-300, -60));
     await tester.pumpAndSettle();
-    final moved = tester.getRect(find.byType(MemoryPanel));
+    final moved = tester.getRect(memoryFrame);
     expect(moved.left, lessThan(shorter.left - 200));
     expect(moved.size.width, closeTo(shorter.width, 1));
     expect(tester.getRect(find.byType(RegistersPanel)), registers);
     expect(s.settings.settings.panelRects.keys.last, MainPanel.memory, reason: 'the moved panel is on top');
+    // The blue grip also moves the panel directly from its top edge.
+    await tester.dragFrom(moved.topCenter + const Offset(0, 4), const Offset(90, 40));
+    await tester.pumpAndSettle();
+    final movedByGrip = tester.getRect(memoryFrame);
+    expect(movedByGrip.left, greaterThan(moved.left + 40));
+    expect(movedByGrip.size, moved.size);
     // Its own text size.
-    await mouse.moveTo(moved.topCenter + const Offset(0, 22));
-    await tester.pump();
     await tester.tap(find.byTooltip('Bigger text in this panel'));
     await tester.pumpAndSettle();
     expect(s.settings.settings.panelZoom[MainPanel.memory], closeTo(1.1, 1e-9));
@@ -190,7 +445,192 @@ void main() {
     s.settings.update((x) => x.copyWith(layoutLocked: true));
     await tester.pumpAndSettle();
     expect(find.text('Move · Memory'), findsNothing);
-    await mouse.removePointer();
+  });
+
+  testWidgets('select from inside a panel, undo and redo hiding, then lock', (tester) async {
+    final s = await _pump(tester);
+    await tester.pumpAndSettle();
+    final memory = find.byType(MemoryPanel);
+    final address = find.descendant(of: memory, matching: find.byType(AddressField));
+    final memoryBefore = tester.getRect(memory);
+    final addressBefore = tester.getRect(address);
+    final source = find.byType(SourcePanel);
+    final sourceBefore = tester.getRect(source);
+    final outline = find.byKey(const ValueKey(('selected outline', MainPanel.memory)));
+    expect(outline, findsNothing);
+    await tester.tapAt(tester.getRect(memory).center);
+    await tester.pumpAndSettle();
+    expect(outline, findsOneWidget);
+    expect(find.text('Move · Memory'), findsOneWidget);
+    expect(tester.getRect(memory), memoryBefore);
+    expect(tester.getRect(address), addressBefore);
+    await tester.tap(address);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(find.descendant(of: address, matching: find.byType(EditableText))).focusNode.hasFocus, isTrue);
+    await tester.tapAt(sourceBefore.center);
+    await tester.pumpAndSettle();
+    expect(outline, findsNothing);
+    expect(tester.getRect(memory), memoryBefore);
+    expect(tester.getRect(source), sourceBefore);
+    await tester.tapAt(memoryBefore.center);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hide'));
+    await tester.pumpAndSettle();
+    expect(memory, findsNothing);
+
+    Future<void> undoOrRedo({bool redo = false}) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      if (redo) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+      if (redo) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    await undoOrRedo();
+    expect(memory, findsOneWidget);
+    await undoOrRedo(redo: true);
+    expect(memory, findsNothing);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lock layout'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save this layout?'), findsOneWidget);
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(s.settings.settings.layoutLocked, isFalse);
+    await tester.tap(find.text('Lock layout'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save and lock'));
+    await tester.pumpAndSettle();
+    expect(s.settings.settings.layoutLocked, isTrue);
+    expect(s.settings.settings.shows(MainPanel.memory), isFalse);
+  });
+
+  testWidgets('the editor weight setting affects source and typing, keeps text undo', (tester) async {
+    final s = await _pump(tester, source: _stackLesson);
+    final original = s.workspace.document.text;
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    final preview = find.text('MOV AX, 1234H');
+    await tester.scrollUntilVisible(preview, 220);
+    final extraBold = find.descendant(
+      of: find.ancestor(of: preview, matching: find.byType(Wrap)).first,
+      matching: find.text('Extra bold'),
+    );
+    await tester.tap(extraBold);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(preview).style!.fontWeight, FontWeight.w800);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SourcePanel>(find.byType(SourcePanel)).codeWeight, FontWeight.w800);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await tester.pumpAndSettle();
+    final editable = find.byType(EditableText).first;
+    final editor = tester.widget<EditableText>(editable);
+    expect(editor.style.fontWeight, FontWeight.w800);
+    s.settings.update((x) => x.toggle(MainPanel.flags));
+    editor.controller.selection = TextSelection.collapsed(offset: original.length);
+    await tester.pump(const Duration(milliseconds: 510));
+    await tester.enterText(editable, '${original}NOP');
+    await tester.pump(const Duration(milliseconds: 510));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(s.settings.settings.shows(MainPanel.flags), isFalse);
+    expect(s.workspace.document.text, original);
+  });
+
+  testWidgets('Tab indents the editor and keeps its keyboard focus', (tester) async {
+    final s = await _pump(tester, source: _stackLesson);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyE);
+    await tester.pumpAndSettle();
+    final editor = tester.widget<EditableText>(find.byType(EditableText).first);
+    editor.controller.selection = const TextSelection.collapsed(offset: 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pump();
+    expect(editor.focusNode.hasPrimaryFocus, isTrue);
+    expect(editor.controller.text, '    $_stackLesson');
+    expect(editor.controller.selection.extentOffset, 4);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(editor.controller.selection.extentOffset, 3);
+    expect(s.session.snapshot.stepIndex, 0);
+  });
+
+  testWidgets('address arrows edit the field, then step after a click outside it', (tester) async {
+    final s = await _pump(tester, source: _stackLesson);
+    s.settings.update((s) => s.copyWith(layoutLocked: true));
+    await tester.pumpAndSettle();
+    for (final spotlight in [false, true]) {
+      if (spotlight) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+        await tester.pumpAndSettle();
+        expect(find.byType(MemorySpotlight), findsOneWidget);
+      }
+      final field = find.byType(AddressField);
+      final input = tester.widget<EditableText>(find.descendant(of: field, matching: find.byType(EditableText)));
+      await tester.tap(field);
+      await tester.pump();
+      expect(input.focusNode.hasPrimaryFocus, isTrue);
+      input.controller.selection = const TextSelection.collapsed(offset: 2);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(input.controller.selection.extentOffset, 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(input.controller.selection.extentOffset, 2);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      expect(input.controller.selection, const TextSelection(baseOffset: 2, extentOffset: 3));
+      final textBounds = tester.getRect(find.descendant(of: field, matching: find.byType(EditableText)));
+      final mouse = await tester.startGesture(
+        Offset(textBounds.left + 48, textBounds.center.dy),
+        kind: ui.PointerDeviceKind.mouse,
+      );
+      await mouse.moveBy(const Offset(-34, 0));
+      await mouse.up();
+      await tester.pump();
+      expect(input.controller.selection.isCollapsed, isFalse);
+      expect(s.session.snapshot.stepIndex, 0);
+
+      await tester.tap(find.text('Go to'));
+      await tester.pump();
+      expect(input.focusNode.hasFocus, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      expect(s.session.snapshot.stepIndex, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      expect(s.session.snapshot.stepIndex, 0);
+    }
+  });
+
+  testWidgets('M opens Spotlight at the typed symbol before and after Enter', (tester) async {
+    final s = await _pump(tester);
+    final snapshot = s.session.snapshot;
+    final target = AddressResolver(snapshot.registers, snapshot.program).resolve('Arr')!;
+    final input = find.descendant(of: find.byType(AddressField), matching: find.byType(EditableText));
+
+    for (final submit in [false, true]) {
+      await tester.enterText(input, 'Arr');
+      if (submit) {
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump();
+      }
+      expect(tester.widget<EditableText>(input).focusNode.hasPrimaryFocus, isTrue);
+      if (submit) await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+      if (submit) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MemorySpotlight), findsOneWidget);
+      expect(tester.widget<EditableText>(input).controller.text, 'Arr');
+      expect(find.text(target.segOff), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(MemorySpotlight), findsNothing);
+      expect(tester.widget<EditableText>(input).controller.text, 'Arr');
+    }
   });
 
   testWidgets('the Stack panel stays on the stack when the program prints (a dot marks Screen)', (tester) async {
@@ -237,9 +677,9 @@ void main() {
     expect(find.text('0.1 step/s'), findsOneWidget);
   });
 
-  testWidgets('without the insight card, ADD operands fly into a stand-in ALU (not the flags)', (tester) async {
+  testWidgets('ADD operands fly into a stand-in ALU (not the flags)', (tester) async {
     final s = await _pump(tester, source: _noEnding);
-    s.settings.update((x) => x.copyWith(hiddenPanels: {MainPanel.memory, MainPanel.insight}));
+    s.settings.update((x) => x.copyWith(hiddenPanels: {MainPanel.memory}));
     for (var i = 0; i < 4; i++) {
       s.session.step();
     }
@@ -248,7 +688,7 @@ void main() {
     expect(s.session.snapshot.plan?.instruction, startsWith('ADD'));
     s.stage.next(); // Operands: both values fly to the ALU
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 420));
+    await tester.pump(const Duration(milliseconds: 1100));
     final beat = s.stage.beats[s.stage.beatIndex];
     expect(beat.flights.map((f) => f.to), everyElement(Anchors.alu));
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/stage_alu_standin.png'));
@@ -276,14 +716,15 @@ void main() {
     final title = find.text('CPU registers');
     final before = tester.getSize(line).height;
     final titleBefore = tester.getSize(title).height;
+    Finder sourceControl(String text) => find.descendant(of: find.byType(SourcePanel), matching: find.text(text));
     for (var i = 0; i < 5; i++) {
-      await tester.tap(find.text('A+'));
+      await tester.tap(sourceControl('A+'));
       await tester.pumpAndSettle();
     }
     expect(s.settings.settings.codeZoom, closeTo(1.5, 1e-9));
     expect(tester.getSize(line).height, closeTo(before * 1.5, 1));
     expect(tester.getSize(title).height, titleBefore, reason: 'other panels unchanged');
-    await tester.tap(find.text('150 %'));
+    await tester.tap(sourceControl('150 %'));
     await tester.pumpAndSettle();
     expect(s.settings.settings.codeZoom, 1.0);
     expect(AppSettings.fromJson(const AppSettings(codeZoom: 1.7).toJson()).codeZoom, closeTo(1.7, 1e-9));
@@ -367,13 +808,14 @@ void main() {
       ..next(); //          SS:SP to the address bus
     s.chip.next(); //       AX to memory
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 2000));
     await expectLater(find.byType(AppShell), matchesGoldenFile('goldens/chip_view_light.png'));
     await tester.pump(const Duration(milliseconds: 300));
-    final before = s.session.stepsPerSecond;
+    final before = s.chip.stepsPerSecond;
     await tester.tap(find.text('+'));
     await tester.pump();
-    expect(s.session.stepsPerSecond, greaterThan(before));
+    expect(s.chip.stepsPerSecond, greaterThan(before));
+    expect(s.session.stepsPerSecond, 2);
     await tester.tap(find.text('Reset'));
     await tester.pump(const Duration(milliseconds: 300));
     expect(s.session.snapshot.stepIndex, 0);

@@ -15,10 +15,17 @@ final class ChipController extends ChangeNotifier {
   bool _active = false;
   int _step = 0;
   int _replay = 0;
+  double _stepsPerSecond = 0.5;
 
   bool get active => _active;
   int get stepIndex => _step;
   int get replayToken => _replay;
+  double get stepsPerSecond => _stepsPerSecond;
+
+  set stepsPerSecond(double value) {
+    _stepsPerSecond = value.clamp(0.1, 4);
+    notifyListeners();
+  }
   DataPathPlan? get plan => _session.pathPlan;
   List<JourneyEntry> get journey => _session.journey;
 

@@ -5,9 +5,9 @@ enum Mnemonic {
   aaa, aad, aam, aas, adc, add, and, call, callFar, cbw, clc, cld, cli, cmc,
   cmp, cmps, cwd, daa, das, dec, div, esc, hlt, idiv, imul, in_, inc, int_,
   into, iret, jcc, jcxz, jmp, jmpFar, lahf, lds, lea, les, lods, loop, loope,
-  loopne, mov, movs, mul, neg, nop, not, or, out, pop, popf, push, pushf, rcl,
+  loopne, mov, movsx, movzx, movs, mul, neg, nop, not, or, out, pop, popf, push, pushf, rcl,
   rcr, ret, retf, rol, ror, sahf, salc, sar, sbb, scas, setmo, shl, shr, stc,
-  std, sti, stos, sub, test, wait, xchg, xlat, xor,
+  std, sti, stos, sub, test, wait, xchg, xlat, xor, setcc,
 
   /// Opcode with no defined 8086 behaviour that we treat as a no-op.
   undefined;
@@ -89,12 +89,12 @@ final class Reg8Operand extends Operand {
 }
 
 final class Reg16Operand extends Operand {
-  const Reg16Operand(this.reg);
+  const Reg16Operand(this.reg, {this.width = 16});
   final Reg16 reg;
   @override
-  int get width => 16;
+  final int width;
   @override
-  String toString() => reg.label;
+  String toString() => width == 32 ? reg.extendedLabel : reg.label;
 }
 
 final class SegOperand extends Operand {
@@ -116,12 +116,18 @@ final class MemOperand extends Operand {
     this.index,
     this.displacement = 0,
     this.hasDisplacement = false,
+    this.addressWidth = 16,
+    this.indexScale = 1,
+    this.sib,
   });
 
   @override
   final int width;
   final SegReg segment;
   final bool segmentOverridden;
+  final int addressWidth;
+  final int indexScale;
+  final int? sib;
 
   /// BX or BP, if used.
   final Reg16? base;
@@ -151,12 +157,12 @@ final class MemOperand extends Operand {
   /// `[BX+SI+04h]` without size or segment.
   String get addressText {
     final parts = <String>[
-      if (base != null) base!.label,
-      if (index != null) index!.label,
+      if (base != null) addressWidth == 32 ? base!.extendedLabel : base!.label,
+      if (index != null) '${addressWidth == 32 ? index!.extendedLabel : index!.label}${indexScale == 1 ? '' : '*$indexScale'}',
     ];
     var text = parts.join('+');
     if (isDirect) {
-      text = _hex(displacement & 0xFFFF, pad: 4);
+      text = addressWidth == 32 ? _hex(displacement & 0xFFFFFFFF, pad: 8) : _hex(displacement & 0xFFFF, pad: 4);
     } else if (hasDisplacement && displacement != 0) {
       text += displacement < 0
           ? '-${_hex(-displacement)}'
@@ -278,6 +284,8 @@ final class DecodedInstruction {
   String get mnemonicText {
     final base = switch (mnemonic) {
       Mnemonic.jcc => jccNames[condition!],
+      Mnemonic.jcxz when width == 32 => 'JECXZ',
+      Mnemonic.setcc => 'SET${jccNames[condition!].substring(1)}',
       Mnemonic.movs ||
       Mnemonic.cmps ||
       Mnemonic.scas ||
@@ -296,7 +304,8 @@ final class DecodedInstruction {
     final needsSize = _needsSizeHint;
     final ops = operands.map((o) {
       if (o is MemOperand && needsSize) {
-        return '${o.width == 8 ? 'BYTE' : 'WORD'} PTR $o';
+        final size = switch (o.width) { 8 => 'BYTE', 32 => 'DWORD', _ => 'WORD' };
+        return '$size PTR $o';
       }
       if (o is MemOperand &&
           (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar)) {

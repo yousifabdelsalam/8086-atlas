@@ -4,6 +4,7 @@ import 'package:lens_common/lens_common.dart';
 import '../../features/chip/chip_controller.dart';
 import '../../features/session/data/machine_session.dart';
 import '../../features/session/presentation/session_controller.dart';
+import '../../features/settings/domain/app_settings.dart';
 import '../../features/settings/presentation/settings_controller.dart';
 import '../../features/stage/stage_controller.dart';
 import '../../features/workspace/data/workspace_assets.dart';
@@ -34,6 +35,8 @@ final class AppServices {
     required AppPlatform platform,
     required ErrorReporter errors,
     ExampleRepository examples = const AssetExampleRepository(),
+    SettingsRepository? settingsRepository,
+    SourceFileRepository? sourceFiles,
   }) {
     final session = SessionController(
       session: MachineSession(logger: logger.child('session')),
@@ -44,10 +47,10 @@ final class AppServices {
       logStore: logStore,
       platform: platform,
       errors: errors,
-      settings: SettingsController(platform.settingsRepository, logger.child('settings')),
+      settings: SettingsController(settingsRepository ?? platform.settingsRepository, logger.child('settings')),
       workspace: WorkspaceController(
         assembler: platform.assembler,
-        files: platform.files,
+        files: sourceFiles ?? platform.files,
         examples: examples,
         logger: logger.child('workspace'),
       ),

@@ -4,7 +4,6 @@ enum MainPanel {
   source('Source code'),
   registers('CPU registers'),
   flags('Flags'),
-  insight('Instruction insight'),
   memory('Memory'),
   stack('Stack & screen');
 

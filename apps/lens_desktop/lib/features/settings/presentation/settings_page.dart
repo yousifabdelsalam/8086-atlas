@@ -1,18 +1,23 @@
+import 'package:emu_core/emu_core.dart';
 import 'package:flutter/material.dart';
 import 'package:lens_common/lens_common.dart';
 import 'package:lens_ui/lens_ui.dart';
 
+import '../../../core/app_identity.dart';
 import '../../../core/di/app_scope.dart';
 import '../../diagnostics/diagnostics_terminal.dart';
 import '../domain/app_settings.dart';
+import 'settings_controller.dart';
+import 'settings_preview.dart';
 
 enum SettingsTab { appearance, diagnostics, about }
 
 /// Settings: appearance and motion, the diagnostics terminal, and the key map.
 final class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.onClose, this.initialTab = SettingsTab.appearance});
+  const SettingsPage({super.key, required this.onClose, required this.onOpenTutorial, this.initialTab = SettingsTab.appearance});
 
   final VoidCallback onClose;
+  final VoidCallback onOpenTutorial;
   final SettingsTab initialTab;
 
   @override
@@ -64,16 +69,16 @@ final class _SettingsPageState extends State<SettingsPage> {
             child: LensPanel(
               padding: EdgeInsets.all(t.px(20)),
               child: switch (_tab) {
-                SettingsTab.appearance => const _AppearanceTab(),
+                SettingsTab.appearance => GuideControls.active(context) ? const _PracticeAppearance() : const _AppearanceTab(),
                 SettingsTab.diagnostics => DiagnosticsTerminal(
                   store: services.logStore,
                   logger: services.logger.child('diagnostics'),
                   logFolder: services.platform.logFolder,
-                  onSave: services.platform.saveText,
-                  onOpenFolder: services.platform.logFolder == null ? null : services.platform.revealLogs,
+                  onSave: GuideControls.active(context) ? (_, _) async => false : services.platform.saveText,
+                  onOpenFolder: GuideControls.active(context) || services.platform.logFolder == null ? null : services.platform.revealLogs,
                   initialLevel: services.settings.settings.terminalLevel,
                 ),
-                SettingsTab.about => const _AboutTab(),
+                SettingsTab.about => _AboutTab(onOpenTutorial: widget.onOpenTutorial),
               },
             ),
           ),
@@ -83,8 +88,69 @@ final class _SettingsPageState extends State<SettingsPage> {
   }
 }
 
+final class _PracticeAppearance extends StatelessWidget {
+  const _PracticeAppearance();
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = AppScope.of(context).settings;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final preview = ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => SettingsPreview(settings: controller.settings),
+        );
+        if (box.maxWidth >= 720) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Expanded(flex: 2, child: _AppearanceTab()),
+              const SizedBox(width: 12),
+              Expanded(child: SizedBox(height: box.maxHeight.clamp(0, 285), child: preview)),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            SizedBox(height: box.maxHeight * 0.38, child: preview),
+            const SizedBox(height: 8),
+            const Expanded(child: _AppearanceTab()),
+          ],
+        );
+      },
+    );
+  }
+}
+
 final class _AppearanceTab extends StatelessWidget {
   const _AppearanceTab();
+
+  Future<void> _toggleLayoutLock(BuildContext context, SettingsController controller) async {
+    if (controller.settings.layoutLocked) {
+      controller.update((s) => s.copyWith(layoutLocked: false));
+      return;
+    }
+    final practicing = GuideControls.active(context);
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        final saveButton = FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Save and lock'));
+        return AlertDialog(
+          title: const Text('Save this layout?'),
+          content: const Text('Save the current panel positions, sizes and visibility for the next time you open Atlas.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep editing')),
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Discard and lock')),
+            practicing ? GuideHighlight(child: saveButton) : saveButton,
+          ],
+        );
+      },
+    );
+    if (save != null && context.mounted) {
+      controller.finishLayoutEditing(save: save);
+      if (save) GuideControls.report(context, 'Save and lock');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -115,12 +181,21 @@ final class _AppearanceTab extends StatelessWidget {
             ],
           ),
         );
-        return ListView(
-          children: [
+        final rows = [
+            row(
+              'Processor',
+              'Changing processor reassembles the current source and starts at step zero. The 80386 lesson mode provides 32-bit integer instructions in real mode.',
+              LensSegmented<CpuModel>(
+                values: CpuModel.values,
+                selected: s.cpuModel,
+                label: (model) => model == CpuModel.i8086 ? '8086' : '80386 (real mode subset)',
+                onChanged: (model) => controller.update((settings) => settings.copyWith(cpuModel: model)),
+              ),
+            ),
             row(
               'Panels',
-              'Show or hide panels. The others stay exactly where they are. On the projector view, point at the top '
-                  'edge of a panel for its handle (move, text size, hide) and drag its edges or corners to resize it.',
+              'Click an unlocked panel to select it. Drag its blue grip to move it or its edges to resize it. '
+                  'The controls below the panels can move, zoom, or hide the selection.',
               Wrap(
                 spacing: t.px(8),
                 runSpacing: t.px(8),
@@ -128,6 +203,7 @@ final class _AppearanceTab extends StatelessWidget {
                   for (final panel in MainPanel.values)
                     LensButton(
                       label: '${s.shows(panel) ? '✓' : '○'}  ${panel.label}',
+                      guideId: 'visibility:${panel.label}',
                       compact: true,
                       selected: s.shows(panel),
                       onPressed: () => controller.update((x) => x.toggle(panel)),
@@ -142,8 +218,8 @@ final class _AppearanceTab extends StatelessWidget {
             ),
             row(
               'Panel layout',
-              'Arrange now puts the visible panels back in a tidy grid. Auto-arrange does that every time a panel is '
-                  'shown or hidden (off: nothing moves by itself). Lock hides the handles during a lecture.',
+              'Arrange now resets the grid. Auto-arrange updates the grid when panels are shown or hidden. '
+                  'Use Ctrl+Z or Ctrl+Shift+Z in the projector view to undo or redo layout edits before locking.',
               Wrap(
                 spacing: t.px(8),
                 runSpacing: t.px(8),
@@ -157,10 +233,10 @@ final class _AppearanceTab extends StatelessWidget {
                         controller.update((x) => x.autoArrange ? x.copyWith(autoArrange: false) : x.arranged().copyWith(autoArrange: true)),
                   ),
                   LensButton(
-                    label: s.layoutLocked ? 'Layout locked' : 'Lock layout',
+                    label: s.layoutLocked ? 'Unlock layout' : 'Lock layout',
                     compact: true,
                     selected: s.layoutLocked,
-                    onPressed: () => controller.update((x) => x.copyWith(layoutLocked: !x.layoutLocked)),
+                    onPressed: () => _toggleLayoutLock(context, controller),
                   ),
                 ],
               ),
@@ -179,6 +255,7 @@ final class _AppearanceTab extends StatelessWidget {
                   SizedBox(width: t.px(16)),
                   LensButton(
                     label: '−',
+                    guideId: 'card −',
                     compact: true,
                     onPressed: s.stageCardScale <= StageOverlay.minCardScale
                         ? null
@@ -189,6 +266,7 @@ final class _AppearanceTab extends StatelessWidget {
                   SizedBox(width: t.px(12)),
                   LensButton(
                     label: '+',
+                    guideId: 'card +',
                     compact: true,
                     onPressed: s.stageCardScale >= StageOverlay.maxCardScale
                         ? null
@@ -220,9 +298,9 @@ final class _AppearanceTab extends StatelessWidget {
                 runSpacing: t.px(8),
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  LensButton(label: '−', compact: true, onPressed: s.zoom <= AppSettings.minZoom ? null : () => controller.zoomBy(-0.1)),
+                  LensButton(label: '−', guideId: 'zoom −', compact: true, onPressed: s.zoom <= AppSettings.minZoom ? null : () => controller.zoomBy(-0.1)),
                   Text('${(s.zoom * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
-                  LensButton(label: '+', compact: true, onPressed: s.zoom >= AppSettings.maxZoom ? null : () => controller.zoomBy(0.1)),
+                  LensButton(label: '+', guideId: 'zoom +', compact: true, onPressed: s.zoom >= AppSettings.maxZoom ? null : () => controller.zoomBy(0.1)),
                   LensButton(
                     label: 'Reset every panel',
                     compact: true,
@@ -230,6 +308,25 @@ final class _AppearanceTab extends StatelessWidget {
                         ? null
                         : () => controller.update((x) => x.copyWith(zoom: 1.0, codeZoom: 1.0, panelZoom: const {})),
                   ),
+                ],
+              ),
+            ),
+            row(
+              'Editor font weight',
+              'Choose a stroke weight for the editor and assembled source listing.',
+              Wrap(
+                spacing: t.px(12),
+                runSpacing: t.px(8),
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  LensSegmented<EditorFontWeight>(
+                    values: EditorFontWeight.values,
+                    selected: s.editorFontWeight,
+                    label: (w) => w.label,
+                    guideId: (w) => 'editor font:${w.label}',
+                    onChanged: (w) => controller.update((x) => x.copyWith(editorFontWeight: w)),
+                  ),
+                  Text('MOV AX, 1234H', style: t.copyWith(codeWeight: s.editorFontWeight.weight).mono(22)),
                 ],
               ),
             ),
@@ -319,23 +416,29 @@ final class _AppearanceTab extends StatelessWidget {
                 onChanged: (l) => controller.update((x) => x.copyWith(terminalLevel: l)),
               ),
             ),
-          ],
-        );
+        ];
+        // Mount every row in the practice session so an offscreen target
+        // can scroll into view when its instruction becomes active.
+        return GuideControls.active(context)
+            ? SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows))
+            : ListView(children: rows);
       },
     );
   }
 }
 
 final class _AboutTab extends StatelessWidget {
-  const _AboutTab();
+  const _AboutTab({required this.onOpenTutorial});
+
+  final VoidCallback onOpenTutorial;
 
   static const keys = [
-    ('F5', 'Assemble and load'),
+    ('Ctrl + E / F5', 'Assemble and leave the editor'),
     ('→ / F8 / PageDown', 'Step forward (Stage: next beat · Chip: next movement)'),
     ('Shift + → / Shift + F8', 'Step over CALL / INT'),
     ('← / F6 / PageUp', 'Step back (Stage / Chip: previous beat)'),
     ('F9', 'Run / pause'),
-    ('Space', 'Next beat (Stage Mode)'),
+    ('Space', 'Next beat (Stage Mode / Chip View)'),
     ('S', 'Stage Mode'),
     ('H', 'Stage Mode: hide / show the explanation card'),
     ('M', 'Memory & Stack Spotlight'),
@@ -343,6 +446,7 @@ final class _AboutTab extends StatelessWidget {
     ('Esc', 'Back to full view'),
     ('B', 'Blank the projector'),
     ('Ctrl + / Ctrl −', 'Zoom'),
+    ('Ctrl + Z / Ctrl + Shift + Z', 'Undo / redo layout edits while unlocked'),
     ('F2', 'Breakpoint on the next line'),
     ('Ctrl + O / Ctrl + S', 'Open / save'),
     ('E', 'Edit the program'),
@@ -354,6 +458,11 @@ final class _AboutTab extends StatelessWidget {
     final services = AppScope.of(context);
     return ListView(
       children: [
+        Align(
+          alignment: Alignment.centerLeft,
+          child: LensButton(label: 'Arabic tutorial', compact: true, onPressed: onOpenTutorial),
+        ),
+        SizedBox(height: t.px(16)),
         Text('Keyboard', style: t.sans(22, weight: FontWeight.w700)),
         SizedBox(height: t.px(10)),
         for (final (k, v) in keys)
@@ -370,7 +479,7 @@ final class _AboutTab extends StatelessWidget {
         Text('About', style: t.sans(22, weight: FontWeight.w700)),
         SizedBox(height: t.px(8)),
         Text(
-          'Lens86 1.4. Works fully offline: no network access, no telemetry, no updates.\n'
+          '$appName 1.4. Works fully offline: no network access, no telemetry, no updates.\n'
           '${services.platform.storageNote}\n'
           'Fonts: IBM Plex Sans and JetBrains Mono (SIL Open Font License).',
           style: t.sans(17, color: t.palette.muted, height: 1.5),

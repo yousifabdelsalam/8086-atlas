@@ -8,18 +8,25 @@ import 'registers.dart';
 /// same class serves the executor, the disassembler view and the assembler
 /// round-trip tests.
 final class Decoder {
-  const Decoder();
+  const Decoder({this.model = CpuModel.i8086});
+
+  final CpuModel model;
 
   /// The 8086 accepts any number of prefixes; we stop at this many so a page
   /// full of prefix bytes cannot hang the UI.
   static const maxPrefixes = 15;
 
   DecodedInstruction decode(MemoryView memory, int cs, int ip) =>
-      _Decoding(memory, cs, ip).run();
+      _Decoding(memory, cs, ip, model).run();
 }
 
 final class _Decoding {
-  _Decoding(this._memory, this._cs, this._start) : _ip = _start;
+  _Decoding(this._memory, this._cs, this._start, this.model) : _ip = _start;
+
+  final CpuModel model;
+  bool get _is386 => model == CpuModel.i80386;
+  int _word = 16;
+  int _addressWidth = 16;
 
   final MemoryView _memory;
   final int _cs;
@@ -39,6 +46,7 @@ final class _Decoding {
   }
 
   int _u16() => _u8() | (_u8() << 8);
+  int _u32() => _u16() | (_u16() << 16);
 
   int _s8() {
     final v = _u8();
@@ -64,6 +72,14 @@ final class _Decoding {
         case 0xF3:
           _rep = RepPrefix.rep;
         default:
+          if (_is386 && opcode == 0x66) {
+            _word = 32;
+            break;
+          }
+          if (_is386 && opcode == 0x67) {
+            _addressWidth = 32;
+            break;
+          }
           return _decodeOpcode(opcode);
       }
       opcode = _u8();
@@ -104,8 +120,9 @@ final class _Decoding {
 
   Operand _rm(ModRm m, int width) {
     if (m.mod == 3) {
-      return width == 8 ? Reg8Operand(Reg8.values[m.rm]) : Reg16Operand(Reg16.values[m.rm]);
+      return _reg(m.rm, width);
     }
+    if (_addressWidth == 32) return _rm32Address(m, width);
     Reg16? base;
     Reg16? index;
     var defaultSeg = SegReg.ds;
@@ -159,14 +176,39 @@ final class _Decoding {
     );
   }
 
+  MemOperand _rm32Address(ModRm m, int width) {
+    final sib = m.rm == 4 ? _u8() : null;
+    final baseCode = sib == null ? m.rm : sib & 7;
+    final indexCode = sib == null ? 4 : (sib >> 3) & 7;
+    final base = m.mod == 0 && baseCode == 5 ? null : Reg16.values[baseCode];
+    final hasDisplacement = base == null || m.mod != 0;
+    final displacement = switch (m.mod) {
+      1 => _s8(),
+      2 => _u32().toSigned(32),
+      _ => base == null ? _u32() : 0,
+    };
+    return MemOperand(
+      width: width,
+      segment: _override ?? (base == Reg16.bp || base == Reg16.sp ? SegReg.ss : SegReg.ds),
+      segmentOverridden: _override != null,
+      base: base,
+      index: indexCode == 4 ? null : Reg16.values[indexCode],
+      displacement: displacement,
+      hasDisplacement: hasDisplacement,
+      addressWidth: 32,
+      indexScale: sib == null ? 1 : 1 << (sib >> 6),
+      sib: sib,
+    );
+  }
+
   Operand _reg(int reg, int width) =>
-      width == 8 ? Reg8Operand(Reg8.values[reg]) : Reg16Operand(Reg16.values[reg]);
+      width == 8 ? Reg8Operand(Reg8.values[reg]) : Reg16Operand(Reg16.values[reg], width: width);
 
   Operand _acc(int width) =>
-      width == 8 ? const Reg8Operand(Reg8.al) : const Reg16Operand(Reg16.ax);
+      _reg(0, width);
 
   ImmOperand _imm(int width) =>
-      width == 8 ? ImmOperand(_u8(), 8) : ImmOperand(_u16(), 16);
+      ImmOperand(switch (width) { 8 => _u8(), 32 => _u32(), _ => _u16() }, width);
 
   RelOperand _rel8() {
     final d = _s8();
@@ -179,15 +221,42 @@ final class _Decoding {
   }
 
   MemOperand _direct(int width) {
-    final address = _u16();
+    final address = _addressWidth == 32 ? _u32() : _u16();
     return MemOperand(
       width: width,
       segment: _override ?? SegReg.ds,
       segmentOverridden: _override != null,
       displacement: address,
       hasDisplacement: true,
+      addressWidth: _addressWidth,
     );
   }
+
+  DecodedInstruction _extended() {
+    final op = _u8();
+    if (op >= 0x80 && op <= 0x8F && _word == 16) {
+      return _make(0x0F, Mnemonic.jcc, operands: [_rel16()], condition: op & 15);
+    }
+    if (op >= 0x90 && op <= 0x9F) {
+      return _make(0x0F, Mnemonic.setcc, operands: [_rm(ModRm(_u8()), 8)], width: 8, condition: op & 15);
+    }
+    if (op != 0xB6 && op != 0xB7 && op != 0xBE && op != 0xBF) {
+      return _make(0x0F, Mnemonic.undefined);
+    }
+    final sourceWidth = (op & 1) == 0 ? 8 : 16;
+    if (sourceWidth >= _word) return _make(0x0F, Mnemonic.undefined);
+    final m = ModRm(_u8());
+    return _make(0x0F, op >= 0xBE ? Mnemonic.movsx : Mnemonic.movzx,
+        operands: [_reg(m.reg, _word), _rm(m, sourceWidth)], width: _word, modrm: m);
+  }
+
+  bool _supportsDoubleword(int op) =>
+      op < 0x40 && (op & 7) < 6 ||
+      op >= 0x40 && op <= 0x5F ||
+      op >= 0x80 && op <= 0x8B || const {0x8D, 0x8F}.contains(op) ||
+      op >= 0x90 && op <= 0x97 ||
+      const {0xA0, 0xA1, 0xA2, 0xA3, 0xA8, 0xA9, 0xC0, 0xC1, 0xC6, 0xC7, 0xD0, 0xD1, 0xD2, 0xD3, 0xF6, 0xF7, 0xFE, 0xFF}.contains(op) ||
+      op >= 0xB0 && op <= 0xBF;
 
   // ----------------------------------------------------------------- opcodes
 
@@ -202,10 +271,16 @@ final class _Decoding {
   ];
 
   DecodedInstruction _decodeOpcode(int op) {
+    if (_is386 && op == 0x0F) return _extended();
+    if (_is386 && (op >= 0x60 && op <= 0x6F || op == 0x82 || op == 0xC8 || op == 0xC9)) {
+      return _make(op, Mnemonic.undefined);
+    }
+    if (_addressWidth == 32 && !_supportsDoubleword(op) && (op < 0xE0 || op > 0xE3)) return _make(op, Mnemonic.undefined);
+    if (_word == 32 && !_supportsDoubleword(op)) return _make(op, Mnemonic.undefined);
     // 00–3F: the eight ALU families plus segment push/pop, prefixes and BCD.
     if (op < 0x40 && (op & 7) < 6) {
       final mnemonic = _aluOps[op >> 3];
-      final width = (op & 1) == 0 ? 8 : 16;
+      final width = (op & 1) == 0 ? 8 : _word;
       switch (op & 7) {
         case 0 || 1:
           final m = ModRm(_u8());
@@ -248,11 +323,11 @@ final class _Decoding {
 
     if (op >= 0x40 && op <= 0x4F) {
       return _make(op, op < 0x48 ? Mnemonic.inc : Mnemonic.dec,
-          operands: [Reg16Operand(Reg16.values[op & 7])], width: 16);
+          operands: [_reg(op & 7, _word)], width: _word);
     }
     if (op >= 0x50 && op <= 0x5F) {
       return _make(op, op < 0x58 ? Mnemonic.push : Mnemonic.pop,
-          operands: [Reg16Operand(Reg16.values[op & 7])], width: 16);
+          operands: [_reg(op & 7, _word)], width: _word);
     }
     if (op >= 0x60 && op <= 0x7F) {
       // 60–6F are undocumented aliases of 70–7F on the 8086.
@@ -261,8 +336,7 @@ final class _Decoding {
     }
     if (op >= 0x91 && op <= 0x97) {
       return _make(op, Mnemonic.xchg,
-          operands: [const Reg16Operand(Reg16.ax), Reg16Operand(Reg16.values[op & 7])],
-          width: 16);
+          operands: [_acc(_word), _reg(op & 7, _word)], width: _word);
     }
     if (op >= 0xB0 && op <= 0xB7) {
       return _make(op, Mnemonic.mov,
@@ -270,7 +344,7 @@ final class _Decoding {
     }
     if (op >= 0xB8 && op <= 0xBF) {
       return _make(op, Mnemonic.mov,
-          operands: [Reg16Operand(Reg16.values[op & 7]), _imm(16)], width: 16);
+          operands: [_reg(op & 7, _word), _imm(_word)], width: _word);
     }
     if (op >= 0xD8 && op <= 0xDF) {
       final m = ModRm(_u8());
@@ -281,35 +355,35 @@ final class _Decoding {
 
     switch (op) {
       case 0x80 || 0x81 || 0x82 || 0x83:
-        final width = op == 0x81 || op == 0x83 ? 16 : 8;
+        final width = op == 0x81 || op == 0x83 ? _word : 8;
         final m = ModRm(_u8());
         final dst = _rm(m, width);
         final ImmOperand src;
         if (op == 0x83) {
           final v = _s8();
-          src = ImmOperand(v & 0xFFFF, 16);
+          src = ImmOperand(v & (_word == 32 ? 0xFFFFFFFF : 0xFFFF), _word);
         } else {
           src = _imm(width);
         }
         return _make(op, _aluOps[m.reg],
             operands: [dst, src], width: width, modrm: m);
       case 0x84 || 0x85:
-        final width = op == 0x84 ? 8 : 16;
+        final width = op == 0x84 ? 8 : _word;
         final m = ModRm(_u8());
         return _make(op, Mnemonic.test,
             operands: [_rm(m, width), _reg(m.reg, width)], width: width, modrm: m);
       case 0x86 || 0x87:
-        final width = op == 0x86 ? 8 : 16;
+        final width = op == 0x86 ? 8 : _word;
         final m = ModRm(_u8());
         return _make(op, Mnemonic.xchg,
             operands: [_reg(m.reg, width), _rm(m, width)], width: width, modrm: m);
       case 0x88 || 0x89:
-        final width = op == 0x88 ? 8 : 16;
+        final width = op == 0x88 ? 8 : _word;
         final m = ModRm(_u8());
         return _make(op, Mnemonic.mov,
             operands: [_rm(m, width), _reg(m.reg, width)], width: width, modrm: m);
       case 0x8A || 0x8B:
-        final width = op == 0x8A ? 8 : 16;
+        final width = op == 0x8A ? 8 : _word;
         final m = ModRm(_u8());
         return _make(op, Mnemonic.mov,
             operands: [_reg(m.reg, width), _rm(m, width)], width: width, modrm: m);
@@ -322,7 +396,7 @@ final class _Decoding {
       case 0x8D:
         final m = ModRm(_u8());
         return _make(op, Mnemonic.lea,
-            operands: [_reg(m.reg, 16), _rm(m, 16)], width: 16, modrm: m);
+            operands: [_reg(m.reg, _word), _rm(m, _word)], width: _word, modrm: m);
       case 0x8E:
         final m = ModRm(_u8());
         return _make(op, Mnemonic.mov,
@@ -332,7 +406,7 @@ final class _Decoding {
       case 0x8F:
         final m = ModRm(_u8());
         return _make(op, Mnemonic.pop,
-            operands: [_rm(m, 16)], width: 16, modrm: m);
+            operands: [_rm(m, _word)], width: _word, modrm: m);
       case 0x90:
         return _make(op, Mnemonic.nop);
       case 0x98:
@@ -355,11 +429,11 @@ final class _Decoding {
       case 0x9F:
         return _make(op, Mnemonic.lahf, width: 8);
       case 0xA0 || 0xA1:
-        final width = op == 0xA0 ? 8 : 16;
+        final width = op == 0xA0 ? 8 : _word;
         return _make(op, Mnemonic.mov,
             operands: [_acc(width), _direct(width)], width: width);
       case 0xA2 || 0xA3:
-        final width = op == 0xA2 ? 8 : 16;
+        final width = op == 0xA2 ? 8 : _word;
         return _make(op, Mnemonic.mov,
             operands: [_direct(width), _acc(width)], width: width);
       case 0xA4 || 0xA5:
@@ -367,7 +441,7 @@ final class _Decoding {
       case 0xA6 || 0xA7:
         return _make(op, Mnemonic.cmps, width: op == 0xA6 ? 8 : 16);
       case 0xA8 || 0xA9:
-        final width = op == 0xA8 ? 8 : 16;
+        final width = op == 0xA8 ? 8 : _word;
         return _make(op, Mnemonic.test,
             operands: [_acc(width), _imm(width)], width: width);
       case 0xAA || 0xAB:
@@ -376,6 +450,13 @@ final class _Decoding {
         return _make(op, Mnemonic.lods, width: op == 0xAC ? 8 : 16);
       case 0xAE || 0xAF:
         return _make(op, Mnemonic.scas, width: op == 0xAE ? 8 : 16);
+      case 0xC0 || 0xC1 when _is386:
+        final width = op == 0xC0 ? 8 : _word;
+        final m = ModRm(_u8());
+        final dst = _rm(m, width);
+        final count = _imm(8);
+        return _make(op, m.reg == 6 ? Mnemonic.undefined : _shiftOps[m.reg],
+            operands: [dst, count], width: width, modrm: m);
       case 0xC0 || 0xC2:
         // C0 is an undocumented alias of C2 on the 8086.
         return _make(op, Mnemonic.ret, operands: [_imm(16)]);
@@ -390,7 +471,7 @@ final class _Decoding {
         return _make(op, Mnemonic.lds,
             operands: [_reg(m.reg, 16), _rm(m, 16)], width: 16, modrm: m);
       case 0xC6 || 0xC7:
-        final width = op == 0xC6 ? 8 : 16;
+        final width = op == 0xC6 ? 8 : _word;
         final m = ModRm(_u8());
         final dst = _rm(m, width);
         return _make(op, Mnemonic.mov,
@@ -408,12 +489,12 @@ final class _Decoding {
       case 0xCF:
         return _make(op, Mnemonic.iret);
       case 0xD0 || 0xD1 || 0xD2 || 0xD3:
-        final width = (op & 1) == 0 ? 8 : 16;
+        final width = (op & 1) == 0 ? 8 : _word;
         final m = ModRm(_u8());
         final count = op < 0xD2
             ? const ImmOperand(1, 8)
             : const Reg8Operand(Reg8.cl);
-        return _make(op, _shiftOps[m.reg],
+        return _make(op, _is386 && m.reg == 6 ? Mnemonic.undefined : _shiftOps[m.reg],
             operands: [_rm(m, width), count], width: width, modrm: m);
       case 0xD4:
         return _make(op, Mnemonic.aam, operands: [_imm(8)], width: 8);
@@ -424,13 +505,13 @@ final class _Decoding {
       case 0xD7:
         return _make(op, Mnemonic.xlat, width: 8);
       case 0xE0:
-        return _make(op, Mnemonic.loopne, operands: [_rel8()]);
+        return _make(op, Mnemonic.loopne, operands: [_rel8()], width: _addressWidth);
       case 0xE1:
-        return _make(op, Mnemonic.loope, operands: [_rel8()]);
+        return _make(op, Mnemonic.loope, operands: [_rel8()], width: _addressWidth);
       case 0xE2:
-        return _make(op, Mnemonic.loop, operands: [_rel8()]);
+        return _make(op, Mnemonic.loop, operands: [_rel8()], width: _addressWidth);
       case 0xE3:
-        return _make(op, Mnemonic.jcxz, operands: [_rel8()]);
+        return _make(op, Mnemonic.jcxz, operands: [_rel8()], width: _addressWidth);
       case 0xE4 || 0xE5:
         final width = op == 0xE4 ? 8 : 16;
         return _make(op, Mnemonic.in_,
@@ -465,7 +546,7 @@ final class _Decoding {
       case 0xF5:
         return _make(op, Mnemonic.cmc);
       case 0xF6 || 0xF7:
-        final width = op == 0xF6 ? 8 : 16;
+        final width = op == 0xF6 ? 8 : _word;
         final m = ModRm(_u8());
         final dst = _rm(m, width);
         return switch (m.reg) {
@@ -500,15 +581,17 @@ final class _Decoding {
         };
       case 0xFF:
         final m = ModRm(_u8());
-        final dst = _rm(m, 16);
+        if (_word == 32 && m.reg >= 2 && m.reg != 6) return _make(op, Mnemonic.undefined);
+        final dst = _rm(m, _word);
         return switch (m.reg) {
-          0 => _make(op, Mnemonic.inc, operands: [dst], width: 16, modrm: m),
-          1 => _make(op, Mnemonic.dec, operands: [dst], width: 16, modrm: m),
+          0 => _make(op, Mnemonic.inc, operands: [dst], width: _word, modrm: m),
+          1 => _make(op, Mnemonic.dec, operands: [dst], width: _word, modrm: m),
           2 => _make(op, Mnemonic.call, operands: [dst], width: 16, modrm: m),
           3 => _make(op, Mnemonic.callFar, operands: [dst], width: 16, modrm: m),
           4 => _make(op, Mnemonic.jmp, operands: [dst], width: 16, modrm: m),
           5 => _make(op, Mnemonic.jmpFar, operands: [dst], width: 16, modrm: m),
-          _ => _make(op, Mnemonic.push, operands: [dst], width: 16, modrm: m),
+          6 => _make(op, Mnemonic.push, operands: [dst], width: _word, modrm: m),
+          _ => _make(op, _is386 ? Mnemonic.undefined : Mnemonic.push, operands: [dst], width: 16, modrm: m),
         };
     }
     return _make(op, Mnemonic.undefined);

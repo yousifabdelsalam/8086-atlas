@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_common/lens_common.dart';
@@ -16,8 +17,8 @@ import 'package:lens_desktop/features/workspace/domain/workspace.dart';
 final class SyncAssembler implements AssemblerService {
   const SyncAssembler();
   @override
-  Future<Result<AsmOutput>> assemble(String source, {String? directory}) async =>
-      Ok(Assembler(includes: DirectoryIncludes(directory)).assemble(source));
+  Future<Result<AsmOutput>> assemble(String source, {String? directory, CpuModel model = CpuModel.i8086}) async =>
+      Ok(Assembler(includes: DirectoryIncludes(directory), model: model).assemble(source));
 }
 
 /// Files are never touched by widget tests.

@@ -39,10 +39,11 @@ final class _AsmContext implements ExplainContext {
   }
 }
 
-(Machine, Explainer) _load(String source) {
-  final out = const Assembler().assemble(source);
+(Machine, Explainer) _load(String source, {CpuModel model = CpuModel.i8086}) {
+  final out = Assembler(model: model).assemble(source);
   if (!out.ok) fail(out.diagnostics.join('\n'));
-  final m = Machine()..load(out.assembly!.toProgramImage());
+  final m = Machine(model: model);
+  expect(m.load(out.assembly!.toProgramImage()).isOk, isTrue);
   return (m, Explainer(context: _AsmContext(out.assembly!, m)));
 }
 
@@ -51,14 +52,86 @@ StepTrace _step(Machine m) => (m.step() as StepExecuted).trace;
 String _example(String name) {
   var dir = Directory.current;
   for (var i = 0; i < 5; i++) {
-    final f = File('${dir.path}/examples/$name');
-    if (f.existsSync()) return f.readAsStringSync();
+    for (final folder in ['examples', 'apps/lens_desktop/assets/examples']) {
+      final f = File('${dir.path}/$folder/$name');
+      if (f.existsSync()) return f.readAsStringSync();
+    }
     dir = dir.parent;
   }
   throw StateError('missing example $name');
 }
 
 void main() {
+  test('chapter examples execute and produce Stage and Chip View steps', () {
+    const planner = DataPathPlanner();
+    const examples = {
+      'chapter05_arithmetic.asm': CpuModel.i8086,
+      'chapter06_control.asm': CpuModel.i8086,
+      'chapter07_ports.asm': CpuModel.i8086,
+      '386_lectures.asm': CpuModel.i80386,
+    };
+    final missing = RegExp(r'\{\w+\}|⟨');
+    for (final entry in examples.entries) {
+      final (machine, explainer) = _load(_example(entry.key), model: entry.value);
+      final traces = <StepTrace>[];
+      for (var i = 0; i < 200 && !machine.status.isFinal; i++) {
+        final trace = _step(machine);
+        expect(trace.decoded.mnemonic, isNot(Mnemonic.undefined));
+        final (insight, plan) = explainer.explain(trace);
+        final path = planner.plan(trace);
+        expect(plan.beats.length, greaterThan(1), reason: '${entry.key}: ${trace.decoded}');
+        expect(path.steps, isNotEmpty);
+        for (final text in [
+          insight.title,
+          ...insight.lines.map((line) => line.text),
+          for (final beat in plan.beats) ...[beat.name, beat.headline, beat.body],
+          ...path.labels,
+        ]) {
+          expect(text, isNot(matches(missing)), reason: '${entry.key}: ${trace.decoded}');
+        }
+        traces.add(trace);
+      }
+      expect(machine.status.state, MachineState.halted, reason: entry.key);
+      if (entry.key == 'chapter05_arithmetic.asm') {
+        final adc = traces.firstWhere((t) => t.decoded.mnemonic == Mnemonic.adc);
+        final operands = explainer.beats(adc).beats.singleWhere((b) => b.kind == BeatKind.operands);
+        expect(operands.flights.map((f) => (f.from, f.to, f.value)), contains((Anchors.flag('CF'), Anchors.alu, 'CF 1')));
+      }
+      if (entry.key == 'chapter06_control.asm') {
+        expect(machine.registers.get16(Reg16.ax), 6);
+        for (final mnemonic in [Mnemonic.callFar, Mnemonic.retf]) {
+          final trace = traces.singleWhere((t) => t.decoded.mnemonic == mnemonic);
+          final stack = explainer.beats(trace).beats.singleWhere((b) => b.kind == BeatKind.stack);
+          expect(stack.flights, hasLength(2));
+          expect(trace.flow!.far, isTrue);
+          expect(trace.csAfter, isNot(trace.csBefore));
+        }
+        final jump = traces.singleWhere((t) => t.decoded.mnemonic == Mnemonic.jmpFar);
+        expect(jump.csAfter, isNot(jump.csBefore));
+        expect(explainer.beats(jump).beats.last.flights.map((f) => f.to), contains(Anchors.reg(CpuRegister.cs)));
+      }
+      if (entry.key == 'chapter07_ports.asm') {
+        expect(machine.ports.latched(0x037B), 0x0F);
+        expect(traces.where((t) => t.portAccesses.any((a) => a.port == 0x037B)), hasLength(15));
+        expect(machine.ports.latched(0x8C00), 0xC0);
+        final input = traces.singleWhere((t) => t.decoded.mnemonic == Mnemonic.in_);
+        expect(explainer.beats(input).beats.last.flights.single.from, Anchors.port(0x8F00));
+        expect(planner.plan(input).steps.last.flows.single.from, DataNode.ports);
+      }
+      if (entry.value == CpuModel.i80386) {
+        final mul = traces.singleWhere((t) => t.decoded.mnemonic == Mnemonic.mul);
+        expect(explainer.beats(mul).beats.singleWhere((b) => b.kind == BeatKind.compute).body, contains('00000001FFFFFFFEh'));
+        expect(explainer.beats(mul).beats.singleWhere((b) => b.kind == BeatKind.result).headline, 'EDX = 00000001h · EAX = FFFFFFFEh');
+        final set = traces.firstWhere((t) => t.decoded.mnemonic == Mnemonic.setcc);
+        expect(explainer.beats(set).beats.last.flights.single.to, Anchors.reg8(Reg8.bl));
+        expect(planner.plan(set).steps.last.flows.single.from, DataNode.flags);
+        final tests = traces.where((t) => t.decoded.mnemonicText == 'JECXZ');
+        expect(tests.map((t) => t.flow!.taken), [false, true]);
+        expect(explainer.beats(tests.first).beats[1].headline, 'JECXZ checks ECX');
+      }
+    }
+  });
+
   group('golden program (brief section 9)', () {
     late Machine m;
     late Explainer ex;
@@ -198,9 +271,41 @@ void main() {
       final mul = _step(m);
       expect(ex.beats(mul).names, ['Fetch', 'Operands', 'Compute', 'Result', 'Flags']);
       expect(ex.insight(mul).lines.map((l) => l.text), contains(startsWith('25 × 12 = 300')));
+      final mulBeats = ex.beats(mul).beats;
+      expect(mulBeats.singleWhere((b) => b.kind == BeatKind.compute).body, contains('012Ch'));
+      final product = mulBeats.singleWhere((b) => b.kind == BeatKind.result).flights.single;
+      expect((product.from, product.to, product.value), (Anchors.alu, Anchors.reg(CpuRegister.ax), '012C'));
       _step(m);
       final div = _step(m);
       expect(ex.insight(div).lines.map((l) => l.text), contains('300 ÷ 7 = 42 remainder 6'));
+      final divBeats = ex.beats(div).beats;
+      expect(divBeats.singleWhere((b) => b.kind == BeatKind.compute).body, contains('012Ch ÷ 07h'));
+      expect(
+        divBeats.singleWhere((b) => b.kind == BeatKind.result).flights.map((f) => (f.from, f.to, f.value)),
+        [(Anchors.alu, Anchors.reg8(Reg8.al), '2A'), (Anchors.alu, Anchors.reg8(Reg8.ah), '06')],
+      );
+    });
+
+    test('word MUL and DIV fly each result half to its implicit destination', () {
+      final (m, ex) = _load('ORG 100h\nMOV AX, 0FFFFh\nMOV BX, 2\nMUL BX\nMOV AX, 6\nMOV BX, 3\nDIV BX');
+      _step(m);
+      _step(m);
+      const ax = CpuRegister.ax;
+      const dx = CpuRegister.dx;
+      final mul = ex.beats(_step(m)).beats;
+      expect(mul.singleWhere((b) => b.kind == BeatKind.compute).body, contains('0001FFFEh'));
+      expect(mul.singleWhere((b) => b.kind == BeatKind.result).flights.map((f) => (f.from, f.to, f.value)), [
+        (Anchors.alu, Anchors.reg(ax), 'FFFE'),
+        (Anchors.alu, Anchors.reg(dx), '0001'),
+      ]);
+      _step(m);
+      _step(m);
+      final div = ex.beats(_step(m)).beats;
+      expect(div.singleWhere((b) => b.kind == BeatKind.operands).flights.map((f) => (f.from, f.value)), contains((Anchors.reg(dx), '0001')));
+      expect(div.singleWhere((b) => b.kind == BeatKind.result).flights.map((f) => (f.from, f.to, f.value)), [
+        (Anchors.alu, Anchors.reg(ax), '5557'),
+        (Anchors.alu, Anchors.reg(dx), '0001'),
+      ]);
     });
 
     test('REP MOVSB shows the repeat counter', () {
@@ -256,7 +361,7 @@ void main() {
   });
 
   group('movement', () {
-    test('ALU flags fly into their own cells; SP and jump targets fly too', () {
+    test('flags and jump targets have flights, while PUSH adjusts SP in place', () {
       final (m, ex) = _load('ORG 100h\nMOV AL, 7Fh\nADD AL, 1\nPUSH AX\nJMP done\nNOP\ndone: RET');
       _step(m);
       final add = ex.beats(_step(m));
@@ -265,8 +370,9 @@ void main() {
       expect(flags.flights.every((f) => f.from == Anchors.alu), isTrue);
       final push = ex.beats(_step(m));
       final spMinus = push.beats[1];
-      expect(spMinus.flights.single.to, 'reg.SP');
-      expect(spMinus.flights.single.value, 'FFFC');
+      expect(spMinus.focus, Anchors.reg(CpuRegister.sp));
+      expect(spMinus.flights, isEmpty);
+      expect(spMinus.body, contains('FFFCh'));
       final jmp = ex.beats(_step(m));
       expect(jmp.byKind(BeatKind.jump)!.flights.single.to, Anchors.pairCode);
     });

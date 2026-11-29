@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lens_common/lens_common.dart';
 
 import 'app.dart';
+import 'core/app_identity.dart';
 import 'core/di/app_scope.dart';
 import 'core/errors/error_reporter.dart';
 import 'core/logging/log_store.dart';
@@ -30,7 +31,7 @@ Future<void> bootstrap() async {
       if (file case Err(:final failure)) logger!.failure(failure);
 
       reporter = ErrorReporter(logger!.child('errors'))..install();
-      logger!.info('Lens86 1.4 starting', {'browser': platform.isBrowser, 'logs': platform.logFolder, 'portable': platform.portable});
+      logger!.info('$appName 1.4 starting', {'browser': platform.isBrowser, 'logs': platform.logFolder, 'portable': platform.portable});
 
       final services = AppServices.create(logger: logger!, logStore: logStore, platform: platform, errors: reporter!);
       await services.settings.load();

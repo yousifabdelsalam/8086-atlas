@@ -121,6 +121,10 @@ mixin ArithmeticOps on CpuCore {
     final w = ins.width;
     final b = read(ins.operands[0]);
     final signed = ins.mnemonic == Mnemonic.imul;
+    if (w == 32) {
+      _mulDoubleword(b, signed: signed);
+      return;
+    }
     final int product;
     final int a;
     if (w == 8) {
@@ -161,6 +165,10 @@ mixin ArithmeticOps on CpuCore {
     final w = ins.width;
     final divisor = read(ins.operands[0]);
     final signed = ins.mnemonic == Mnemonic.idiv;
+    if (w == 32) {
+      _divDoubleword(divisor, signed: signed);
+      return;
+    }
     final int dividend = w == 8
         ? r16(Reg16.ax)
         : (r16(Reg16.dx) << 16) | r16(Reg16.ax);
@@ -178,7 +186,8 @@ mixin ArithmeticOps on CpuCore {
       remainder = sd.remainder(sv);
       // The 8086 cannot return the most negative quotient (−128 / −32768).
       final limit = w == 8 ? 127 : 32767;
-      if (quotient > limit || quotient < -limit) return _divideError();
+      final minimum = regs.model == CpuModel.i8086 ? -limit : -limit - 1;
+      if (quotient > limit || quotient < minimum) return _divideError();
     } else {
       if (divisor == 0) return _divideError();
       quotient = dividend ~/ divisor;
@@ -202,6 +211,40 @@ mixin ArithmeticOps on CpuCore {
     );
   }
 
+  void _mulDoubleword(int b, {required bool signed}) {
+    final a = r32(Reg16.ax, RegRole.data);
+    final product = _wideOperand(a, signed: signed) * _wideOperand(b, signed: signed);
+    final low = product.toUnsigned(32).toInt();
+    final high = (product >> 32).toUnsigned(32).toInt();
+    w32(Reg16.ax, low);
+    w32(Reg16.dx, high);
+    final overflow = signed ? product != product.toSigned(32) : high != 0;
+    setFlag(Flag.cf, on: overflow);
+    setFlag(Flag.of, on: overflow);
+    rec.defineFlags(Flag.cf | Flag.of, undefined: Flag.sf | Flag.zf | Flag.af | Flag.pf);
+    rec.alu = AluOp(mnemonic: ins.mnemonic, width: 32, a: a, b: b, result: low, upper: high);
+  }
+
+  void _divDoubleword(int b, {required bool signed}) {
+    final low = r32(Reg16.ax, RegRole.data);
+    final high = r32(Reg16.dx, RegRole.data);
+    final dividend = (_wideOperand(high, signed: signed) << 32) | BigInt.from(low);
+    final divisor = _wideOperand(b, signed: signed);
+    rec.defineFlags(0, undefined: Flag.arithmetic);
+    if (divisor == BigInt.zero) return _divideError();
+    final quotient = dividend ~/ divisor;
+    if (quotient != (signed ? quotient.toSigned(32) : quotient.toUnsigned(32))) return _divideError();
+    final result = quotient.toUnsigned(32).toInt();
+    final remainder = dividend.remainder(divisor).toUnsigned(32).toInt();
+    w32(Reg16.ax, result);
+    w32(Reg16.dx, remainder);
+    rec.alu = AluOp(mnemonic: ins.mnemonic, width: 32, a: low, b: b, result: result, upper: remainder, dividendHigh: high);
+  }
+
+  // Keep all 64 result bits in both the Windows and JavaScript builds.
+  static BigInt _wideOperand(int value, {required bool signed}) =>
+      signed ? BigInt.from(value).toSigned(32) : BigInt.from(value);
+
   /// Divide overflow raises INT 0. The 8086 pushes the address of the *next*
   /// instruction (later CPUs push the faulting one).
   void _divideError() {
@@ -210,7 +253,7 @@ mixin ArithmeticOps on CpuCore {
       'cpu.divide_error',
       'Division by zero or quotient too large: INT 0 raised.',
     ));
-    interrupt(0, returnIp: ins.nextOffset);
+    interrupt(0, returnIp: regs.model == CpuModel.i8086 ? ins.nextOffset : ins.offset);
   }
 
   // ------------------------------------------------------------------- BCD
@@ -303,9 +346,10 @@ mixin ArithmeticOps on CpuCore {
     final dst = ins.operands[0];
     final w = ins.width;
     final countOperand = ins.operands[1];
-    final count = countOperand is ImmOperand
+    final rawCount = countOperand is ImmOperand
         ? countOperand.value
         : read(countOperand, RegRole.count);
+    final count = regs.model == CpuModel.i80386 ? rawCount & 31 : rawCount;
     final a = read(dst);
     final op = _shiftOrder.indexOf(ins.mnemonic);
     final r = Alu.shift(op, a, count, w, flags);

@@ -106,7 +106,7 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
 
   Future<void> _save(List<LogRecord> records) async {
     final result = await Result.guardAsync(
-      () => widget.onSave('lens86-diagnostics.log', widget.store.export(records)),
+      () => widget.onSave('8086-atlas-diagnostics.log', widget.store.export(records)),
       category: FailureCategory.storage,
       context: 'Saving diagnostics',
     );

@@ -16,7 +16,12 @@ abstract final class Fmt {
   static String bytes(List<int> v) => v.map(byte).join(' ');
 
   /// Value of the right width: `FFh` or `00FFh`.
-  static String sized(int v, int width) => width == 8 ? b(v) : w(v);
+  static String sized(int v, int width) => switch (width) { 8 => b(v), 32 => '${dword(v)}h', _ => w(v) };
+
+  static String dword(int v) => (v & 0xFFFFFFFF).toRadixString(16).toUpperCase().padLeft(8, '0');
+
+  static String pair(int high, int low, int width) =>
+      '${sized(high, width).replaceAll('h', '')}${sized(low, width)}';
 
   /// `0700`
   static String seg(int v) => (v & 0xFFFF).toRadixString(16).toUpperCase().padLeft(4, '0');
@@ -25,7 +30,7 @@ abstract final class Fmt {
   static String segOff(int s, int o) => '${seg(s)}:${seg(o)}';
 
   static int signed(int v, int width) {
-    final m = width == 8 ? 0xFF : 0xFFFF;
+    final m = width == 8 ? 0xFF : (width == 32 ? 0xFFFFFFFF : 0xFFFF);
     final x = v & m;
     return x > (m >> 1) ? x - m - 1 : x;
   }

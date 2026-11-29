@@ -16,6 +16,12 @@ final class StepBlockedSignal implements Exception {
   final ServiceCall call;
 }
 
+final class SegmentLimitSignal implements Exception {
+  const SegmentLimitSignal(this.offset, this.segment);
+  final int offset;
+  final SegReg segment;
+}
+
 /// Reads one byte from an I/O port. Injected by the machine so that replayed
 /// steps see exactly the values recorded the first time.
 typedef PortReader = int Function(int port);
@@ -79,6 +85,18 @@ abstract class CpuCore implements ServiceHost {
     final old = regs.get16(r);
     regs.set16(r, value);
     rec.writeReg(r.register, RegPart.full, old, regs.get16(r));
+  }
+
+  int r32(Reg16 r, RegRole role) {
+    final value = regs.get32(r);
+    rec.readReg(r.register, RegPart.doubleword, role, value);
+    return value;
+  }
+
+  void w32(Reg16 r, int value) {
+    final old = regs.get32(r);
+    regs.set32(r, value);
+    rec.writeReg(r.register, RegPart.doubleword, old, regs.get32(r));
   }
 
   int r8(Reg8 r, [RegRole role = RegRole.data]) {
@@ -205,25 +223,58 @@ abstract class CpuCore implements ServiceHost {
 
   // -------------------------------------------------------------- operands
 
+  int _mem32(EffectiveAddress address, {int? write, AccessPurpose? purpose}) {
+    final positions = [for (var i = 0; i < 4; i++) physicalAddress(address.segment, address.offset + i)];
+    final old = positions.map(memory.read8).toList();
+    final bytes = write == null ? old : [for (var i = 0; i < 4; i++) (write >>> (8 * i)) & 0xFF];
+    if (write != null) {
+      for (var i = 0; i < 4; i++) {
+        _poke(positions[i], bytes[i]);
+      }
+    }
+    rec.memAccesses.add(MemAccess(
+      kind: write == null ? AccessKind.read : AccessKind.write,
+      purpose: purpose ?? _defaultPurpose,
+      segment: address.segment,
+      segmentRegister: address.via,
+      offset: address.offset,
+      physical: positions.first,
+      size: 4,
+      bytes: bytes,
+      oldBytes: write == null ? const [] : old,
+    ));
+    return bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24);
+  }
+
   /// Computes `segment:offset` of a memory operand once per step, recording
   /// the base/index registers as address-role reads.
   EffectiveAddress ea(MemOperand m) {
     if (identical(m, _cachedOperand)) return _cachedAddress!;
-    var offset = m.displacement;
-    if (m.base != null) offset += r16(m.base!, RegRole.address);
-    if (m.index != null) offset += r16(m.index!, RegRole.address);
-    offset &= 0xFFFF;
+    final offset = effectiveOffset(m);
+    if (regs.model == CpuModel.i80386 && offset + m.width ~/ 8 > 0x10000) {
+      throw SegmentLimitSignal(offset, m.segment);
+    }
     final segment = sreg(m.segment);
-    rec.effectiveAddress ??= offset;
     final result = (segment: segment, offset: offset, via: m.segment);
     _cachedOperand = m;
     _cachedAddress = result;
     return result;
   }
 
+  int effectiveOffset(MemOperand m) {
+    final wide = m.addressWidth == 32;
+    int readAddress(Reg16 r) => wide ? r32(r, RegRole.address) : r16(r, RegRole.address);
+    var offset = m.displacement;
+    if (m.base != null) offset += readAddress(m.base!);
+    if (m.index != null) offset += readAddress(m.index!) * m.indexScale;
+    offset &= wide ? 0xFFFFFFFF : 0xFFFF;
+    rec.effectiveAddress ??= offset;
+    return offset;
+  }
+
   int read(Operand o, [RegRole role = RegRole.data]) => switch (o) {
         Reg8Operand(:final reg) => r8(reg, role),
-        Reg16Operand(:final reg) => r16(reg, role),
+        Reg16Operand(:final reg, :final width) => width == 32 ? r32(reg, role) : r16(reg, role),
         SegOperand(:final seg) => sreg(seg, RegRole.data),
         ImmOperand(:final value) => value,
         RelOperand(:final target) => target,
@@ -233,6 +284,7 @@ abstract class CpuCore implements ServiceHost {
 
   int _readMem(MemOperand m) {
     final a = ea(m);
+    if (m.width == 32) return _mem32(a);
     return m.width == 8
         ? rm8(a.segment, a.offset, via: a.via)
         : rm16(a.segment, a.offset, via: a.via);
@@ -242,14 +294,20 @@ abstract class CpuCore implements ServiceHost {
     switch (o) {
       case Reg8Operand(:final reg):
         w8(reg, value);
-      case Reg16Operand(:final reg):
-        w16(reg, value);
+      case Reg16Operand(:final reg, :final width):
+        if (width == 32) {
+          w32(reg, value);
+        } else {
+          w16(reg, value);
+        }
       case SegOperand(:final seg):
         wsreg(seg, value);
       case MemOperand():
         final a = ea(o);
         if (o.width == 8) {
           wm8(a.segment, a.offset, value, via: a.via);
+        } else if (o.width == 32) {
+          _mem32(a, write: value);
         } else {
           wm16(a.segment, a.offset, value, via: a.via);
         }
@@ -260,32 +318,41 @@ abstract class CpuCore implements ServiceHost {
 
   // ----------------------------------------------------------------- stack
 
-  void push(int value, StackReason reason) {
+  void push(int value, StackReason reason, {int size = 2}) {
     final sp = r16(Reg16.sp, RegRole.stack);
     final ss = sreg(SegReg.ss, RegRole.stack);
-    final newSp = (sp - 2) & 0xFFFF;
+    final newSp = (sp - size) & 0xFFFF;
+    if (regs.model == CpuModel.i80386 && newSp + size > 0x10000) throw SegmentLimitSignal(newSp, SegReg.ss);
     w16(Reg16.sp, newSp);
-    wm16(ss, newSp, value, via: SegReg.ss, purpose: AccessPurpose.stack);
+    if (size == 4) {
+      _mem32((segment: ss, offset: newSp, via: SegReg.ss), write: value, purpose: AccessPurpose.stack);
+    } else {
+      wm16(ss, newSp, value, via: SegReg.ss, purpose: AccessPurpose.stack);
+    }
     rec.stackOps.add(StackOp(
       kind: AccessKind.write,
       spBefore: sp,
       spAfter: newSp,
-      value: value & 0xFFFF,
+      value: size == 4 ? value & 0xFFFFFFFF : value & 0xFFFF,
+      size: size,
       reason: reason,
     ));
   }
 
-  int pop(StackReason reason) {
+  int pop(StackReason reason, {int size = 2}) {
     final sp = r16(Reg16.sp, RegRole.stack);
     final ss = sreg(SegReg.ss, RegRole.stack);
-    final value = rm16(ss, sp, via: SegReg.ss, purpose: AccessPurpose.stack);
-    final newSp = (sp + 2) & 0xFFFF;
+    if (regs.model == CpuModel.i80386 && sp + size > 0x10000) throw SegmentLimitSignal(sp, SegReg.ss);
+    final value = size == 4 ? _mem32((segment: ss, offset: sp, via: SegReg.ss), purpose: AccessPurpose.stack)
+        : rm16(ss, sp, via: SegReg.ss, purpose: AccessPurpose.stack);
+    final newSp = (sp + size) & 0xFFFF;
     w16(Reg16.sp, newSp);
     rec.stackOps.add(StackOp(
       kind: AccessKind.read,
       spBefore: sp,
       spAfter: newSp,
       value: value,
+      size: size,
       reason: reason,
     ));
     return value;

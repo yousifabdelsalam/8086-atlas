@@ -1,12 +1,12 @@
-LENS86 KIT - ONE USB STICK FOR ANY LECTURE-HALL PC
+8086 ATLAS KIT - ONE USB STICK FOR ANY LECTURE-HALL PC
 ====================================================
 
-Double-click Start-Lens86.cmd. It checks the PC and starts the right
+Double-click Start-8086Atlas.cmd. It checks the PC and starts the right
 version by itself. Everything is offline; nothing is installed.
 
 WHAT IS INSIDE
 --------------
-windows64\   Lens86.exe for 64-bit Windows 10 / 11 (the fastest).
+windows64\   8086Atlas.exe for 64-bit Windows 10 / 11 (the fastest).
 web\         The same app inside a browser, for every other PC
              (32-bit Windows, Windows 7 / 8).
 web\browser\firefox\   A portable Firefox ESR 115 (if you added it).
@@ -16,10 +16,11 @@ web\browser\firefox\   A portable Firefox ESR 115 (if you added it).
 WHICH SCENARIO, WHAT HAPPENS
 ----------------------------
 1. 64-bit Windows 10 / 11
-   Start-Lens86.cmd opens windows64\Lens86.exe.
+   Start-8086Atlas.cmd opens windows64\8086Atlas.exe. If the native package is
+   incomplete or returns a startup error, the launcher opens the web app.
 
-2. 32-bit Windows or Windows 7 / 8 (the hall PC)
-   Start-Lens86.cmd opens the browser version: a small black window
+2. 32-bit Windows or Windows 7 / 8, including 64-bit Windows 7 (the hall PC)
+   Start-8086Atlas.cmd opens the browser version: a small black window
    (keep it open) and then the browser. Press F11 for full screen.
    With web\browser\firefox present it uses that Firefox; otherwise the
    PC's default browser, which must be Chrome 109 or Firefox 115.
@@ -36,7 +37,7 @@ WHICH SCENARIO, WHAT HAPPENS
 
 6. Nothing above works
    Connect a 64-bit Windows 10 / 11 laptop to the projector and run
-   windows64\Lens86.exe from this same stick.
+   windows64\8086Atlas.exe from this same stick.
 
-Keep the whole kit near the top of the stick (for example E:\Lens86),
+Keep the whole kit near the top of the stick (for example E:\8086 Atlas),
 and run it from the stick so settings survive Deep Freeze.

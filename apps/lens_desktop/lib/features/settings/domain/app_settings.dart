@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:emu_core/emu_core.dart';
 import 'package:lens_common/lens_common.dart';
 import 'package:lens_ui/lens_ui.dart';
 
@@ -24,17 +25,29 @@ enum TextWeight {
   final int boost;
 }
 
+enum EditorFontWeight {
+  theme('Default', null),
+  semibold('Semi-bold', FontWeight.w600),
+  bold('Bold', FontWeight.w700),
+  extraBold('Extra bold', FontWeight.w800);
+
+  const EditorFontWeight(this.label, this.weight);
+  final String label;
+  final FontWeight? weight;
+}
+
 /// User preferences. Immutable; change with [copyWith].
 final class AppSettings {
   const AppSettings({
     this.theme = LensThemeKind.projectorLight,
+    this.cpuModel = CpuModel.i8086,
     this.zoom = 1.0,
     this.motion = MotionLevel.full,
     this.lite = LiteSetting.auto,
     this.speed = 1.0,
     this.terminalLevel = LogLevel.info,
     this.lastFile,
-    this.hiddenPanels = const {MainPanel.insight},
+    this.hiddenPanels = const {},
     this.stageCardScale = 1.0,
     this.stageCardVisible = true,
     this.codeZoom = 1.0,
@@ -45,6 +58,7 @@ final class AppSettings {
     this.layoutLocked = false,
     this.autoScreen = false,
     this.textWeight = TextWeight.normal,
+    this.editorFontWeight = EditorFontWeight.theme,
     this.textColor,
   });
 
@@ -77,6 +91,7 @@ final class AppSettings {
     }
     return AppSettings(
       theme: pick(LensThemeKind.values, json['theme'], d.theme),
+      cpuModel: pick(CpuModel.values, json['cpuModel'], d.cpuModel),
       zoom: number(json['zoom'], d.zoom).clamp(minZoom, maxZoom),
       motion: pick(MotionLevel.values, json['motion'], d.motion),
       lite: pick(LiteSetting.values, json['lite'], d.lite),
@@ -94,11 +109,13 @@ final class AppSettings {
       layoutLocked: json['layoutLocked'] == true,
       autoScreen: json['autoScreen'] == true,
       textWeight: pick(TextWeight.values, json['textWeight'], d.textWeight),
+      editorFontWeight: pick(EditorFontWeight.values, json['editorFontWeight'], d.editorFontWeight),
       textColor: json['textColor'] is int ? json['textColor']! as int : null,
     );
   }
 
   final LensThemeKind theme;
+  final CpuModel cpuModel;
 
   /// Text size of all panels (1.0–2.0); panels that no longer fit scroll.
   final double zoom;
@@ -112,9 +129,7 @@ final class AppSettings {
   final LogLevel terminalLevel;
   final String? lastFile;
 
-  /// Projector panels the doctor switched off. The instruction insight
-  /// starts hidden so the stack gets a full column (Stage Mode then draws
-  /// its own ALU); Settings → Panels brings it back.
+  /// Projector panels the user switched off.
   final Set<MainPanel> hiddenPanels;
 
   /// Size of the Stage Mode caption card (corner handle), and whether it
@@ -149,6 +164,7 @@ final class AppSettings {
 
   /// Thickness of all text.
   final TextWeight textWeight;
+  final EditorFontWeight editorFontWeight;
 
   /// The doctor's colour for normal text (ARGB), or null for the theme's.
   final int? textColor;
@@ -170,6 +186,7 @@ final class AppSettings {
 
   AppSettings copyWith({
     LensThemeKind? theme,
+    CpuModel? cpuModel,
     double? zoom,
     MotionLevel? motion,
     LiteSetting? lite,
@@ -187,9 +204,11 @@ final class AppSettings {
     bool? layoutLocked,
     bool? autoScreen,
     TextWeight? textWeight,
+    EditorFontWeight? editorFontWeight,
     Object? textColor = _keep,
   }) => AppSettings(
     theme: theme ?? this.theme,
+    cpuModel: cpuModel ?? this.cpuModel,
     zoom: (zoom ?? this.zoom).clamp(minZoom, maxZoom),
     motion: motion ?? this.motion,
     lite: lite ?? this.lite,
@@ -207,6 +226,7 @@ final class AppSettings {
     layoutLocked: layoutLocked ?? this.layoutLocked,
     autoScreen: autoScreen ?? this.autoScreen,
     textWeight: textWeight ?? this.textWeight,
+    editorFontWeight: editorFontWeight ?? this.editorFontWeight,
     textColor: identical(textColor, _keep) ? this.textColor : textColor as int?,
   );
 
@@ -266,6 +286,7 @@ final class AppSettings {
 
   Map<String, Object?> toJson() => {
     'theme': theme.name,
+    'cpuModel': cpuModel.name,
     'zoom': zoom,
     'motion': motion.name,
     'lite': lite.name,
@@ -285,6 +306,7 @@ final class AppSettings {
     'layoutLocked': layoutLocked,
     'autoScreen': autoScreen,
     'textWeight': textWeight.name,
+    'editorFontWeight': editorFontWeight.name,
     'textColor': textColor,
   };
 }

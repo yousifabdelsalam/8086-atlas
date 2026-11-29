@@ -13,7 +13,7 @@ import 'app_platform.dart';
 
 AppPlatform createAppPlatform() => IoPlatform(AppPaths.resolve());
 
-/// Lens86.exe: files on disk, native dialogs, the assembler in an isolate.
+/// 8086Atlas.exe: files on disk, native dialogs, the assembler in an isolate.
 final class IoPlatform implements AppPlatform {
   IoPlatform(this.paths, {AssemblerService? assembler, SourceFileRepository? files})
     : assembler = assembler ?? const IsolateAssemblerService(),
@@ -35,7 +35,7 @@ final class IoPlatform implements AppPlatform {
 
   @override
   String get storageNote =>
-      '${paths.portable ? 'Portable mode: settings and logs are kept in the "data" folder next to Lens86.exe '
+      '${paths.portable ? 'Portable mode: settings and logs are kept in the "data" folder next to 8086Atlas.exe '
                 '(run it from a USB stick so they survive Deep Freeze).' : 'Settings and logs are kept in your Windows profile.'}\n'
       'Settings: ${paths.settings.path}\nLogs: ${paths.logs.path}';
 

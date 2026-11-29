@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show MatrixUtils, RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
 
 /// Maps anchor ids to the widgets currently showing them, so overlays (Stage
@@ -30,18 +31,28 @@ final class AnchorRegistry {
     return box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size;
   }
 
-  /// Rectangle of [id] in global (screen) coordinates.
-  Rect? globalRectOf(String id) {
+  /// Rectangle of [id] in global (screen) coordinates. Use [visibleOnly]
+  /// for a target whose scrollable content can extend past its viewports.
+  Rect? globalRectOf(String id, {bool visibleOnly = false}) {
     final box = _entries[id]?.key.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
+    var bounds = box.localToGlobal(Offset.zero) & box.size;
+    if (!visibleOnly) return bounds;
+
+    var viewport = RenderAbstractViewport.maybeOf(box.parent);
+    while (viewport != null) {
+      bounds = bounds.intersect(MatrixUtils.transformRect(viewport.getTransformTo(null), viewport.paintBounds));
+      if (bounds.isEmpty) return null;
+      viewport = RenderAbstractViewport.maybeOf(viewport.parent);
+    }
+    return bounds;
   }
 
   /// [globalRectOf] with the parent-id fallback of [resolve].
-  Rect? resolveGlobal(String id) {
+  Rect? resolveGlobal(String id, {bool visibleOnly = false}) {
     var current = id;
     while (true) {
-      final rect = globalRectOf(current);
+      final rect = globalRectOf(current, visibleOnly: visibleOnly);
       if (rect != null) return rect;
       final dot = current.lastIndexOf('.');
       if (dot <= 0 || current.startsWith('mem.') || current.startsWith('stack.')) return null;
@@ -113,9 +124,18 @@ final class _LensAnchorState extends State<LensAnchor> {
   }
 
   @override
-  void dispose() {
+  void deactivate() {
+    // Layout may resolve anchors before Flutter disposes the removed subtree.
     if (_id != null) _registry?.release(_id!, this);
-    super.dispose();
+    _registry = null;
+    _id = null;
+    super.deactivate();
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    _rebind();
   }
 
   @override
