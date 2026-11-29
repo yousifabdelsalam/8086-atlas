@@ -237,6 +237,10 @@ final class _Planner {
         _push();
       case Family.pop:
         _pop();
+      case Family.pushAll:
+        _pushAll();
+      case Family.popAll:
+        _popAll();
       case Family.call:
         _call();
       case Family.ret || Family.iret:
@@ -277,6 +281,10 @@ final class _Planner {
   /// Registers → adder (amber), adder → address bus → memory (cyan).
   void _address(MemAccess a) {
     final seg = a.segmentRegister;
+    final terms = [
+      for (final term in f.addressTerms)
+        if (a.purpose != AccessPurpose.string || term.read.register == _stringIndex(a)) term,
+    ];
     final feeds = <PathFlow>[
       if (seg != null)
         PathFlow(
@@ -285,7 +293,7 @@ final class _Planner {
           kind: StreamKind.feed,
           value: Fmt.seg(a.segment),
         ),
-      for (final (read: r, :scale) in f.addressTerms)
+      for (final (read: r, :scale) in terms)
         PathFlow(
           from: DataNode.ofRegister(r.register),
           to: DataNode.adder,
@@ -330,8 +338,12 @@ final class _Planner {
     );
   }
 
+  /// The index register of one string access: DI for ES:DI, SI otherwise.
+  static CpuRegister _stringIndex(MemAccess a) => a.segmentRegister == SegReg.es ? CpuRegister.di : CpuRegister.si;
+
   String _offsetName(MemAccess a) {
     if (a.purpose == AccessPurpose.stack) return 'SP';
+    if (a.purpose == AccessPurpose.string) return _stringIndex(a).label;
     final regs = f.addressTerms.map((term) => Facts.addressTermName(term.read, term.scale)).toList();
     return regs.isEmpty ? 'EA' : regs.join('+');
   }
@@ -639,6 +651,59 @@ final class _Planner {
     _spPlus(op);
   }
 
+  static const _allNodes = [
+    DataNode.ax, DataNode.cx, DataNode.dx, DataNode.bx, //
+    DataNode.sp, DataNode.bp, DataNode.si, DataNode.di,
+  ];
+
+  /// PUSHA: SP − 16 (or 32), then the eight registers to the stack.
+  void _pushAll() {
+    final ops = t.stack?.ops ?? const <StackOp>[];
+    if (ops.isEmpty) return _registersOnly();
+    _step('sp_minus_all', highlight: {DataNode.sp}, args: {
+      'before': Fmt.seg(ops.first.spBefore),
+      'after': Fmt.seg(ops.last.spAfter),
+      'bytes': ops.length * ops.first.size,
+    });
+    final first = _stackAccess(0);
+    if (first != null) _address(first);
+    _step('push_all', args: {'count': ops.length}, flows: [
+      for (var i = 0; i < ops.length && i < _allNodes.length; i++)
+        PathFlow(
+          from: _allNodes[i],
+          to: DataNode.stack,
+          kind: StreamKind.data,
+          value: _hex(ops[i].value, ops[i].size * 8),
+          physical: _stackAccess(i)?.physical,
+        ),
+    ]);
+  }
+
+  /// POPA: the stack back into the registers (the saved SP is skipped).
+  void _popAll() {
+    final ops = t.stack?.ops ?? const <StackOp>[];
+    if (ops.isEmpty) return _registersOnly();
+    final first = _stackAccess(0);
+    if (first != null) _address(first);
+    final nodes = _allNodes.reversed.toList();
+    _step('pop_all', args: {'count': ops.length}, flows: [
+      for (var i = 0; i < ops.length && i < nodes.length; i++)
+        if (nodes[i] != DataNode.sp)
+          PathFlow(
+            from: DataNode.stack,
+            to: nodes[i],
+            kind: StreamKind.data,
+            value: _hex(ops[i].value, ops[i].size * 8),
+            physical: _stackAccess(i)?.physical,
+          ),
+    ]);
+    _step('sp_plus_all', highlight: {DataNode.sp}, args: {
+      'before': Fmt.seg(ops.first.spBefore),
+      'after': Fmt.seg(ops.last.spAfter),
+      'bytes': ops.length * ops.first.size,
+    });
+  }
+
   void _call() {
     final ops = t.stack?.ops ?? const [];
     for (var i = 0; i < ops.length; i++) {
@@ -770,7 +835,11 @@ final class _Planner {
         final to = f.mnemonic == Mnemonic.lods ? acc : DataNode.alu;
         _step(
           f.mnemonic == Mnemonic.movs ? 'string_read' : 'mem_to_reg',
-          args: {'dst': _name(to), 'physical': Fmt.phys(a.physical)},
+          args: {
+            'dst': _name(to),
+            'physical': Fmt.phys(a.physical),
+            'size': switch (a.size) { 1 => s('word.byte'), 4 => s('word.doubleword'), _ => s('word.word') },
+          },
           flows: [
             PathFlow(
               from: DataNode.data,

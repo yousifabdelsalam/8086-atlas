@@ -84,3 +84,10 @@
 - Windows package: `dist/Lens86-1.4-portable`. Tests: 43 in the app, all suites green.
 
 - Browser version verified in **Firefox ESR 115.0 32-bit** (the last Firefox for Windows 7), started by the kit launcher from web\browser\firefox: the app starts (2 s on the dev PC) and reports it in the launcher window and data\start-log.txt. Kit: tools/package_kit.ps1 -> dist/Lens86-1.4-kit. Still to do on the real hall PC: speed, and whether PowerShell is allowed.
+
+## 1.7 — every lecture instruction, emu8086 extras, faster web
+
+- Instruction audit (packages/emu_explain/test/instruction_audit_test.dart): every instruction in Lectures 4–7 (and the emu8086 extras) is assembled, run, explained, animated (Stage beats + Chip View steps) and its result checked. All pass.
+- New: PUSHA/POPA, PUSH imm (6A/68), shift/rotate by an immediate count (C0/C1) in 8086 mode, as emu8086 accepts them; 386 forms PUSHAD/POPAD, PUSHFD/POPFD, CWDE/CDQ, MOVSD/CMPSD/STOSD/LODSD/SCASD, PUSH DWORD; XADD (486). INT 3 stops the program as in emu8086. COM programs: far references to their own labels get the load segment 0700h.
+- Slide errors found while checking (the app is right): Ch5 slide 42 (69H AND D6H = 40H), slide 68 (RCR of AAh by 3 = 95h). Hex constants that start with a letter need a leading 0 (0D6H), as in emu8086.
+- Speed (measured with tool/bench_main.dart, release build, headless Edge for the web): Stage Mode worst frame 145 → 50 ms and half the janky frames; the memory grid is painted by one render object instead of ~900 widgets; repaint boundaries around the overlay, chip and panels; flight curves, routes, stream segments and labels cached; disabled buttons faded by colour (no offscreen layer). Steps on the web still cost 25–60 ms of layout on this PC (spread over all panels).

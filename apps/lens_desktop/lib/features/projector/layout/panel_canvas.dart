@@ -365,96 +365,129 @@ final class _FrameState extends State<_Frame> {
     return LayoutBuilder(
       builder: (context, box) {
         final scale = widget.spec.scaleFor(box.biggest) * widget.zoom * widget.panelZoom;
-        final content = _ScaledPanel(spec: widget.spec, scale: scale, child: widget.child);
+        // Each panel paints on its own layer: a change in one panel (or the
+        // Stage Mode light above them) does not repaint the others.
+        final content = RepaintBoundary(
+          child: _ScaledPanel(spec: widget.spec, scale: scale, child: widget.child),
+        );
         if (widget.locked) return content;
-        return GuideControls.mark(context, 'panel:${widget.panel.label}', Listener(
-          behavior: HitTestBehavior.opaque,
-          onPointerDown: (_) {
-            final focused = FocusManager.instance.primaryFocus?.context;
-            if (focused?.findAncestorStateOfType<_FrameState>() != this) {
-              widget.onLayoutFocus?.call();
-            }
-          },
-          onPointerUp: (_) => widget.onSelect(),
-          child: Stack(
-            children: [
-              Positioned.fill(child: content),
-              if (widget.selected)
-                Positioned.fill(
-                  key: ValueKey(('selected outline', widget.panel)),
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(t.px(14)),
-                        border: Border.all(color: t.palette.code, width: t.px(3)),
+        return GuideControls.mark(
+          context,
+          'panel:${widget.panel.label}',
+          Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown: (_) {
+              final focused = FocusManager.instance.primaryFocus?.context;
+              if (focused?.findAncestorStateOfType<_FrameState>() != this) {
+                widget.onLayoutFocus?.call();
+              }
+            },
+            onPointerUp: (_) => widget.onSelect(),
+            child: Stack(
+              children: [
+                Positioned.fill(child: content),
+                if (widget.selected)
+                  Positioned.fill(
+                    key: ValueKey(('selected outline', widget.panel)),
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(t.px(14)),
+                          border: Border.all(color: t.palette.code, width: t.px(3)),
+                        ),
                       ),
                     ),
                   ),
-                ),
-              _edge((left: true, top: false, right: false, bottom: false), SystemMouseCursors.resizeLeftRight, left: 0, top: c, bottom: c, width: e),
-              _edge(
-                (left: false, top: false, right: true, bottom: false),
-                SystemMouseCursors.resizeLeftRight,
-                right: 0,
-                top: c,
-                bottom: c,
-                width: e,
-                child: widget.panel == MainPanel.memory && GuideControls.targets(context, 'resize panel')
-                    ? const GuideHighlight(child: SizedBox.expand())
-                    : null,
-              ),
-              _edge((left: false, top: true, right: false, bottom: false), SystemMouseCursors.resizeUpDown, top: 0, left: c, right: c, height: e),
-              _edge((left: false, top: false, right: false, bottom: true), SystemMouseCursors.resizeUpDown, bottom: 0, left: c, right: c, height: e),
-              _edge(
-                (left: true, top: true, right: false, bottom: false),
-                SystemMouseCursors.resizeUpLeftDownRight,
-                left: 0,
-                top: 0,
-                width: c,
-                height: c,
-              ),
-              _edge(
-                (left: false, top: false, right: true, bottom: true),
-                SystemMouseCursors.resizeUpLeftDownRight,
-                right: 0,
-                bottom: 0,
-                width: c,
-                height: c,
-              ),
-              _edge(
-                (left: false, top: true, right: true, bottom: false),
-                SystemMouseCursors.resizeUpRightDownLeft,
-                right: 0,
-                top: 0,
-                width: c,
-                height: c,
-              ),
-              _edge(
-                (left: true, top: false, right: false, bottom: true),
-                SystemMouseCursors.resizeUpRightDownLeft,
-                left: 0,
-                bottom: 0,
-                width: c,
-                height: c,
-              ),
-              if (widget.selected)
                 _edge(
-                  _move,
-                  SystemMouseCursors.move,
-                  top: 0,
-                  left: box.maxWidth * 0.35,
-                  right: box.maxWidth * 0.35,
-                  height: e,
-                  child: GuideControls.mark(context, 'move panel', DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.palette.code,
-                      borderRadius: BorderRadius.vertical(bottom: Radius.circular(e / 2)),
-                    ),
-                  )),
+                  (left: true, top: false, right: false, bottom: false),
+                  SystemMouseCursors.resizeLeftRight,
+                  left: 0,
+                  top: c,
+                  bottom: c,
+                  width: e,
                 ),
-            ],
+                _edge(
+                  (left: false, top: false, right: true, bottom: false),
+                  SystemMouseCursors.resizeLeftRight,
+                  right: 0,
+                  top: c,
+                  bottom: c,
+                  width: e,
+                  child: widget.panel == MainPanel.memory && GuideControls.targets(context, 'resize panel')
+                      ? const GuideHighlight(child: SizedBox.expand())
+                      : null,
+                ),
+                _edge(
+                  (left: false, top: true, right: false, bottom: false),
+                  SystemMouseCursors.resizeUpDown,
+                  top: 0,
+                  left: c,
+                  right: c,
+                  height: e,
+                ),
+                _edge(
+                  (left: false, top: false, right: false, bottom: true),
+                  SystemMouseCursors.resizeUpDown,
+                  bottom: 0,
+                  left: c,
+                  right: c,
+                  height: e,
+                ),
+                _edge(
+                  (left: true, top: true, right: false, bottom: false),
+                  SystemMouseCursors.resizeUpLeftDownRight,
+                  left: 0,
+                  top: 0,
+                  width: c,
+                  height: c,
+                ),
+                _edge(
+                  (left: false, top: false, right: true, bottom: true),
+                  SystemMouseCursors.resizeUpLeftDownRight,
+                  right: 0,
+                  bottom: 0,
+                  width: c,
+                  height: c,
+                ),
+                _edge(
+                  (left: false, top: true, right: true, bottom: false),
+                  SystemMouseCursors.resizeUpRightDownLeft,
+                  right: 0,
+                  top: 0,
+                  width: c,
+                  height: c,
+                ),
+                _edge(
+                  (left: true, top: false, right: false, bottom: true),
+                  SystemMouseCursors.resizeUpRightDownLeft,
+                  left: 0,
+                  bottom: 0,
+                  width: c,
+                  height: c,
+                ),
+                if (widget.selected)
+                  _edge(
+                    _move,
+                    SystemMouseCursors.move,
+                    top: 0,
+                    left: box.maxWidth * 0.35,
+                    right: box.maxWidth * 0.35,
+                    height: e,
+                    child: GuideControls.mark(
+                      context,
+                      'move panel',
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: t.palette.code,
+                          borderRadius: BorderRadius.vertical(bottom: Radius.circular(e / 2)),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ));
+        );
       },
     );
   }
@@ -575,7 +608,10 @@ final class _Handle extends StatelessWidget {
             ),
             _button(context, 'A+', zoom >= PanelArranger.maxZoom - 0.001 ? null : () => step(0.1), tip: 'Bigger text in this panel'),
           ],
-          if (onHide != null) ...[SizedBox(width: t.px(6)), _button(context, 'Hide', onHide, tip: 'Hide this panel (Settings → Panels brings it back)')],
+          if (onHide != null) ...[
+            SizedBox(width: t.px(6)),
+            _button(context, 'Hide', onHide, tip: 'Hide this panel (Settings → Panels brings it back)'),
+          ],
         ],
       ),
     );

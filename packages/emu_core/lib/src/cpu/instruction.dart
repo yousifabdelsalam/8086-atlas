@@ -5,9 +5,9 @@ enum Mnemonic {
   aaa, aad, aam, aas, adc, add, and, call, callFar, cbw, clc, cld, cli, cmc,
   cmp, cmps, cwd, daa, das, dec, div, esc, hlt, idiv, imul, in_, inc, int_,
   into, iret, jcc, jcxz, jmp, jmpFar, lahf, lds, lea, les, lods, loop, loope,
-  loopne, mov, movsx, movzx, movs, mul, neg, nop, not, or, out, pop, popf, push, pushf, rcl,
+  loopne, mov, movsx, movzx, movs, mul, neg, nop, not, or, out, pop, popa, popf, push, pusha, pushf, rcl,
   rcr, ret, retf, rol, ror, sahf, salc, sar, sbb, scas, setmo, shl, shr, stc,
-  std, sti, stos, sub, test, wait, xchg, xlat, xor, setcc,
+  std, sti, stos, sub, test, wait, xadd, xchg, xlat, xor, setcc,
 
   /// Opcode with no defined 8086 behaviour that we treat as a no-op.
   undefined;
@@ -291,8 +291,11 @@ final class DecodedInstruction {
       Mnemonic.scas ||
       Mnemonic.lods ||
       Mnemonic.stos =>
-        '${mnemonic.text}${width == 8 ? 'B' : 'W'}',
+        '${mnemonic.text}${switch (width) { 8 => 'B', 32 => 'D', _ => 'W' }}',
       Mnemonic.retf => 'RETF',
+      Mnemonic.cbw when width == 16 => 'CWDE',
+      Mnemonic.cwd when width == 32 => 'CDQ',
+      Mnemonic.pushf || Mnemonic.popf || Mnemonic.pusha || Mnemonic.popa when width == 32 => '${mnemonic.text}D',
       _ => mnemonic.text,
     };
     return rep == null ? base : '${rep!.text} $base';

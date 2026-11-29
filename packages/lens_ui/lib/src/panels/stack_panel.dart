@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../anchors/lens_anchor.dart';
 import '../model/lens_snapshot.dart';
+import '../perf/paint_cache.dart';
 import '../theme/lens_theme.dart';
 import '../widgets/common.dart';
 
@@ -238,20 +239,22 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
                 ),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: AnimatedBuilder(
-                      animation: Listenable.merge([_scroll, _slide]),
-                      builder: (context, _) => CustomPaint(
-                        painter: _RailPainter(
-                          scroll: _scroll.hasClients ? _scroll.offset : 0,
-                          rowHeight: rowHeight,
-                          markerRow: _markerRow,
-                          liveRows: words == 0 ? 0 : spIndex + 1,
-                          x: gutter * 0.5,
-                          color: p.stack,
-                          onColor: p.panel,
-                          track: p.border,
-                          scale: t.scale,
-                          label: 'SP',
+                    child: RepaintBoundary(
+                      child: AnimatedBuilder(
+                        animation: Listenable.merge([_scroll, _slide]),
+                        builder: (context, _) => CustomPaint(
+                          painter: _RailPainter(
+                            scroll: _scroll.hasClients ? _scroll.offset : 0,
+                            rowHeight: rowHeight,
+                            markerRow: _markerRow,
+                            liveRows: words == 0 ? 0 : spIndex + 1,
+                            x: gutter * 0.5,
+                            color: p.stack,
+                            onColor: p.panel,
+                            track: p.border,
+                            scale: t.scale,
+                            label: 'SP',
+                          ),
                         ),
                       ),
                     ),
@@ -463,19 +466,10 @@ final class _RailPainter extends CustomPainter {
       }
     }
     // SP marker: a pill with a nose pointing at the row.
-    final text = TextPainter(
-      text: TextSpan(
-        text: label,
-        style: TextStyle(
-          fontFamily: LensFonts.mono,
-          package: LensFonts.package,
-          fontSize: 14 * scale,
-          fontWeight: FontWeight.w700,
-          color: onColor,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    final text = TextCache.of(
+      label,
+      TextStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: 14 * scale, fontWeight: FontWeight.w700, color: onColor),
+    );
     final w = text.width + 14 * scale;
     final h = math.min(rowHeight - 8 * scale, 24 * scale);
     final pill = Rect.fromCenter(center: Offset(x - 2 * scale, y), width: w, height: h);

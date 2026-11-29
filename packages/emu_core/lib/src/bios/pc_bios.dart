@@ -23,7 +23,7 @@ final class PcBios implements InterruptServices {
   @override
   ServiceOutcome service(int vector, ServiceHost host) => switch (vector) {
         0x00 => _divideError(host),
-        0x03 => _done(0x03, null, 'int03.breakpoint'),
+        0x03 => _breakpoint(host),
         0x04 => _done(0x04, null, 'int04.overflow'),
         0x10 => _int10(host),
         0x15 => _int15(host),
@@ -70,6 +70,14 @@ final class PcBios implements InterruptServices {
       'Divide error (INT 0): division by zero or the result does not fit.',
     );
     return _done(0x00, null, 'int00.divide_error');
+  }
+
+  /// INT 3: the breakpoint. emu8086 stops the program here, and the
+  /// lecture programs use `INT 3h` as their last instruction, so the
+  /// machine stops too (Step continues nothing; Reset starts again).
+  ServiceOutcome _breakpoint(ServiceHost host) {
+    host.stop();
+    return _done(0x03, null, 'int03.breakpoint');
   }
 
   ServiceOutcome _terminate(

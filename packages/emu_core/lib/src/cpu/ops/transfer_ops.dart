@@ -55,10 +55,36 @@ mixin TransferOps on CpuCore {
 
   void execPop() => write(ins.operands[0], pop(StackReason.data, size: ins.width == 32 ? 4 : 2));
 
-  void execPushf() => push(flags, StackReason.flags);
+  /// PUSHA / PUSHAD (80186 / 80386): AX, CX, DX, BX, the SP from before
+  /// the instruction, BP, SI, DI.
+  void execPusha() {
+    final size = ins.width == 32 ? 4 : 2;
+    final wide = size == 4;
+    final spBefore = wide ? regs.get32(Reg16.sp) : regs.get16(Reg16.sp);
+    for (final r in const [Reg16.ax, Reg16.cx, Reg16.dx, Reg16.bx, Reg16.sp, Reg16.bp, Reg16.si, Reg16.di]) {
+      final value = r == Reg16.sp ? spBefore : (wide ? r32(r, RegRole.data) : r16(r));
+      push(value, StackReason.data, size: size);
+    }
+  }
+
+  /// POPA / POPAD: the reverse order; the saved SP is skipped.
+  void execPopa() {
+    final size = ins.width == 32 ? 4 : 2;
+    for (final r in const [Reg16.di, Reg16.si, Reg16.bp, Reg16.sp, Reg16.bx, Reg16.dx, Reg16.cx, Reg16.ax]) {
+      final value = pop(StackReason.data, size: size);
+      if (r == Reg16.sp) continue;
+      if (size == 4) {
+        w32(r, value);
+      } else {
+        w16(r, value);
+      }
+    }
+  }
+
+  void execPushf() => push(flags, StackReason.flags, size: ins.width == 32 ? 4 : 2);
 
   void execPopf() {
-    flags = pop(StackReason.flags);
+    flags = pop(StackReason.flags, size: ins.width == 32 ? 4 : 2) & 0xFFFF;
     rec.defineFlags(Flag.writable);
   }
 
@@ -70,11 +96,15 @@ mixin TransferOps on CpuCore {
     rec.defineFlags(Flag.sf | Flag.zf | Flag.af | Flag.pf | Flag.cf);
   }
 
-  void execCbw() =>
-      w16(Reg16.ax, Alu.signExtend(r8(Reg8.al), 8) & 0xFFFF);
+  /// CBW (AL → AX) or, with width 16, CWDE (AX → EAX).
+  void execCbw() => ins.width == 16
+      ? w32(Reg16.ax, Alu.signExtend(r16(Reg16.ax), 16) & 0xFFFFFFFF)
+      : w16(Reg16.ax, Alu.signExtend(r8(Reg8.al), 8) & 0xFFFF);
 
-  void execCwd() =>
-      w16(Reg16.dx, (r16(Reg16.ax) & 0x8000) != 0 ? 0xFFFF : 0);
+  /// CWD (AX → DX:AX) or, with width 32, CDQ (EAX → EDX:EAX).
+  void execCwd() => ins.width == 32
+      ? w32(Reg16.dx, (r32(Reg16.ax, RegRole.data) & 0x80000000) != 0 ? 0xFFFFFFFF : 0)
+      : w16(Reg16.dx, (r16(Reg16.ax) & 0x8000) != 0 ? 0xFFFF : 0);
 
   void execXlat() {
     final bx = r16(Reg16.bx, RegRole.address);
@@ -125,26 +155,33 @@ mixin TransferOps on CpuCore {
     int readSource() {
       final si = r16(Reg16.si, RegRole.address);
       final seg = sreg(srcVia);
-      return w == 8
-          ? rm8(seg, si, via: srcVia, purpose: AccessPurpose.string)
-          : rm16(seg, si, via: srcVia, purpose: AccessPurpose.string);
+      return switch (w) {
+        8 => rm8(seg, si, via: srcVia, purpose: AccessPurpose.string),
+        32 => rm32(seg, si, via: srcVia, purpose: AccessPurpose.string),
+        _ => rm16(seg, si, via: srcVia, purpose: AccessPurpose.string),
+      };
     }
 
     int readDestination() {
       final di = r16(Reg16.di, RegRole.address);
       final es = sreg(SegReg.es);
-      return w == 8
-          ? rm8(es, di, via: SegReg.es, purpose: AccessPurpose.string)
-          : rm16(es, di, via: SegReg.es, purpose: AccessPurpose.string);
+      return switch (w) {
+        8 => rm8(es, di, via: SegReg.es, purpose: AccessPurpose.string),
+        32 => rm32(es, di, via: SegReg.es, purpose: AccessPurpose.string),
+        _ => rm16(es, di, via: SegReg.es, purpose: AccessPurpose.string),
+      };
     }
 
     void writeDestination(int value) {
       final di = r16(Reg16.di, RegRole.address);
       final es = sreg(SegReg.es);
-      if (w == 8) {
-        wm8(es, di, value, via: SegReg.es, purpose: AccessPurpose.string);
-      } else {
-        wm16(es, di, value, via: SegReg.es, purpose: AccessPurpose.string);
+      switch (w) {
+        case 8:
+          wm8(es, di, value, via: SegReg.es, purpose: AccessPurpose.string);
+        case 32:
+          wm32(es, di, value, via: SegReg.es, purpose: AccessPurpose.string);
+        default:
+          wm16(es, di, value, via: SegReg.es, purpose: AccessPurpose.string);
       }
     }
 
@@ -164,7 +201,11 @@ mixin TransferOps on CpuCore {
       );
     }
 
-    final acc = w == 8 ? const Reg8Operand(Reg8.al) : const Reg16Operand(Reg16.ax);
+    final Operand acc = switch (w) {
+      8 => const Reg8Operand(Reg8.al),
+      32 => const Reg16Operand(Reg16.ax, width: 32),
+      _ => const Reg16Operand(Reg16.ax),
+    };
     switch (ins.mnemonic) {
       case Mnemonic.movs:
         writeDestination(readSource());

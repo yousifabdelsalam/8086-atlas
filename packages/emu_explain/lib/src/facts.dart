@@ -13,6 +13,10 @@ enum Family {
   mulDiv,
   push,
   pop,
+
+  /// PUSHA / PUSHAD and POPA / POPAD: all eight general registers.
+  pushAll,
+  popAll,
   call,
   ret,
   branch,
@@ -103,7 +107,8 @@ final class Facts {
             Mnemonic.shl ||
             Mnemonic.shr ||
             Mnemonic.sar ||
-            Mnemonic.setmo:
+            Mnemonic.setmo ||
+            Mnemonic.xadd:
         return Family.alu;
       case Mnemonic.mul || Mnemonic.imul || Mnemonic.div || Mnemonic.idiv:
         return trace.flow?.kind == FlowKind.interrupt ? Family.interrupt : Family.mulDiv;
@@ -111,6 +116,10 @@ final class Facts {
         return Family.push;
       case Mnemonic.pop || Mnemonic.popf:
         return Family.pop;
+      case Mnemonic.pusha:
+        return Family.pushAll;
+      case Mnemonic.popa:
+        return Family.popAll;
       case Mnemonic.call || Mnemonic.callFar:
         return Family.call;
       case Mnemonic.ret || Mnemonic.retf:

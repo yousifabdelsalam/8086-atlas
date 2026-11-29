@@ -1,10 +1,12 @@
 import 'dart:math' as math;
+import 'dart:ui' show PathMetric;
 
 import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
 import 'package:flutter/widgets.dart';
 
 import '../model/lens_snapshot.dart';
+import '../perf/paint_cache.dart';
 import '../theme/lens_theme.dart';
 import 'chip_layout.dart';
 
@@ -203,10 +205,12 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
               clipBehavior: Clip.none,
               children: [
                 Positioned.fill(
-                  child: AnimatedBuilder(
-                    animation: _phase,
-                    builder: (context, _) => CustomPaint(
-                      painter: _BusPainter(step: step, phase: _phase.value, lite: lite, stackRowY: receivingRow, palette: _c),
+                  child: RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: _phase,
+                      builder: (context, _) => CustomPaint(
+                        painter: _BusPainter(step: step, phase: _phase.value, lite: lite, stackRowY: receivingRow, palette: _c),
+                      ),
                     ),
                   ),
                 ),
@@ -252,10 +256,12 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                 _decoder(step),
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: AnimatedBuilder(
-                      animation: _travel,
-                      builder: (context, _) => CustomPaint(
-                        painter: _ChipPainter(step: step, progress: _travel.value, stackRowY: receivingRow, palette: _c),
+                    child: RepaintBoundary(
+                      child: AnimatedBuilder(
+                        animation: _travel,
+                        builder: (context, _) => CustomPaint(
+                          painter: _ChipPainter(step: step, progress: _travel.value, stackRowY: receivingRow, palette: _c),
+                        ),
                       ),
                     ),
                   ),
@@ -959,6 +965,7 @@ final class _BusPainter extends CustomPainter {
 
   Path _route(PathFlow f) => routeFor(f, stackRowY);
 
+
   void _stream(Canvas canvas, Path path, Color color, {required double width}) {
     if (!lite) {
       for (final (w, a) in const [(2.4, 0.07), (1.7, 0.13)]) {
@@ -984,24 +991,45 @@ final class _BusPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = width
       ..color = color;
-    const segment = 56.0;
-    for (final metric in path.computeMetrics()) {
-      final offset = lite ? 0.0 : phase * segment;
-      for (var d = -segment + offset; d < metric.length; d += segment) {
+    canvas.drawPath(_segments(path, lite ? 0 : (phase * _segment).floor() % _segment.toInt()), bright);
+  }
+
+  static const _segment = 56.0;
+
+  /// The bright segments of a stream at a 1-pixel phase step, cut once and
+  /// reused on every later cycle (56 phases per route): a frame then draws
+  /// one ready path instead of measuring and cutting the route again.
+  static final PaintMemo<(Path, int), Path> _segmentCache = PaintMemo(56 * 24);
+
+  static Path _segments(Path route, int phase) => _segmentCache.get((route, phase), () {
+    final out = Path();
+    for (final metric in route.computeMetrics()) {
+      for (var d = -_segment + phase; d < metric.length; d += _segment) {
         final a = math.max(0.0, d);
-        final b = math.min(metric.length, d + segment / 2);
-        if (b > a) canvas.drawPath(metric.extractPath(a, b), bright);
+        final b = math.min(metric.length, d + _segment / 2);
+        if (b > a) out.addPath(metric.extractPath(a, b), Offset.zero);
       }
     }
-  }
+    return out;
+  });
 
   @override
   bool shouldRepaint(_BusPainter old) =>
       old.phase != phase || !identical(old.step, step) || old.lite != lite || old.stackRowY != stackRowY || old.palette != palette;
 }
 
-/// The route a flow takes on the diagram.
-Path routeFor(PathFlow f, double? stackRowY) => switch (f.kind) {
+/// The route a flow takes on the diagram. Routes are built once per
+/// (from, to, kind, stack row) and shared, so caches keyed by the route
+/// (stream segments, chip positions) keep working from frame to frame.
+Path routeFor(PathFlow f, double? stackRowY) =>
+    _routes.get((f.from, f.to, f.kind, stackRowY), () => _buildRoute(f, stackRowY));
+
+final PaintMemo<(DataNode, DataNode, StreamKind, double?), Path> _routes = PaintMemo(64);
+final PaintMemo<Path, PathMetric?> _routeMetrics = PaintMemo(64);
+
+PathMetric? _metricOf(Path route) => _routeMetrics.get(route, () => route.computeMetrics().firstOrNull);
+
+Path _buildRoute(PathFlow f, double? stackRowY) => switch (f.kind) {
   StreamKind.feed => ChipLayout.feedRoute(f.from),
   StreamKind.address => ChipLayout.addressRoute(),
   StreamKind.data => ChipLayout.dataRoute(
@@ -1030,7 +1058,7 @@ final class _ChipPainter extends CustomPainter {
     final t = Curves.easeInOutCubic.transform(progress);
     for (final f in s.flows) {
       if (f.kind == StreamKind.feed) continue;
-      final metric = routeFor(f, stackRowY).computeMetrics().firstOrNull;
+      final metric = _metricOf(routeFor(f, stackRowY));
       if (metric == null) continue;
       final stop = ChipLayout.chipStop(f, metric.length, stackRowY);
       final onPath = metric.getTangentForOffset(stop * t)?.position;
@@ -1049,19 +1077,16 @@ final class _ChipPainter extends CustomPainter {
             ..strokeWidth = 3,
         )
         ..drawCircle(onPath, 7, Paint()..color = color);
-      final text = TextPainter(
-        text: TextSpan(
-          text: f.value,
-          style: TextStyle(
-            fontFamily: LensFonts.mono,
-            package: LensFonts.package,
-            fontSize: 34,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFF054F31),
-          ),
+      final text = TextCache.of(
+        f.value,
+        const TextStyle(
+          fontFamily: LensFonts.mono,
+          package: LensFonts.package,
+          fontSize: 34,
+          fontWeight: FontWeight.w700,
+          color: Color(0xFF054F31),
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      );
       final rect = Rect.fromCenter(center: pos, width: text.width + 32, height: 60);
       final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(12));
       canvas

@@ -147,9 +147,9 @@ final class _LensButtonState extends State<LensButton> {
     final p = t.palette;
     final enabled = widget.onPressed != null;
     final guideId = widget.guideId ?? widget.label;
-    final Color bg;
-    final Color fg;
-    final Color border;
+    Color bg;
+    Color fg;
+    Color border;
     if (widget.primary) {
       bg = p.code;
       fg = const Color(0xFFFFFFFF);
@@ -167,6 +167,13 @@ final class _LensButtonState extends State<LensButton> {
       fg = p.ink;
       border = p.border;
     }
+    if (!enabled) {
+      // Faded by colour, not with an Opacity layer: a layer per disabled
+      // button costs an offscreen pass on every frame on weak GPUs.
+      bg = bg.withValues(alpha: bg.a * 0.45);
+      fg = fg.withValues(alpha: fg.a * 0.45);
+      border = border.withValues(alpha: border.a * 0.45);
+    }
     final pad = widget.compact ? t.px(10) : t.px(16);
     final content = Row(
       mainAxisSize: MainAxisSize.min,
@@ -178,7 +185,7 @@ final class _LensButtonState extends State<LensButton> {
         ),
         if (widget.shortcut != null) ...[
           SizedBox(width: t.px(8)),
-          Text(widget.shortcut!, style: t.mono(14, color: fg.withValues(alpha: 0.75))),
+          Text(widget.shortcut!, style: t.mono(14, color: fg.withValues(alpha: fg.a * 0.75))),
         ],
       ],
     );
@@ -188,17 +195,14 @@ final class _LensButtonState extends State<LensButton> {
       onExit: (_) => setState(() => _hover = false),
       child: GestureDetector(
         onTap: enabled ? () => GuideControls.activate(context, guideId, widget.onPressed!) : null,
-        child: Opacity(
-          opacity: enabled ? 1 : 0.45,
-          child: Container(
-            padding: EdgeInsets.symmetric(horizontal: pad, vertical: t.px(widget.compact ? 6 : 10)),
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.circular(t.px(10)),
-              border: Border.all(color: border, width: t.border),
-            ),
-            child: content,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: pad, vertical: t.px(widget.compact ? 6 : 10)),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(t.px(10)),
+            border: Border.all(color: border, width: t.border),
           ),
+          child: content,
         ),
       ),
     );

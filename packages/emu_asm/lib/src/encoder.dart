@@ -95,7 +95,17 @@ final class Encoder {
     'MOVSB': [0xA4], 'MOVSW': [0xA5], 'CMPSB': [0xA6], 'CMPSW': [0xA7],
     'STOSB': [0xAA], 'STOSW': [0xAB], 'LODSB': [0xAC], 'LODSW': [0xAD],
     'SCASB': [0xAE], 'SCASW': [0xAF], 'XLATB': [0xD7], 'SALC': [0xD6],
+    // 80186 additions that emu8086 accepts in its 8086 mode.
+    'PUSHA': [0x60], 'POPA': [0x61],
   };
+  /// No-operand 80386 forms: the 0x66 operand-size prefix makes the
+  /// 16-bit instruction work on doublewords.
+  static const simple386 = {
+    'PUSHAD': [0x66, 0x60], 'POPAD': [0x66, 0x61], 'PUSHFD': [0x66, 0x9C], 'POPFD': [0x66, 0x9D],
+    'CWDE': [0x66, 0x98], 'CDQ': [0x66, 0x99], 'MOVSD': [0x66, 0xA5], 'CMPSD': [0x66, 0xA7],
+    'STOSD': [0x66, 0xAB], 'LODSD': [0x66, 0xAD], 'SCASD': [0x66, 0xAF],
+  };
+
   static const prefixes = {
     'REP': 0xF3, 'REPE': 0xF3, 'REPZ': 0xF3, 'REPNE': 0xF2, 'REPNZ': 0xF2, 'LOCK': 0xF0,
   };
@@ -103,7 +113,7 @@ final class Encoder {
   /// Every mnemonic the encoder accepts (for "did you mean" suggestions).
   static final Set<String> mnemonics = {
     ...aluOps, ...shiftOps.keys, ...unaryOps.keys, ...jcc.keys, ...loops.keys, ...setcc.keys,
-    ...simple.keys, ...prefixes.keys,
+    ...simple.keys, ...simple386.keys, ...prefixes.keys, 'XADD', 'PUSHW', 'PUSHD',
     'MOV', 'TEST', 'XCHG', 'LEA', 'LDS', 'LES', 'PUSH', 'POP', 'INC', 'DEC',
     'IN', 'OUT', 'INT', 'JMP', 'CALL', 'RET', 'RETN', 'RETF', 'AAM', 'AAD',
     'XLAT', 'MOVS', 'CMPS', 'STOS', 'LODS', 'SCAS', 'MOVSX', 'MOVZX',
@@ -113,10 +123,12 @@ final class Encoder {
     final w = _Writer(ctx);
     final m = mnemonic.toUpperCase();
     final aluIndex = aluOps.indexOf(m);
-    final usesDoubleword = m == 'LEA' ? ops.firstOrNull is RegOperand && _size(ops.first) == 4 : ops.any((o) => _size(o) == 4);
+    final usesDoubleword = m == 'LEA'
+        ? ops.firstOrNull is RegOperand && _size(ops.first) == 4
+        : ops.any((o) => _size(o) == 4 || (m == 'PUSH' && o is ImmOperandSpec && o.size == 4));
     if (usesDoubleword && ctx.is386) {
       if (aluIndex < 0 && !shiftOps.containsKey(m) && !unaryOps.containsKey(m) &&
-          !const {'MOV', 'MOVSX', 'MOVZX', 'TEST', 'XCHG', 'INC', 'DEC', 'LEA', 'PUSH', 'POP'}.contains(m)) {
+          !const {'MOV', 'MOVSX', 'MOVZX', 'TEST', 'XCHG', 'INC', 'DEC', 'LEA', 'PUSH', 'POP', 'XADD'}.contains(m)) {
         throw AsmError('asm.unsupported_386_form', '$m with a doubleword operand is outside the supported 80386 real-mode subset.');
       }
       w.bytes.add(0x66);
@@ -126,6 +138,10 @@ final class Encoder {
     } else if (simple.containsKey(m)) {
       _none(m, ops);
       w.bytes.addAll(simple[m]!);
+    } else if (simple386[m] case final bytes?) {
+      _none(m, ops);
+      _requires386(w, m);
+      w.bytes.addAll(bytes);
     } else if (shiftOps.containsKey(m)) {
       _shift(w, m, shiftOps[m]!, _two(m, ops));
     } else if (unaryOps.containsKey(m)) {
@@ -160,7 +176,25 @@ final class Encoder {
         case 'LEA' || 'LDS' || 'LES':
           _lea(w, m, _two(m, ops));
         case 'PUSH':
-          _push(w, _one(m, ops));
+          _push(w, _one(m, ops), dword: usesDoubleword);
+        case 'PUSHW' || 'PUSHD':
+          // MASM's explicit-size pushes of a number.
+          final op = _one(m, ops);
+          if (op is! ImmOperandSpec) throw AsmError('asm.operand_kind', '$m pushes a number.', column: op.column);
+          if (m == 'PUSHD') {
+            _requires386(w, m);
+            w.bytes.add(0x66);
+          }
+          _push(w, op, dword: m == 'PUSHD');
+        case 'XADD':
+          _requires386(w, m);
+          final (dst, src) = _two(m, ops);
+          if (src is! RegOperand || dst is ImmOperandSpec || dst is SegRegOperand) {
+            throw AsmError('asm.operand_kind', 'XADD needs a register or memory destination and a register source.',
+                hint: 'XADD AX, BX', column: src.column);
+          }
+          w.bytes.addAll([0x0F, src.width == 8 ? 0xC0 : 0xC1]);
+          w.modrm(src.code, dst);
         case 'POP':
           _pop(w, _one(m, ops));
         case 'INC' || 'DEC':
@@ -498,7 +532,7 @@ final class Encoder {
     w.modrm(dst.code, src);
   }
 
-  void _push(_Writer w, AsmOperand op) {
+  void _push(_Writer w, AsmOperand op, {bool dword = false}) {
     switch (op) {
       case RegOperand(:final r16?):
         w.bytes.add(0x50 + r16.index);
@@ -515,11 +549,21 @@ final class Encoder {
         }
         w.bytes.add(0xFF);
         w.modrm(6, op);
-      case ImmOperandSpec() || FarImmOperand():
-        throw AsmError('asm.push_immediate',
-            'The 8086 cannot PUSH a number directly (that came with the 80186).',
-            hint: 'MOV AX, ${op is ImmOperandSpec ? _immText(op) : 'value'} then PUSH AX',
-            column: op.column);
+      case ImmOperandSpec(:final value):
+        // PUSH immediate (80186+, accepted by emu8086): the short form
+        // pushes a sign-extended byte.
+        final short = w.ctx.choices.decide('push-imm8', () {
+          return value.known && !value.isSegmentBase && _fitsSigned8(value.number) ? 1 : 0;
+        });
+        if (short == 1) {
+          w.bytes.addAll([0x6A, value.number & 0xFF]);
+        } else {
+          w.bytes.add(0x68);
+          w.imm(value, dword ? 32 : 16);
+        }
+      case FarImmOperand():
+        throw AsmError('asm.push_immediate', 'PUSH cannot take a segment:offset pair.',
+            hint: 'Push the segment and the offset separately.', column: op.column);
     }
   }
 
@@ -588,7 +632,8 @@ final class Encoder {
       byCl = true;
     } else if (count is ImmOperandSpec && count.value.known && count.value.number == 1) {
       byCl = false;
-    } else if (w.ctx.is386 && count is ImmOperandSpec) {
+    } else if (count is ImmOperandSpec) {
+      // Count as a number (80186+; emu8086 accepts it in 8086 mode too).
       w.bytes.add(size == 1 ? 0xC0 : 0xC1);
       w.modrm(ext, dst);
       w.imm(count.value, 8);
@@ -718,7 +763,8 @@ final class Encoder {
     if (op is FarImmOperand) {
       w.bytes.add(call ? 0x9A : 0xEA);
       w.word(op.offset);
-      w.segmentWord(op.segment);
+      // A typed-in segment is absolute; only SEG / segment names relocate.
+      w.word(op.segment);
       return;
     }
     if (op is RegOperand) {

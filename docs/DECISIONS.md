@@ -57,3 +57,15 @@ Choices made where the brief was silent, ambiguous, or in conflict with real
 | D-051 | **Browser build for PCs that cannot run Lens86.exe.** Flutter cannot build 32-bit Windows programs and needs Windows 10, and the hall PC is 32-bit Windows 7 (Core 2 Duo, 2 GB). The same app is compiled for the web; everything platform-specific sits behind `AppPlatform` (io: files, isolate assembler, log file; web: localStorage, browser file dialog / downloads, assembler on the page). It is served from the USB stick by `serve.ps1`, a PowerShell 2.0 script (no install, no admin, loopback only) that never times out on a slow browser, and can start a portable browser from `browser\`. CanvasKit is bundled; no service worker; nothing is fetched from the network. | The only way to run this code base on that PC. Needs a 2022+ browser (Firefox ESR 115 or Chrome 109 on Windows 7); speed on the real machine is still to be measured. |
 | D-052 | **Trace retention 20 000 steps** in the app (undo data is kept for all steps). | Lighter on a 2 GB machine; explanations of very old steps are not needed. |
 | D-017 | **State hash** is two 32-bit FNV-1a digests over registers, all memory, port latches, keyboard index and status, computed with 32-bit-safe arithmetic. | Identical result on the Dart VM and in JavaScript. |
+
+## emu8086 compatibility over strict 8086 (1.7)
+
+emu8086 accepts 80186 forms (PUSHA/POPA, PUSH immediate, shifts by an immediate count) in plain 8086 programs, and the lectures use them, so the 8086 model decodes and assembles them too. 386 forms need the 386 model and use the 66h prefix. INT 3 stops the program (emu8086 behaviour) instead of calling a handler.
+
+## Painted memory grid, anchors by rectangle (1.7)
+
+The memory grid is one render object; each byte registers its rectangle with the anchor registry (`registerRect`) instead of owning a widget and a GlobalKey. A step no longer rebuilds and lays out several hundred widgets there.
+
+## Measure in release, not in widget tests (1.7)
+
+Widget-test timings (debug mode, JIT) blamed layout and build several times too much. `apps/lens_desktop/tool/bench_main.dart` measures the real thing: build it for Windows (writes %TEMP%\lens86_bench.json) or for the web and run it in headless Edge with extensions disabled (prints LENS86-BENCH to the console).

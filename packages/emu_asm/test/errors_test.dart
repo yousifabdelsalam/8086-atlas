@@ -53,14 +53,14 @@ void main() {
     expect(e.line, 2);
   });
 
-  test('shift by a number other than 1', () {
-    final e = errorOf('SHL AX, 3');
+  test('shift count must be 1, CL or a number', () {
+    final e = errorOf('SHL AX, BL');
     expect(e.code, 'asm.shift_count');
-    expect(e.hint, contains('MOV CL, 3'));
+    expect(e.hint, contains('CL'));
   });
 
-  test('PUSH immediate is 80186', () {
-    expect(errorOf('PUSH 5').code, 'asm.push_immediate');
+  test('PUSH works on words, not bytes', () {
+    expect(errorOf('PUSH AL').code, 'asm.push_byte');
   });
 
   test('byte overflow', () {

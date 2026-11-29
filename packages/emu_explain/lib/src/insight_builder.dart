@@ -71,6 +71,10 @@ final class InsightBuilder {
         return f.mnemonic == Mnemonic.pushf ? s('title.pushf') : s('title.push', {'src': op(0)});
       case Family.pop:
         return f.mnemonic == Mnemonic.popf ? s('title.popf') : s('title.pop', {'dst': op(0)});
+      case Family.pushAll:
+        return s('title.pusha', {'regs': f.width == 32 ? 'EAX, ECX, EDX, EBX, ESP, EBP, ESI, EDI' : 'AX, CX, DX, BX, SP, BP, SI, DI'});
+      case Family.popAll:
+        return s('title.popa');
       case Family.call:
         return s('title.call', {'target': _targetName()});
       case Family.ret:
@@ -111,7 +115,12 @@ final class InsightBuilder {
       case Family.flagOp:
         return s('title.flag.${f.mnemonic.name}');
       case Family.convert:
-        return s('title.convert.${f.mnemonic.name}');
+        final key = switch (f.mnemonic) {
+          Mnemonic.cbw when f.width == 16 => 'cwde',
+          Mnemonic.cwd when f.width == 32 => 'cdq',
+          _ => f.mnemonic.name,
+        };
+        return s('title.convert.$key');
       case Family.halt:
         return s('title.hlt');
       case Family.other:
@@ -175,7 +184,7 @@ final class InsightBuilder {
         _readLine();
         _mulDivLine();
         _registerLines();
-      case Family.push || Family.pop || Family.call || Family.ret || Family.iret:
+      case Family.push || Family.pop || Family.pushAll || Family.popAll || Family.call || Family.ret || Family.iret:
         _addressLines();
         _readLine();
         _stackLines();
@@ -291,7 +300,7 @@ final class InsightBuilder {
   }
 
   static const _symbols = {
-    Mnemonic.add: '+', Mnemonic.adc: '+', Mnemonic.inc: '+',
+    Mnemonic.add: '+', Mnemonic.adc: '+', Mnemonic.inc: '+', Mnemonic.xadd: '+',
     Mnemonic.sub: '−', Mnemonic.sbb: '−', Mnemonic.cmp: '−', Mnemonic.dec: '−',
     Mnemonic.neg: '−', Mnemonic.and: 'AND', Mnemonic.or: 'OR', Mnemonic.xor: 'XOR',
     Mnemonic.test: 'AND',

@@ -12,31 +12,53 @@ import 'package:flutter/widgets.dart';
 /// a grid shift and widgets swap ids within one frame, every id still ends up
 /// registered (and two widgets can never share a key).
 final class AnchorRegistry {
-  final Map<String, ({GlobalKey key, Object owner})> _entries = {};
+  final Map<String, ({GlobalKey? key, RenderBox? box, Rect? local, Object owner})> _entries = {};
 
-  void register(String id, Object owner, GlobalKey key) => _entries[id] = (key: key, owner: owner);
+  void register(String id, Object owner, GlobalKey key) => _entries[id] = (key: key, box: null, local: null, owner: owner);
+
+  /// Registers a region [local] of [box] (for painted grids that have no
+  /// widget per cell, such as the memory grid).
+  void registerRect(String id, Object owner, RenderBox box, Rect local) => _entries[id] = (key: null, box: box, local: local, owner: owner);
 
   void release(String id, Object owner) {
     if (identical(_entries[id]?.owner, owner)) _entries.remove(id);
   }
 
-  bool has(String id) => _entries[id]?.key.currentContext != null;
+  bool has(String id) {
+    final e = _entries[id];
+    if (e == null) return false;
+    return e.key != null ? e.key!.currentContext != null : e.box!.attached;
+  }
 
   Iterable<String> get ids => _entries.keys;
 
+  /// The box showing [id] and the part of it that is [id].
+  (RenderBox, Rect)? _locate(String id) {
+    final e = _entries[id];
+    if (e == null) return null;
+    final box = e.key != null ? e.key!.currentContext?.findRenderObject() : e.box;
+    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
+    return (box, e.local ?? Offset.zero & box.size);
+  }
+
+  static Rect _place(RenderBox box, Rect local, RenderBox? ancestor) =>
+      box.localToGlobal(local.topLeft, ancestor: ancestor) &
+      (local.size == box.size ? box.size : MatrixUtils.transformRect(box.getTransformTo(ancestor), local).size);
+
   /// Rectangle of [id] in [ancestor]'s coordinates, or null if not on screen.
   Rect? rectOf(String id, RenderBox ancestor) {
-    final box = _entries[id]?.key.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero, ancestor: ancestor) & box.size;
+    final found = _locate(id);
+    if (found == null) return null;
+    return _place(found.$1, found.$2, ancestor);
   }
 
   /// Rectangle of [id] in global (screen) coordinates. Use [visibleOnly]
   /// for a target whose scrollable content can extend past its viewports.
   Rect? globalRectOf(String id, {bool visibleOnly = false}) {
-    final box = _entries[id]?.key.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.attached || !box.hasSize) return null;
-    var bounds = box.localToGlobal(Offset.zero) & box.size;
+    final found = _locate(id);
+    if (found == null) return null;
+    final box = found.$1;
+    var bounds = _place(box, found.$2, null);
     if (!visibleOnly) return bounds;
 
     var viewport = RenderAbstractViewport.maybeOf(box.parent);

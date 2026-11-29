@@ -77,6 +77,12 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
         execPush();
       case Mnemonic.pop:
         execPop();
+      case Mnemonic.pusha:
+        execPusha();
+      case Mnemonic.popa:
+        execPopa();
+      case Mnemonic.xadd:
+        execXadd();
       case Mnemonic.pushf:
         execPushf();
       case Mnemonic.popf:

@@ -48,6 +48,9 @@ abstract interface class ServiceHost {
   /// Ends the program with [exitCode].
   void terminate(int exitCode);
 
+  /// Stops execution like HLT (INT 3, the breakpoint emu8086 stops at).
+  void stop();
+
   /// Stops the machine with a fatal error.
   void fault(String code, String message);
 

@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../anchors/lens_anchor.dart';
 import '../model/lens_snapshot.dart';
+import '../perf/paint_cache.dart';
 import '../theme/lens_theme.dart';
 
 /// Keep the usual oval padding, growing both axes only when a target's
@@ -164,7 +165,12 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
     _virtualUnit = null;
     _virtualAnchor = null;
     final anchor = widget.beats
-        .expand((b) => [b.focus, for (final f in b.flights) ...[f.from, f.to]])
+        .expand(
+          (b) => [
+            b.focus,
+            for (final f in b.flights) ...[f.from, f.to],
+          ],
+        )
         .where((id) => id == Anchors.alu || id.startsWith('port.'))
         .firstOrNull;
     if (anchor == null || _local(anchor) != null) return;
@@ -194,10 +200,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
 
     // Everything showing a value (register tiles, memory cells, code lines,
     // flags) should stay visible; the instruction's own values most of all.
-    final others = <Rect>[
-      for (final id in widget.registry.ids)
-        ?_local(id),
-    ];
+    final others = <Rect>[for (final id in widget.registry.ids) ?_local(id)];
     double cover(Rect r, List<Rect> list) {
       var area = 0.0;
       for (final o in list) {
@@ -314,29 +317,33 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
           children: [
             Positioned.fill(
               child: IgnorePointer(
-                child: AnimatedBuilder(
-                  animation: Listenable.merge([_hole, _flight]),
-                  builder: (context, _) {
-                    final hole = _currentHole();
-                    _shown = hole;
-                    return CustomPaint(
-                      painter: _StagePainter(
-                        hole: hole,
-                        flights: _flights(),
-                        progress: _flight.value,
-                        scale: t.scale,
-                        lite: t.liteMode,
-                        unit: _virtualUnit,
-                        unitActive:
-                            beat != null &&
-                            (beat.focus == unitAnchor || beat.flights.any((f) => f.from == unitAnchor || f.to == unitAnchor)),
-                        isAlu: isAlu,
-                        unitLabel: isAlu
-                            ? widget.instruction.split(' ').first
-                            : (unitAnchor == null ? '' : Fmt.w(int.parse(unitAnchor.substring('port.'.length)))),
-                      ),
-                    );
-                  },
+                // Own layer: repainting the light and the flights every frame
+                // must not repaint the panels underneath.
+                child: RepaintBoundary(
+                  child: AnimatedBuilder(
+                    animation: Listenable.merge([_hole, _flight]),
+                    builder: (context, _) {
+                      final hole = _currentHole();
+                      _shown = hole;
+                      return CustomPaint(
+                        painter: _StagePainter(
+                          hole: hole,
+                          flights: _flights(),
+                          progress: _flight.value,
+                          scale: t.scale,
+                          lite: t.liteMode,
+                          unit: _virtualUnit,
+                          unitActive:
+                              beat != null &&
+                              (beat.focus == unitAnchor || beat.flights.any((f) => f.from == unitAnchor || f.to == unitAnchor)),
+                          isAlu: isAlu,
+                          unitLabel: isAlu
+                              ? widget.instruction.split(' ').first
+                              : (unitAnchor == null ? '' : Fmt.w(int.parse(unitAnchor.substring('port.'.length)))),
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             ),
@@ -645,6 +652,9 @@ final class _StagePainter extends CustomPainter {
   static const _green = Color(0xFF6CE9A6);
   static const _cyan = Color(0xFF22CCEE);
 
+  /// Flight curves already cut into dashes, by their two ends and scale.
+  static final PaintMemo<(Offset, Offset, double), DashedCurve> _curves = PaintMemo(64);
+
   @override
   void paint(Canvas canvas, Size size) {
     final bounds = Offset.zero & size;
@@ -738,19 +748,10 @@ final class _StagePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round
           ..color = unitActive ? amber : const Color(0xFF667085),
       );
-    TextPainter label(String text, double size, Color color) => TextPainter(
-      text: TextSpan(
-        text: text,
-        style: TextStyle(
-          fontFamily: LensFonts.mono,
-          package: LensFonts.package,
-          fontSize: size * scale,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    TextPainter label(String text, double size, Color color) => TextCache.of(
+      text,
+      TextStyle(fontFamily: LensFonts.mono, package: LensFonts.package, fontSize: size * scale, fontWeight: FontWeight.w700, color: color),
+    );
     final title = label(isAlu ? 'ALU' : 'I/O PORT', isAlu ? 30 : 19, unitActive ? amber : const Color(0xFFD0D5DD));
     final op = label(unitLabel, 20, const Color(0xFF84ADFF));
     final y = isAlu ? r.top + r.height * 0.30 : r.center.dy - (title.height + op.height) / 2;
@@ -762,25 +763,26 @@ final class _StagePainter extends CustomPainter {
     final color = flight.kind == FlightKind.address ? _cyan : _green;
     final a = from.center;
     final b = to.center;
-    final lift = math.max(60.0, (b - a).distance * 0.35) * scale;
-    final path = Path()
-      ..moveTo(a.dx, a.dy)
-      ..cubicTo(a.dx, a.dy - lift, b.dx, b.dy + (b.dy > a.dy ? -lift : lift), b.dx, b.dy);
-    final metric = path.computeMetrics().firstOrNull;
+    // The curve and its dashes are built once per flight, not per frame.
+    final curve = _curves.get((a, b, scale), () {
+      final lift = math.max(60.0, (b - a).distance * 0.35) * scale;
+      final path = Path()
+        ..moveTo(a.dx, a.dy)
+        ..cubicTo(a.dx, a.dy - lift, b.dx, b.dy + (b.dy > a.dy ? -lift : lift), b.dx, b.dy);
+      return DashedCurve(path, dash: 10 * scale, gap: 10 * scale);
+    });
+    final metric = curve.metric;
     if (metric == null) return;
 
     // Phase 1 (first 30%): the dashed path draws itself. Phase 2: the chip
     // travels along it.
     final drawn = (progress / 0.3).clamp(0.0, 1.0);
-    final dash = 10 * scale;
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3 * scale
       ..color = color.withValues(alpha: 0.9)
       ..strokeCap = StrokeCap.round;
-    for (var d = 0.0; d < metric.length * drawn; d += dash * 2) {
-      canvas.drawPath(metric.extractPath(d, math.min(d + dash, metric.length * drawn)), paint);
-    }
+    curve.draw(canvas, paint, fraction: drawn);
     final travel = Curves.easeInOutCubic.transform(((progress - 0.3) / 0.7).clamp(0.0, 1.0));
     final tangent = metric.getTangentForOffset(metric.length * travel);
     if (tangent == null) return;
@@ -795,19 +797,16 @@ final class _StagePainter extends CustomPainter {
           ..color = color.withValues(alpha: 0.8 * (1 - k)),
       );
     }
-    final text = TextPainter(
-      text: TextSpan(
-        text: flight.value,
-        style: TextStyle(
-          fontFamily: LensFonts.mono,
-          package: LensFonts.package,
-          fontSize: (flight.value.length > 2 ? 24 : 30) * scale,
-          fontWeight: FontWeight.w700,
-          color: const Color(0xFF054F31),
-        ),
+    final text = TextCache.of(
+      flight.value,
+      TextStyle(
+        fontFamily: LensFonts.mono,
+        package: LensFonts.package,
+        fontSize: (flight.value.length > 2 ? 24 : 30) * scale,
+        fontWeight: FontWeight.w700,
+        color: const Color(0xFF054F31),
       ),
-      textDirection: TextDirection.ltr,
-    )..layout();
+    );
     final chip = Rect.fromCenter(center: tangent.position, width: math.max(64 * scale, text.width + 24 * scale), height: 56 * scale);
     final rrect = RRect.fromRectAndRadius(chip, Radius.circular(10 * scale));
     if (!lite) {
@@ -834,19 +833,16 @@ final class _StagePainter extends CustomPainter {
     text.paint(canvas, chip.center - Offset(text.width / 2, text.height / 2));
     final label = flight.label;
     if (label != null) {
-      final lp = TextPainter(
-        text: TextSpan(
-          text: label,
-          style: TextStyle(
-            fontFamily: LensFonts.mono,
-            package: LensFonts.package,
-            fontSize: 18 * scale,
-            fontWeight: FontWeight.w700,
-            color: const Color(0xFFFFFFFF),
-          ),
+      final lp = TextCache.of(
+        label,
+        TextStyle(
+          fontFamily: LensFonts.mono,
+          package: LensFonts.package,
+          fontSize: 18 * scale,
+          fontWeight: FontWeight.w700,
+          color: const Color(0xFFFFFFFF),
         ),
-        textDirection: TextDirection.ltr,
-      )..layout();
+      );
       // Alternate above / below so crossing chips never mix their labels.
       final y = labelBelow ? chip.bottom + 4 * scale : chip.top - lp.height - 4 * scale;
       final box = Rect.fromLTWH(chip.center.dx - lp.width / 2 - 6 * scale, y - 2 * scale, lp.width + 12 * scale, lp.height + 4 * scale);

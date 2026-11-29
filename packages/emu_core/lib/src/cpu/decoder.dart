@@ -237,6 +237,11 @@ final class _Decoding {
     if (op >= 0x80 && op <= 0x8F && _word == 16) {
       return _make(0x0F, Mnemonic.jcc, operands: [_rel16()], condition: op & 15);
     }
+    if (op == 0xC0 || op == 0xC1) {
+      final width = op == 0xC0 ? 8 : _word;
+      final m = ModRm(_u8());
+      return _make(0x0F, Mnemonic.xadd, operands: [_rm(m, width), _reg(m.reg, width)], width: width, modrm: m);
+    }
     if (op >= 0x90 && op <= 0x9F) {
       return _make(0x0F, Mnemonic.setcc, operands: [_rm(ModRm(_u8()), 8)], width: 8, condition: op & 15);
     }
@@ -255,7 +260,8 @@ final class _Decoding {
       op >= 0x40 && op <= 0x5F ||
       op >= 0x80 && op <= 0x8B || const {0x8D, 0x8F}.contains(op) ||
       op >= 0x90 && op <= 0x97 ||
-      const {0xA0, 0xA1, 0xA2, 0xA3, 0xA8, 0xA9, 0xC0, 0xC1, 0xC6, 0xC7, 0xD0, 0xD1, 0xD2, 0xD3, 0xF6, 0xF7, 0xFE, 0xFF}.contains(op) ||
+      const {0x98, 0x99, 0x9C, 0x9D, 0xA0, 0xA1, 0xA2, 0xA3, 0xA5, 0xA7, 0xA8, 0xA9, 0xAB, 0xAD, 0xAF}.contains(op) ||
+      const {0xC0, 0xC1, 0xC6, 0xC7, 0xD0, 0xD1, 0xD2, 0xD3, 0xF6, 0xF7, 0xFE, 0xFF}.contains(op) ||
       op >= 0xB0 && op <= 0xBF;
 
   // ----------------------------------------------------------------- opcodes
@@ -272,6 +278,19 @@ final class _Decoding {
 
   DecodedInstruction _decodeOpcode(int op) {
     if (_is386 && op == 0x0F) return _extended();
+    // 80186 additions that emu8086 also runs in its 8086 mode: PUSHA, POPA
+    // and PUSH immediate (shift by an immediate count is further down).
+    switch (op) {
+      case 0x60:
+        return _make(op, Mnemonic.pusha, width: _word);
+      case 0x61:
+        return _make(op, Mnemonic.popa, width: _word);
+      case 0x68:
+        return _make(op, Mnemonic.push, operands: [_imm(_word)], width: _word);
+      case 0x6A:
+        final v = _s8();
+        return _make(op, Mnemonic.push, operands: [ImmOperand(v & (_word == 32 ? 0xFFFFFFFF : 0xFFFF), _word)], width: _word);
+    }
     if (_is386 && (op >= 0x60 && op <= 0x6F || op == 0x82 || op == 0xC8 || op == 0xC9)) {
       return _make(op, Mnemonic.undefined);
     }
@@ -410,9 +429,10 @@ final class _Decoding {
       case 0x90:
         return _make(op, Mnemonic.nop);
       case 0x98:
-        return _make(op, Mnemonic.cbw, width: 8);
+        // CBW sign-extends AL (width 8); CWDE sign-extends AX (width 16).
+        return _make(op, Mnemonic.cbw, width: _word == 32 ? 16 : 8);
       case 0x99:
-        return _make(op, Mnemonic.cwd, width: 16);
+        return _make(op, Mnemonic.cwd, width: _word);
       case 0x9A:
         final offset = _u16();
         final segment = _u16();
@@ -421,9 +441,9 @@ final class _Decoding {
       case 0x9B:
         return _make(op, Mnemonic.wait);
       case 0x9C:
-        return _make(op, Mnemonic.pushf, width: 16);
+        return _make(op, Mnemonic.pushf, width: _word);
       case 0x9D:
-        return _make(op, Mnemonic.popf, width: 16);
+        return _make(op, Mnemonic.popf, width: _word);
       case 0x9E:
         return _make(op, Mnemonic.sahf, width: 8);
       case 0x9F:
@@ -437,30 +457,30 @@ final class _Decoding {
         return _make(op, Mnemonic.mov,
             operands: [_direct(width), _acc(width)], width: width);
       case 0xA4 || 0xA5:
-        return _make(op, Mnemonic.movs, width: op == 0xA4 ? 8 : 16);
+        return _make(op, Mnemonic.movs, width: op == 0xA4 ? 8 : _word);
       case 0xA6 || 0xA7:
-        return _make(op, Mnemonic.cmps, width: op == 0xA6 ? 8 : 16);
+        return _make(op, Mnemonic.cmps, width: op == 0xA6 ? 8 : _word);
       case 0xA8 || 0xA9:
         final width = op == 0xA8 ? 8 : _word;
         return _make(op, Mnemonic.test,
             operands: [_acc(width), _imm(width)], width: width);
       case 0xAA || 0xAB:
-        return _make(op, Mnemonic.stos, width: op == 0xAA ? 8 : 16);
+        return _make(op, Mnemonic.stos, width: op == 0xAA ? 8 : _word);
       case 0xAC || 0xAD:
-        return _make(op, Mnemonic.lods, width: op == 0xAC ? 8 : 16);
+        return _make(op, Mnemonic.lods, width: op == 0xAC ? 8 : _word);
       case 0xAE || 0xAF:
-        return _make(op, Mnemonic.scas, width: op == 0xAE ? 8 : 16);
-      case 0xC0 || 0xC1 when _is386:
+        return _make(op, Mnemonic.scas, width: op == 0xAE ? 8 : _word);
+      // Shift / rotate by an immediate count (80186+, accepted by emu8086).
+      case 0xC0 || 0xC1:
         final width = op == 0xC0 ? 8 : _word;
         final m = ModRm(_u8());
         final dst = _rm(m, width);
         final count = _imm(8);
         return _make(op, m.reg == 6 ? Mnemonic.undefined : _shiftOps[m.reg],
             operands: [dst, count], width: width, modrm: m);
-      case 0xC0 || 0xC2:
-        // C0 is an undocumented alias of C2 on the 8086.
+      case 0xC2:
         return _make(op, Mnemonic.ret, operands: [_imm(16)]);
-      case 0xC1 || 0xC3:
+      case 0xC3:
         return _make(op, Mnemonic.ret);
       case 0xC4:
         final m = ModRm(_u8());

@@ -58,6 +58,22 @@ mixin ArithmeticOps on CpuCore {
     if (mnemonic != Mnemonic.cmp) write(dst, r.result);
   }
 
+  /// XADD (80486): the destination gets the sum, the source gets the old
+  /// destination. Flags as for ADD.
+  void execXadd() {
+    final dst = ins.operands[0];
+    final src = ins.operands[1];
+    final w = ins.width;
+    final a = read(dst);
+    final b = read(src);
+    final r = Alu.add(a, b, 0, w, flags);
+    flags = r.flags;
+    rec.defineFlags(Flag.arithmetic);
+    rec.alu = AluOp(mnemonic: Mnemonic.xadd, width: w, a: a, b: b, result: r.result, carryBits: r.carryBits);
+    write(src, a);
+    write(dst, r.result);
+  }
+
   void execTest() {
     final w = ins.width;
     final a = read(ins.operands[0]);

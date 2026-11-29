@@ -221,6 +221,13 @@ abstract class CpuCore implements ServiceHost {
     ));
   }
 
+  /// Doubleword read / write at `segment:offset` (MOVSD, PUSHAD…).
+  int rm32(int segment, int offset, {SegReg? via, AccessPurpose? purpose}) =>
+      _mem32((segment: segment & 0xFFFF, offset: offset & 0xFFFF, via: via ?? SegReg.ds), purpose: purpose);
+
+  void wm32(int segment, int offset, int value, {SegReg? via, AccessPurpose? purpose}) =>
+      _mem32((segment: segment & 0xFFFF, offset: offset & 0xFFFF, via: via ?? SegReg.ds), write: value, purpose: purpose);
+
   // -------------------------------------------------------------- operands
 
   int _mem32(EffectiveAddress address, {int? write, AccessPurpose? purpose}) {
@@ -482,6 +489,9 @@ abstract class CpuCore implements ServiceHost {
   @override
   void terminate(int exitCode) =>
       rec.statusChange = MachineStatus.terminated(exitCode & 0xFF);
+
+  @override
+  void stop() => rec.statusChange = MachineStatus.halted;
 
   @override
   void fault(String code, String message) {

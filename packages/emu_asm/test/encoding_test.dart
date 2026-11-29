@@ -1,3 +1,5 @@
+import 'package:emu_asm/emu_asm.dart';
+import 'package:emu_core/emu_core.dart';
 import 'package:test/test.dart';
 
 import 'support/asm_harness.dart';
@@ -99,11 +101,63 @@ void main() {
     'JMP 0F000h:0FFF0h': [0xEA, 0xF0, 0xFF, 0x00, 0xF0],
     'CALL 1234h:5678h': [0x9A, 0x78, 0x56, 0x34, 0x12],
     'LOCK NOP': [0xF0, 0x90],
+    // 80186 additions that emu8086 accepts in its 8086 mode.
+    'PUSHA': [0x60],
+    'POPA': [0x61],
+    'PUSH 5': [0x6A, 0x05],
+    'PUSH -1': [0x6A, 0xFF],
+    'PUSH 1234h': [0x68, 0x34, 0x12],
+    'SHL AX, 3': [0xC1, 0xE0, 0x03],
+    'SAL BL, 2': [0xC0, 0xE3, 0x02],
+    'ROR WORD PTR [BP], 2': [0xC1, 0x4E, 0x00, 0x02],
+    'RCL BL, 6': [0xC0, 0xD3, 0x06],
+  };
+
+  const cases386 = {
+    'PUSHAD': [0x66, 0x60],
+    'POPAD': [0x66, 0x61],
+    'PUSHFD': [0x66, 0x9C],
+    'POPFD': [0x66, 0x9D],
+    'CWDE': [0x66, 0x98],
+    'CDQ': [0x66, 0x99],
+    'MOVSD': [0x66, 0xA5],
+    'REP MOVSD': [0xF3, 0x66, 0xA5],
+    'STOSD': [0x66, 0xAB],
+    'LODSD': [0x66, 0xAD],
+    'CMPSD': [0x66, 0xA7],
+    'SCASD': [0x66, 0xAF],
+    'XADD AX, BX': [0x0F, 0xC1, 0xD8],
+    'XADD BL, CL': [0x0F, 0xC0, 0xCB],
+    'XADD EAX, ECX': [0x66, 0x0F, 0xC1, 0xC8],
+    'PUSHD 4': [0x66, 0x6A, 0x04],
+    'PUSH DWORD 12345678h': [0x66, 0x68, 0x78, 0x56, 0x34, 0x12],
   };
 
   group('encodings', () {
     cases.forEach((line, expected) {
       test(line, () => expect(bytesOf(line), expected));
+    });
+  });
+
+  group('80386 / 80486 encodings', () {
+    cases386.forEach((line, expected) {
+      test(line, () {
+        final out = const Assembler(model: CpuModel.i80386).assemble(line);
+        expect(out.errors, isEmpty, reason: out.diagnostics.join('\n'));
+        expect(out.assembly!.image, expected);
+      });
+    });
+    test('the 32-bit forms need the 80386 setting', () {
+      for (final line in ['PUSHAD', 'MOVSD', 'XADD AX, BX', 'CWDE']) {
+        expect(const Assembler().assemble(line).errors.single.code, 'asm.requires_386', reason: line);
+      }
+    });
+  });
+
+  group('COM far references', () {
+    test('a far jump to an own label gets the COM load segment 0700h', () {
+      final image = assembleOk('ORG 100h\nJMP FAR PTR there\nthere: HLT').image;
+      expect(image.sublist(0, 5), [0xEA, 0x05, 0x01, 0x00, 0x07]);
     });
   });
 

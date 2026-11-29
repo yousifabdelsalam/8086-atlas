@@ -759,13 +759,6 @@ final class _Run implements ExprContext {
     final encoded = _encoder.encode(upper, operands, ctx);
     if (_mode == _Mode.emit) _lastInstruction = (upper, sl);
     if (encoded.needsLongJcc) needLong.add(index);
-    if (_settings.format == ProgramFormat.com &&
-        _mode == _Mode.emit &&
-        encoded.relocations.isNotEmpty) {
-      _warn(sl, 'asm.com_segment_value',
-          'A COM program has no segment table; the segment value here is 0.',
-          hint: 'In a COM program all segments equal CS: use MOV AX, CS.');
-    }
     _emit(
       [...prefixBytes, ...encoded.bytes],
       kind: RegionKind.code,
@@ -910,6 +903,20 @@ final class _Run implements ExprContext {
           return null;
         }
         image = Uint8List(BootImage.size)..setRange(0, image.length, image);
+      }
+      if (format == ProgramFormat.com && _relocations.isNotEmpty) {
+        // A COM file has no relocation table. Like emu8086, the program is
+        // always loaded at 0700h:0100h, so a far JMP / CALL to one of its
+        // own labels (or SEG label) gets that segment.
+        image = Uint8List.fromList(image);
+        final segment = _settings.options.loadSegment ?? ComImage.defaultSegment;
+        for (final (_, off) in _relocations) {
+          final at = off - origin;
+          if (at < 0 || at + 1 >= image.length) continue;
+          final value = (image[at] | (image[at + 1] << 8)) + segment;
+          image[at] = value & 0xFF;
+          image[at + 1] = (value >> 8) & 0xFF;
+        }
       }
       return Assembly(
         format: format,

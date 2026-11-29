@@ -61,6 +61,10 @@ final class BeatBuilder {
         _push();
       case Family.pop:
         _pop();
+      case Family.pushAll:
+        _pushAll();
+      case Family.popAll:
+        _popAll();
       case Family.call:
         _call();
       case Family.ret:
@@ -400,11 +404,16 @@ final class BeatBuilder {
     final ops = f.decoded.operands;
     if (alu == null || ops.isEmpty) return;
     final dst = ops[0];
-    _beat(BeatKind.result, 'alu_result', f.anchorOf(dst), args: {
+    final xadd = f.mnemonic == Mnemonic.xadd && ops.length > 1;
+    _beat(BeatKind.result, xadd ? 'xadd_result' : 'alu_result', f.anchorOf(dst), args: {
       'dst': f.nameOf(dst),
       'value': Fmt.sized(alu.result, alu.width),
+      if (xadd) 'src': f.nameOf(ops[1]),
+      if (xadd) 'old': Fmt.sized(alu.a, alu.width),
     }, flights: [
       Flight(value: Fmt.sized(alu.result, alu.width).replaceAll('h', ''), from: Anchors.alu, to: f.anchorOf(dst)),
+      // XADD: the old destination goes into the source register.
+      if (xadd) Flight(value: Fmt.sized(alu.a, alu.width).replaceAll('h', ''), from: f.anchorOf(dst), to: f.anchorOf(ops[1])),
     ]);
   }
 
@@ -472,6 +481,61 @@ final class BeatBuilder {
     }, flights: [
       Flight(value: Fmt.sized(op.value, op.size * 8).replaceAll('h', ''), from: Anchors.stack(op.spBefore), to: to),
     ]);
+  }
+
+  /// The registers of PUSHA / POPA, in the order PUSHA stores them.
+  static const _allRegisters = [
+    CpuRegister.ax, CpuRegister.cx, CpuRegister.dx, CpuRegister.bx, //
+    CpuRegister.sp, CpuRegister.bp, CpuRegister.si, CpuRegister.di,
+  ];
+
+  /// PUSHA: SP moves down by 8 slots, then all eight registers fly to
+  /// their slots together (AX highest, DI at the new top).
+  void _pushAll() {
+    final ops = t.stack?.ops ?? const <StackOp>[];
+    if (ops.isEmpty) return;
+    final size = ops.first.size;
+    _beat(BeatKind.stack, 'sp_minus_all', Anchors.reg(CpuRegister.sp), args: {
+      'before': Fmt.w(ops.first.spBefore),
+      'after': Fmt.w(ops.last.spAfter),
+      'bytes': ops.length * size,
+    });
+    _beat(BeatKind.write, 'push_all', Anchors.pairStack, args: {
+      'count': ops.length,
+      'sp': Fmt.w(ops.first.spBefore),
+    }, flights: [
+      for (var i = 0; i < ops.length && i < _allRegisters.length; i++)
+        Flight(
+          value: Fmt.sized(ops[i].value, size * 8).replaceAll('h', ''),
+          from: Anchors.reg(_allRegisters[i]),
+          to: Anchors.stack(ops[i].spAfter),
+          label: _allRegisters[i].label,
+        ),
+    ]);
+  }
+
+  /// POPA: the words come back in reverse order; the saved SP is skipped,
+  /// then SP moves up by 8 slots.
+  void _popAll() {
+    final ops = t.stack?.ops ?? const <StackOp>[];
+    if (ops.isEmpty) return;
+    final size = ops.first.size;
+    final reversed = _allRegisters.reversed.toList();
+    _beat(BeatKind.read, 'pop_all', Anchors.pairStack, args: {'count': ops.length}, flights: [
+      for (var i = 0; i < ops.length && i < reversed.length; i++)
+        if (reversed[i] != CpuRegister.sp)
+          Flight(
+            value: Fmt.sized(ops[i].value, size * 8).replaceAll('h', ''),
+            from: Anchors.stack(ops[i].spBefore),
+            to: Anchors.reg(reversed[i]),
+            label: reversed[i].label,
+          ),
+    ]);
+    _beat(BeatKind.stack, 'sp_plus_all', Anchors.reg(CpuRegister.sp), args: {
+      'before': Fmt.w(ops.first.spBefore),
+      'after': Fmt.w(ops.last.spAfter),
+      'bytes': ops.length * size,
+    });
   }
 
   // ---------------------------------------------------------------- control
