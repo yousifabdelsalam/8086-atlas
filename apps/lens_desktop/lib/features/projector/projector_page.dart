@@ -562,7 +562,11 @@ final class _ProjectorPageState extends State<ProjectorPage> {
           onSelected: _loadExample,
           itemBuilder: (context) => [
             for (final name in s.workspace.exampleNames)
-              if (!name.startsWith('386_') || s.settings.settings.cpuModel == CpuModel.i80386)
+              if (switch (name.split('_').first) {
+                '386' => s.settings.settings.cpuModel == CpuModel.i80386,
+                'x64' => s.settings.settings.cpuModel == CpuModel.x64,
+                _ => true,
+              })
                 PopupMenuItem(
                   value: name,
                   child: GuideControls.targets(context, 'example:$name')
@@ -615,6 +619,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
                 data: t.copyWith(scale: t.scale * s.settings.settings.codeZoom, codeWeight: s.settings.settings.editorFontWeight.weight),
                 child: CodeEditor(
                   is386: s.settings.settings.cpuModel == CpuModel.i80386,
+                  is64: s.settings.settings.cpuModel == CpuModel.x64,
                   text: s.workspace.document.text,
                   revision: s.workspace.revision,
                   diagnostics: s.workspace.diagnostics,

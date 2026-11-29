@@ -106,7 +106,9 @@ final class _PracticeAppearance extends StatelessWidget {
             children: [
               const Expanded(flex: 2, child: _AppearanceTab()),
               const SizedBox(width: 12),
-              Expanded(child: SizedBox(height: box.maxHeight.clamp(0, 285), child: preview)),
+              Expanded(
+                child: SizedBox(height: box.maxHeight.clamp(0, 285), child: preview),
+              ),
             ],
           );
         }
@@ -182,245 +184,261 @@ final class _AppearanceTab extends StatelessWidget {
           ),
         );
         final rows = [
-            row(
-              'Processor',
-              'Changing processor reassembles the current source and starts at step zero. The 80386 lesson mode provides 32-bit integer instructions in real mode.',
-              LensSegmented<CpuModel>(
-                values: CpuModel.values,
-                selected: s.cpuModel,
-                label: (model) => model == CpuModel.i8086 ? '8086' : '80386 (real mode subset)',
-                onChanged: (model) => controller.update((settings) => settings.copyWith(cpuModel: model)),
-              ),
+          row(
+            'Processor',
+            'Changing processor reassembles the current source and starts at step zero. The 80386 lesson mode provides 32-bit integer instructions in real mode. x86-64 runs a flat 64-bit program (ORG 100h) with RAX…R15, as a Core i9 does in 64-bit mode.',
+            LensSegmented<CpuModel>(
+              values: CpuModel.values,
+              selected: s.cpuModel,
+              label: (model) => switch (model) {
+                CpuModel.i8086 => '8086',
+                CpuModel.i80386 => '80386 (real mode subset)',
+                CpuModel.x64 => 'x86-64 · Core i9 (64-bit)',
+              },
+              onChanged: (model) => controller.update((settings) => settings.copyWith(cpuModel: model)),
             ),
-            row(
-              'Panels',
-              'Click an unlocked panel to select it. Drag its blue grip to move it or its edges to resize it. '
-                  'The controls below the panels can move, zoom, or hide the selection.',
-              Wrap(
-                spacing: t.px(8),
-                runSpacing: t.px(8),
-                children: [
-                  for (final panel in MainPanel.values)
-                    LensButton(
-                      label: '${s.shows(panel) ? '✓' : '○'}  ${panel.label}',
-                      guideId: 'visibility:${panel.label}',
-                      compact: true,
-                      selected: s.shows(panel),
-                      onPressed: () => controller.update((x) => x.toggle(panel)),
-                    ),
+          ),
+          row(
+            'Panels',
+            'Click an unlocked panel to select it. Drag its blue grip to move it or its edges to resize it. '
+                'The controls below the panels can move, zoom, or hide the selection.',
+            Wrap(
+              spacing: t.px(8),
+              runSpacing: t.px(8),
+              children: [
+                for (final panel in MainPanel.values)
                   LensButton(
-                    label: 'Show all',
+                    label: '${s.shows(panel) ? '✓' : '○'}  ${panel.label}',
+                    guideId: 'visibility:${panel.label}',
                     compact: true,
-                    onPressed: s.hiddenPanels.isEmpty ? null : () => controller.update((x) => x.showAll()),
+                    selected: s.shows(panel),
+                    onPressed: () => controller.update((x) => x.toggle(panel)),
                   ),
-                ],
-              ),
+                LensButton(
+                  label: 'Show all',
+                  compact: true,
+                  onPressed: s.hiddenPanels.isEmpty ? null : () => controller.update((x) => x.showAll()),
+                ),
+              ],
             ),
-            row(
-              'Panel layout',
-              'Arrange now resets the grid. Auto-arrange updates the grid when panels are shown or hidden. '
-                  'Use Ctrl+Z or Ctrl+Shift+Z in the projector view to undo or redo layout edits before locking.',
-              Wrap(
-                spacing: t.px(8),
-                runSpacing: t.px(8),
-                children: [
-                  LensButton(label: 'Arrange now', compact: true, onPressed: () => controller.update((x) => x.arranged())),
-                  LensButton(
-                    label: s.autoArrange ? 'Auto-arrange: on' : 'Auto-arrange: off',
-                    compact: true,
-                    selected: s.autoArrange,
-                    onPressed: () =>
-                        controller.update((x) => x.autoArrange ? x.copyWith(autoArrange: false) : x.arranged().copyWith(autoArrange: true)),
+          ),
+          row(
+            'Panel layout',
+            'Arrange now resets the grid. Auto-arrange updates the grid when panels are shown or hidden. '
+                'Use Ctrl+Z or Ctrl+Shift+Z in the projector view to undo or redo layout edits before locking.',
+            Wrap(
+              spacing: t.px(8),
+              runSpacing: t.px(8),
+              children: [
+                LensButton(label: 'Arrange now', compact: true, onPressed: () => controller.update((x) => x.arranged())),
+                LensButton(
+                  label: s.autoArrange ? 'Auto-arrange: on' : 'Auto-arrange: off',
+                  compact: true,
+                  selected: s.autoArrange,
+                  onPressed: () =>
+                      controller.update((x) => x.autoArrange ? x.copyWith(autoArrange: false) : x.arranged().copyWith(autoArrange: true)),
+                ),
+                LensButton(
+                  label: s.layoutLocked ? 'Unlock layout' : 'Lock layout',
+                  compact: true,
+                  selected: s.layoutLocked,
+                  onPressed: () => _toggleLayoutLock(context, controller),
+                ),
+              ],
+            ),
+          ),
+          row(
+            'Stage Mode card',
+            'The explanation card in Stage Mode. You can also resize it with its corner handle and hide it with H.',
+            Row(
+              children: [
+                LensButton(
+                  label: s.stageCardVisible ? 'Shown' : 'Hidden',
+                  compact: true,
+                  selected: s.stageCardVisible,
+                  onPressed: () => controller.update((x) => x.copyWith(stageCardVisible: !x.stageCardVisible)),
+                ),
+                SizedBox(width: t.px(16)),
+                LensButton(
+                  label: '−',
+                  guideId: 'card −',
+                  compact: true,
+                  onPressed: s.stageCardScale <= StageOverlay.minCardScale
+                      ? null
+                      : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale - 0.1)),
+                ),
+                SizedBox(width: t.px(12)),
+                Text('${(s.stageCardScale * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
+                SizedBox(width: t.px(12)),
+                LensButton(
+                  label: '+',
+                  guideId: 'card +',
+                  compact: true,
+                  onPressed: s.stageCardScale >= StageOverlay.maxCardScale
+                      ? null
+                      : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale + 0.1)),
+                ),
+              ],
+            ),
+          ),
+          row(
+            'Theme',
+            'Projector Light is tuned for washed-out projectors.',
+            LensSegmented<LensThemeKind>(
+              values: LensThemeKind.values,
+              selected: s.theme,
+              label: (k) => switch (k) {
+                LensThemeKind.projectorLight => 'Projector Light',
+                LensThemeKind.labDark => 'Lab Dark',
+                LensThemeKind.highContrast => 'High Contrast',
+              },
+              onChanged: controller.setTheme,
+            ),
+          ),
+          row(
+            'Text size',
+            'All panels together (Ctrl + / Ctrl − anywhere); a panel that no longer fits scrolls. Each panel also '
+                'has its own A− / A+ on its handle, and the code has one at the bottom of the source panel.',
+            Wrap(
+              spacing: t.px(12),
+              runSpacing: t.px(8),
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                LensButton(
+                  label: '−',
+                  guideId: 'zoom −',
+                  compact: true,
+                  onPressed: s.zoom <= AppSettings.minZoom ? null : () => controller.zoomBy(-0.1),
+                ),
+                Text('${(s.zoom * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
+                LensButton(
+                  label: '+',
+                  guideId: 'zoom +',
+                  compact: true,
+                  onPressed: s.zoom >= AppSettings.maxZoom ? null : () => controller.zoomBy(0.1),
+                ),
+                LensButton(
+                  label: 'Reset every panel',
+                  compact: true,
+                  onPressed: s.panelZoom.isEmpty && s.zoom == 1.0 && s.codeZoom == 1.0
+                      ? null
+                      : () => controller.update((x) => x.copyWith(zoom: 1.0, codeZoom: 1.0, panelZoom: const {})),
+                ),
+              ],
+            ),
+          ),
+          row(
+            'Editor font weight',
+            'Choose a stroke weight for the editor and assembled source listing.',
+            Wrap(
+              spacing: t.px(12),
+              runSpacing: t.px(8),
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                LensSegmented<EditorFontWeight>(
+                  values: EditorFontWeight.values,
+                  selected: s.editorFontWeight,
+                  label: (w) => w.label,
+                  guideId: (w) => 'editor font:${w.label}',
+                  onChanged: (w) => controller.update((x) => x.copyWith(editorFontWeight: w)),
+                ),
+                Text('MOV AX, 1234H', style: t.copyWith(codeWeight: s.editorFontWeight.weight).mono(22)),
+              ],
+            ),
+          ),
+          row(
+            'Text weight',
+            'Thicker text is easier to read from the back of the hall.',
+            LensSegmented<TextWeight>(
+              values: TextWeight.values,
+              selected: s.textWeight,
+              label: (w) => w.label,
+              onChanged: (w) => controller.update((x) => x.copyWith(textWeight: w)),
+            ),
+          ),
+          row(
+            'Text colour',
+            'Colour of normal text. Coloured labels (changed, address, stack) keep their own colours, because '
+                'each one has a meaning.',
+            Wrap(
+              spacing: t.px(8),
+              runSpacing: t.px(8),
+              children: [
+                for (final (name, argb) in _textColours(s.theme))
+                  _Swatch(
+                    name: name,
+                    colour: argb == null ? LensPalette.of(s.theme).ink : Color(argb),
+                    selected: s.textColor == argb,
+                    onTap: () => controller.update((x) => x.copyWith(textColor: argb)),
                   ),
-                  LensButton(
-                    label: s.layoutLocked ? 'Unlock layout' : 'Lock layout',
-                    compact: true,
-                    selected: s.layoutLocked,
-                    onPressed: () => _toggleLayoutLock(context, controller),
-                  ),
-                ],
-              ),
+              ],
             ),
-            row(
-              'Stage Mode card',
-              'The explanation card in Stage Mode. You can also resize it with its corner handle and hide it with H.',
-              Row(
-                children: [
-                  LensButton(
-                    label: s.stageCardVisible ? 'Shown' : 'Hidden',
-                    compact: true,
-                    selected: s.stageCardVisible,
-                    onPressed: () => controller.update((x) => x.copyWith(stageCardVisible: !x.stageCardVisible)),
-                  ),
-                  SizedBox(width: t.px(16)),
-                  LensButton(
-                    label: '−',
-                    guideId: 'card −',
-                    compact: true,
-                    onPressed: s.stageCardScale <= StageOverlay.minCardScale
-                        ? null
-                        : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale - 0.1)),
-                  ),
-                  SizedBox(width: t.px(12)),
-                  Text('${(s.stageCardScale * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
-                  SizedBox(width: t.px(12)),
-                  LensButton(
-                    label: '+',
-                    guideId: 'card +',
-                    compact: true,
-                    onPressed: s.stageCardScale >= StageOverlay.maxCardScale
-                        ? null
-                        : () => controller.update((x) => x.copyWith(stageCardScale: x.stageCardScale + 0.1)),
-                  ),
-                ],
-              ),
+          ),
+          row(
+            'Stack and screen',
+            'When the program prints: stay on the stack (a dot marks the Screen tab) or switch to the screen.',
+            LensSegmented<bool>(
+              values: const [false, true],
+              selected: s.autoScreen,
+              label: (v) => v ? 'Switch to the screen' : 'Stay on the stack',
+              onChanged: (v) => controller.update((x) => x.copyWith(autoScreen: v)),
             ),
-            row(
-              'Theme',
-              'Projector Light is tuned for washed-out projectors.',
-              LensSegmented<LensThemeKind>(
-                values: LensThemeKind.values,
-                selected: s.theme,
-                label: (k) => switch (k) {
-                  LensThemeKind.projectorLight => 'Projector Light',
-                  LensThemeKind.labDark => 'Lab Dark',
-                  LensThemeKind.highContrast => 'High Contrast',
-                },
-                onChanged: controller.setTheme,
-              ),
+          ),
+          row(
+            'Stage Mode motion',
+            'Full: every beat with flights. Quick: Address and Result only. Off: no movement.',
+            LensSegmented<MotionLevel>(
+              values: MotionLevel.values,
+              selected: s.motion,
+              label: (m) => switch (m) {
+                MotionLevel.full => 'Full',
+                MotionLevel.quick => 'Quick',
+                MotionLevel.off => 'Off',
+              },
+              onChanged: (m) => controller.update((x) => x.copyWith(motion: m)),
             ),
-            row(
-              'Text size',
-              'All panels together (Ctrl + / Ctrl − anywhere); a panel that no longer fits scrolls. Each panel also '
-                  'has its own A− / A+ on its handle, and the code has one at the bottom of the source panel.',
-              Wrap(
-                spacing: t.px(12),
-                runSpacing: t.px(8),
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  LensButton(label: '−', guideId: 'zoom −', compact: true, onPressed: s.zoom <= AppSettings.minZoom ? null : () => controller.zoomBy(-0.1)),
-                  Text('${(s.zoom * 100).round()} %', style: t.mono(22, weight: FontWeight.w700)),
-                  LensButton(label: '+', guideId: 'zoom +', compact: true, onPressed: s.zoom >= AppSettings.maxZoom ? null : () => controller.zoomBy(0.1)),
-                  LensButton(
-                    label: 'Reset every panel',
-                    compact: true,
-                    onPressed: s.panelZoom.isEmpty && s.zoom == 1.0 && s.codeZoom == 1.0
-                        ? null
-                        : () => controller.update((x) => x.copyWith(zoom: 1.0, codeZoom: 1.0, panelZoom: const {})),
-                  ),
-                ],
-              ),
+          ),
+          row(
+            'Lite mode',
+            'For weak classroom GPUs. Auto switches on when frames take over 20 ms for 2 s.',
+            Row(
+              children: [
+                LensSegmented<LiteSetting>(
+                  values: LiteSetting.values,
+                  selected: s.lite,
+                  label: (l) => switch (l) {
+                    LiteSetting.auto => 'Auto',
+                    LiteSetting.on => 'On',
+                    LiteSetting.off => 'Off',
+                  },
+                  onChanged: (l) => controller.update((x) => x.copyWith(lite: l)),
+                ),
+                SizedBox(width: t.px(14)),
+                LensChip(
+                  controller.liteActive ? 'LITE ACTIVE' : 'FULL EFFECTS',
+                  color: controller.liteActive ? t.palette.addressText : t.palette.changed,
+                  background: controller.liteActive ? t.palette.addressTint : t.palette.changedTint,
+                ),
+              ],
             ),
-            row(
-              'Editor font weight',
-              'Choose a stroke weight for the editor and assembled source listing.',
-              Wrap(
-                spacing: t.px(12),
-                runSpacing: t.px(8),
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  LensSegmented<EditorFontWeight>(
-                    values: EditorFontWeight.values,
-                    selected: s.editorFontWeight,
-                    label: (w) => w.label,
-                    guideId: (w) => 'editor font:${w.label}',
-                    onChanged: (w) => controller.update((x) => x.copyWith(editorFontWeight: w)),
-                  ),
-                  Text('MOV AX, 1234H', style: t.copyWith(codeWeight: s.editorFontWeight.weight).mono(22)),
-                ],
-              ),
+          ),
+          row(
+            'Terminal level',
+            'What the diagnostics terminal shows when it opens.',
+            LensSegmented<LogLevel>(
+              values: LogLevel.values,
+              selected: s.terminalLevel,
+              label: (l) => l.name,
+              onChanged: (l) => controller.update((x) => x.copyWith(terminalLevel: l)),
             ),
-            row(
-              'Text weight',
-              'Thicker text is easier to read from the back of the hall.',
-              LensSegmented<TextWeight>(
-                values: TextWeight.values,
-                selected: s.textWeight,
-                label: (w) => w.label,
-                onChanged: (w) => controller.update((x) => x.copyWith(textWeight: w)),
-              ),
-            ),
-            row(
-              'Text colour',
-              'Colour of normal text. Coloured labels (changed, address, stack) keep their own colours, because '
-                  'each one has a meaning.',
-              Wrap(
-                spacing: t.px(8),
-                runSpacing: t.px(8),
-                children: [
-                  for (final (name, argb) in _textColours(s.theme))
-                    _Swatch(
-                      name: name,
-                      colour: argb == null ? LensPalette.of(s.theme).ink : Color(argb),
-                      selected: s.textColor == argb,
-                      onTap: () => controller.update((x) => x.copyWith(textColor: argb)),
-                    ),
-                ],
-              ),
-            ),
-            row(
-              'Stack and screen',
-              'When the program prints: stay on the stack (a dot marks the Screen tab) or switch to the screen.',
-              LensSegmented<bool>(
-                values: const [false, true],
-                selected: s.autoScreen,
-                label: (v) => v ? 'Switch to the screen' : 'Stay on the stack',
-                onChanged: (v) => controller.update((x) => x.copyWith(autoScreen: v)),
-              ),
-            ),
-            row(
-              'Stage Mode motion',
-              'Full: every beat with flights. Quick: Address and Result only. Off: no movement.',
-              LensSegmented<MotionLevel>(
-                values: MotionLevel.values,
-                selected: s.motion,
-                label: (m) => switch (m) {
-                  MotionLevel.full => 'Full',
-                  MotionLevel.quick => 'Quick',
-                  MotionLevel.off => 'Off',
-                },
-                onChanged: (m) => controller.update((x) => x.copyWith(motion: m)),
-              ),
-            ),
-            row(
-              'Lite mode',
-              'For weak classroom GPUs. Auto switches on when frames take over 20 ms for 2 s.',
-              Row(
-                children: [
-                  LensSegmented<LiteSetting>(
-                    values: LiteSetting.values,
-                    selected: s.lite,
-                    label: (l) => switch (l) {
-                      LiteSetting.auto => 'Auto',
-                      LiteSetting.on => 'On',
-                      LiteSetting.off => 'Off',
-                    },
-                    onChanged: (l) => controller.update((x) => x.copyWith(lite: l)),
-                  ),
-                  SizedBox(width: t.px(14)),
-                  LensChip(
-                    controller.liteActive ? 'LITE ACTIVE' : 'FULL EFFECTS',
-                    color: controller.liteActive ? t.palette.addressText : t.palette.changed,
-                    background: controller.liteActive ? t.palette.addressTint : t.palette.changedTint,
-                  ),
-                ],
-              ),
-            ),
-            row(
-              'Terminal level',
-              'What the diagnostics terminal shows when it opens.',
-              LensSegmented<LogLevel>(
-                values: LogLevel.values,
-                selected: s.terminalLevel,
-                label: (l) => l.name,
-                onChanged: (l) => controller.update((x) => x.copyWith(terminalLevel: l)),
-              ),
-            ),
+          ),
         ];
         // Mount every row in the practice session so an offscreen target
         // can scroll into view when its instruction becomes active.
         return GuideControls.active(context)
-            ? SingleChildScrollView(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows))
+            ? SingleChildScrollView(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows),
+              )
             : ListView(children: rows);
       },
     );

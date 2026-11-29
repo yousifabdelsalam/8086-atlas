@@ -13,20 +13,26 @@ sealed class AsmOperand {
 
   final int column;
 
-  /// Explicit size in bytes from `BYTE PTR` (1), `WORD PTR` (2), `DWORD PTR` (4).
+  /// Explicit size in bytes from `BYTE PTR` (1), `WORD PTR` (2), `DWORD PTR` (4),
+  /// `QWORD PTR` (8).
   final int? size;
   final Distance? distance;
 }
 
 final class RegOperand extends AsmOperand {
-  const RegOperand(super.column, {this.r8, this.r16, this.extended = false});
+  const RegOperand(super.column, {this.r8, this.r16, this.extended = false, this.quad = false});
   final Reg8? r8;
   final Reg16? r16;
 
   final bool extended;
-  int get width => r8 != null ? 8 : (extended ? 32 : 16);
-  int get code => r8?.index ?? r16!.index;
-  String get name => r8?.label ?? (extended ? r16!.extendedLabel : r16!.label);
+
+  /// A 64-bit register (RAX…R15).
+  final bool quad;
+  int get width => r8 != null ? 8 : (quad ? 64 : (extended ? 32 : 16));
+
+  /// The register number 0–15 used in ModRM / REX.
+  int get code => r8?.code ?? r16!.index;
+  String get name => r8?.label ?? r16!.labelFor(width);
   bool get isAccumulator => code == 0;
 }
 
@@ -93,12 +99,20 @@ abstract final class OperandParser {
     'AX': Reg16.ax, 'CX': Reg16.cx, 'DX': Reg16.dx, 'BX': Reg16.bx, //
     'SP': Reg16.sp, 'BP': Reg16.bp, 'SI': Reg16.si, 'DI': Reg16.di,
   };
-  static const segRegs = {
-    'ES': SegReg.es, 'CS': SegReg.cs, 'SS': SegReg.ss, 'DS': SegReg.ds,
+  static const segRegs = {'ES': SegReg.es, 'CS': SegReg.cs, 'SS': SegReg.ss, 'DS': SegReg.ds};
+
+  /// Every 64-bit-mode register name: RAX…R15, EAX…R15D, R8W…R15W,
+  /// SPL…DIL and R8B…R15B (R8L… too, as in Intel's manuals).
+  static final Map<String, RegOperand Function(int column)> x64Registers = {
+    for (final r in Reg16.values) r.quadLabel: (c) => RegOperand(c, r16: r, quad: true),
+    for (final r in Reg16.values) r.extendedLabel: (c) => RegOperand(c, r16: r, extended: true),
+    for (final r in Reg16.values.where((r) => r.isNew)) r.label: (c) => RegOperand(c, r16: r),
+    for (final r in Reg8.values.where((r) => r.needsRex)) r.label: (c) => RegOperand(c, r8: r),
+    for (final r in Reg8.values.where((r) => r.index >= Reg8.r8b.index)) r.label.replaceFirst('B', 'L'): (c) => RegOperand(c, r8: r),
   };
 
   static bool isRegisterName(String upper) =>
-      reg8.containsKey(upper) || reg16.containsKey(upper) || segRegs.containsKey(upper);
+      reg8.containsKey(upper) || reg16.containsKey(upper) || segRegs.containsKey(upper) || x64Registers.containsKey(upper);
 
   static AsmOperand parse(List<Token> input, ExprContext ctx, {CpuModel model = CpuModel.i8086}) {
     if (input.isEmpty) {
@@ -117,6 +131,8 @@ abstract final class OperandParser {
         'BYTE' => 1,
         'WORD' => 2,
         'DWORD' => 4,
+        'QWORD' when model.is64 => 8,
+        'QWORDPTR' when model.is64 && next != null && ctx.symbols[t.text] == null => 8,
         'BYTEPTR' when next != null && ctx.symbols[t.text] == null => 1,
         'WORDPTR' when next != null && ctx.symbols[t.text] == null => 2,
         'DWORDPTR' when next != null && ctx.symbols[t.text] == null => 4,
@@ -145,20 +161,16 @@ abstract final class OperandParser {
       break;
     }
     if (tokens.isEmpty) {
-      throw AsmError('asm.missing_operand', 'The operand after the size is missing.',
-          column: column);
+      throw AsmError('asm.missing_operand', 'The operand after the size is missing.', column: column);
     }
 
     // Segment override `ES:`.
     SegReg? override;
-    if (tokens.length >= 2 &&
-        segRegs.containsKey(tokens[0].upper) &&
-        tokens[1].isPunct(':')) {
+    if (tokens.length >= 2 && segRegs.containsKey(tokens[0].upper) && tokens[1].isPunct(':')) {
       override = segRegs[tokens[0].upper];
       tokens = tokens.sublist(2);
       if (tokens.isEmpty) {
-        throw AsmError('asm.missing_operand',
-            'An address is missing after ${override!.label}:.', column: column);
+        throw AsmError('asm.missing_operand', 'An address is missing after ${override!.label}:.', column: column);
       }
     }
 
@@ -167,6 +179,8 @@ abstract final class OperandParser {
       if (tokens.first.kind == TokenKind.identifier) {
         if (reg8.containsKey(upper)) return RegOperand(column, r8: reg8[upper]);
         if (reg16.containsKey(upper)) return RegOperand(column, r16: reg16[upper]);
+        final x64 = model.is64 ? x64Registers[upper] : null;
+        if (x64 != null) return x64(column);
         if (model == CpuModel.i80386 && upper.startsWith('E')) {
           final register = reg16[upper.substring(1)];
           if (register != null) return RegOperand(column, r16: register, extended: true);
@@ -182,20 +196,108 @@ abstract final class OperandParser {
       if (!memory) {
         return ImmOperandSpec(column, value, size: size, distance: distance);
       }
-      return MemOperandSpec(
-        column,
-        displacement: value,
-        hasDisplacement: true,
-        segmentOverride: override,
-        size: size,
-        distance: distance,
-      );
+      return MemOperandSpec(column, displacement: value, hasDisplacement: true, segmentOverride: override, size: size, distance: distance);
     }
+    if (model.is64) return _memory64(tokens, ctx, column, size, distance);
     return _memory(tokens, ctx, column, override, size, distance, model);
   }
 
-  static Reg16? _extendedRegister(Token token) => token.kind == TokenKind.identifier && token.upper.startsWith('E')
-      ? reg16[token.upper.substring(1)] : null;
+  /// `[base + index*scale + displacement]` with 64-bit (or 32-bit) registers.
+  static MemOperandSpec _memory64(List<Token> tokens, ExprContext ctx, int column, int? size, Distance? distance) {
+    final terms = <(int, List<Token>)>[];
+    var current = <Token>[];
+    var sign = 1;
+    var depth = 0;
+    void flush() {
+      if (current.isNotEmpty) terms.add((sign, current));
+      current = <Token>[];
+      sign = 1;
+    }
+
+    for (final t in tokens) {
+      if (t.isPunct('(')) depth++;
+      if (t.isPunct(')')) depth--;
+      if (depth == 0 && (t.isPunct('[') || t.isPunct(']'))) {
+        flush();
+        continue;
+      }
+      if (depth == 0 && (t.isPunct('+') || t.isPunct('-'))) {
+        if (current.isNotEmpty) {
+          flush();
+          sign = t.isPunct('-') ? -1 : 1;
+        } else if (t.isPunct('-')) {
+          sign = -sign;
+        }
+        continue;
+      }
+      current.add(t);
+    }
+    flush();
+
+    Reg16? base;
+    Reg16? index;
+    var scale = 1;
+    int? width;
+    final disp = <Token>[];
+    for (final (s, term) in terms) {
+      final first = term.first;
+      final reg = first.kind == TokenKind.identifier ? x64Registers[first.upper]?.call(first.column) : null;
+      final legacy = first.kind == TokenKind.identifier && (reg16.containsKey(first.upper) || reg8.containsKey(first.upper));
+      if (legacy || (reg != null && reg.width < 32)) {
+        throw AsmError(
+          'asm.x64_address',
+          '${first.upper} cannot form an address in 64-bit mode.',
+          hint: 'Use 64-bit registers: [RBX], [RSI+8], [RBX+RCX*8].',
+          column: first.column,
+        );
+      }
+      if (reg == null) {
+        if (disp.isNotEmpty || s < 0) disp.add(Token(TokenKind.punct, s < 0 ? '-' : '+', first.column));
+        disp.addAll(term);
+        continue;
+      }
+      if (width != null && width != reg.width) {
+        throw AsmError('asm.mixed_address_width', 'Use either 64-bit or 32-bit registers in one address.', column: first.column);
+      }
+      width = reg.width;
+      final factor = term.length == 1 ? 1 : (term.length == 3 && term[1].isPunct('*') ? int.tryParse(term[2].text) : null);
+      if (s < 0 || !const {1, 2, 4, 8}.contains(factor)) {
+        throw AsmError(
+          'asm.bad_scaled_index',
+          'An index register can be multiplied by 1, 2, 4 or 8 and cannot be subtracted.',
+          hint: '[RBX+RCX*8]',
+          column: first.column,
+        );
+      }
+      if (factor == 1 && base == null) {
+        base = reg.r16;
+      } else if (index == null && reg.r16 != Reg16.sp) {
+        index = reg.r16;
+        scale = factor!;
+      } else {
+        throw AsmError(
+          'asm.bad_address_registers',
+          'An address has at most one base and one index register; RSP can only be the base.',
+          column: first.column,
+        );
+      }
+    }
+    final value = disp.isEmpty ? const Value(0) : ExpressionParser.evaluate(disp, ctx);
+    return MemOperandSpec(
+      column,
+      base: base,
+      index: index,
+      addressWidth: width ?? 64,
+      indexScale: scale,
+      displacement: value,
+      hasDisplacement: disp.isNotEmpty,
+      size: size,
+      distance: distance,
+    );
+  }
+
+  static Reg16? _extendedRegister(Token token) =>
+      token.kind == TokenKind.identifier && token.upper.startsWith('E') ? reg16[token.upper.substring(1)] : null;
 
   static MemOperandSpec _memory(
     List<Token> tokens,
@@ -260,7 +362,11 @@ abstract final class OperandParser {
           index = register;
           indexScale = scale!;
         } else {
-          throw AsmError('asm.bad_address_registers', 'A 32-bit address can have one base and one index. ESP can only be the base.', column: term.first.column);
+          throw AsmError(
+            'asm.bad_address_registers',
+            'A 32-bit address can have one base and one index. ESP can only be the base.',
+            column: term.first.column,
+          );
         }
         continue;
       }
@@ -271,36 +377,46 @@ abstract final class OperandParser {
         final t = term[0];
         final r = reg16[t.upper];
         if (s < 0) {
-          throw AsmError('asm.bad_address_registers',
-              'A register cannot be subtracted inside [ ].',
-              hint: 'Only BX/BP + SI/DI + a number are allowed.', column: t.column);
+          throw AsmError(
+            'asm.bad_address_registers',
+            'A register cannot be subtracted inside [ ].',
+            hint: 'Only BX/BP + SI/DI + a number are allowed.',
+            column: t.column,
+          );
         }
         if (r == Reg16.bx || r == Reg16.bp) {
           if (base != null) {
-            throw AsmError('asm.bad_address_registers',
-                'Only one of BX or BP can be used in an address.',
-                hint: 'Use one base register (BX or BP) and one index register (SI or DI).',
-                column: t.column);
+            throw AsmError(
+              'asm.bad_address_registers',
+              'Only one of BX or BP can be used in an address.',
+              hint: 'Use one base register (BX or BP) and one index register (SI or DI).',
+              column: t.column,
+            );
           }
           base = r;
           continue;
         }
         if (r == Reg16.si || r == Reg16.di) {
           if (index != null) {
-            throw AsmError('asm.bad_address_registers',
-                'Only one of SI or DI can be used in an address.',
-                hint: 'Use one base register (BX or BP) and one index register (SI or DI).',
-                column: t.column);
+            throw AsmError(
+              'asm.bad_address_registers',
+              'Only one of SI or DI can be used in an address.',
+              hint: 'Use one base register (BX or BP) and one index register (SI or DI).',
+              column: t.column,
+            );
           }
           index = r;
           continue;
         }
-        throw AsmError('asm.bad_address_registers',
-            '${t.upper} cannot be used inside [ ] on the 8086.',
-            hint: 'Only BX, BP, SI and DI can form an address. '
-                'Copy ${t.upper} into BX first: MOV BX, ${t.upper}.',
-            column: t.column,
-            length: t.text.length);
+        throw AsmError(
+          'asm.bad_address_registers',
+          '${t.upper} cannot be used inside [ ] on the 8086.',
+          hint:
+              'Only BX, BP, SI and DI can form an address. '
+              'Copy ${t.upper} into BX first: MOV BX, ${t.upper}.',
+          column: t.column,
+          length: t.text.length,
+        );
       }
       if (disp.isNotEmpty || s < 0) {
         disp.add(Token(TokenKind.punct, s < 0 ? '-' : '+', term.first.column));

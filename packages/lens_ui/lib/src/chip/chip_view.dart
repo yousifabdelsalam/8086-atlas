@@ -214,14 +214,19 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     ),
                   ),
                 ),
-                _frame(ChipLayout.processor, widget.snapshot.is386 ? '80386 REAL MODE' : '8086 MICROPROCESSOR', legend: true),
+                _frame(
+                  ChipLayout.processor,
+                  widget.snapshot.is64 ? 'x86-64 · 64-BIT MODE' : (widget.snapshot.is386 ? '80386 REAL MODE' : '8086 MICROPROCESSOR'),
+                  legend: true,
+                ),
                 _frame(ChipLayout.memory, 'MEMORY'),
                 _control(step),
-                for (final n in const [
+                for (final n in [
                   DataNode.ax,
                   DataNode.bx,
                   DataNode.cx,
                   DataNode.dx,
+                  if (widget.snapshot.is64) DataNode.upper,
                   DataNode.sp,
                   DataNode.bp,
                   DataNode.si,
@@ -234,7 +239,9 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     target: targets.contains(n),
                     feed: feeds.contains(n),
                   ),
-                for (final n in const [DataNode.cs, DataNode.ds, DataNode.ss, DataNode.es, DataNode.ip])
+                // 64-bit mode uses no segments: only RIP is shown.
+                for (final n
+                    in widget.snapshot.is64 ? const [DataNode.ip] : const [DataNode.cs, DataNode.ds, DataNode.ss, DataNode.es, DataNode.ip])
                   _register(
                     n,
                     active: active.contains(n),
@@ -244,8 +251,13 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     small: true,
                   ),
                 _caption(const Offset(60, 170), 'GENERAL REGISTERS'),
-                _caption(const Offset(60, 604), 'SEGMENT REGISTERS & IP'),
-                _caption(const Offset(760, 344), widget.snapshot.is386 ? 'INTERNAL DATA BUS · 32 BIT' : 'INTERNAL DATA BUS · 16 BIT'),
+                _caption(const Offset(60, 604), widget.snapshot.is64 ? 'RIP · NO SEGMENTS IN 64-BIT MODE' : 'SEGMENT REGISTERS & IP'),
+                _caption(
+                  const Offset(760, 344),
+                  widget.snapshot.is64
+                      ? 'INTERNAL DATA BUS · 64 BIT'
+                      : (widget.snapshot.is386 ? 'INTERNAL DATA BUS · 32 BIT' : 'INTERNAL DATA BUS · 16 BIT'),
+                ),
                 _alu(active.contains(DataNode.alu)),
                 _flags(active.contains(DataNode.flags)),
                 _adder(step, active.contains(DataNode.adder)),
@@ -301,12 +313,23 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     return now > write || (now == write && _travel.value >= 0.97);
   }
 
+  /// Bytes per stack row: a word, or a quadword in 64-bit mode.
+  int get _unit => widget.snapshot.is64 ? 8 : 2;
+
+  int get _sp => widget.snapshot.is64 ? widget.snapshot.registers.get32(Reg16.sp) & 0x1FFFF : widget.snapshot.registers.get16(Reg16.sp);
+
   List<int> _stackOffsets() {
-    final sp = widget.snapshot.registers.get16(Reg16.sp);
-    final first = sp >= 2 ? sp - 2 : sp;
+    final unit = _unit;
+    final sp = _sp;
+    final first = sp >= unit ? sp - unit : sp;
     // emu8086 order: the highest address first, the stack growing down.
-    return [(first + 4) & 0xFFFF, (first + 2) & 0xFFFF, first];
+    return [(first + 2 * unit) & 0xFFFF, (first + unit) & 0xFFFF, first];
   }
+
+  /// The bytes of one stack row, low byte first.
+  static List<int> _rowBytes(MemoryView m, int ss, int off, int unit) => [
+    for (var i = 0; i < unit; i++) m.read8(physicalAddress(ss, off + i)),
+  ];
 
   // ------------------------------------------------------------ building
 
@@ -388,51 +411,75 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
       ChipLayout.control,
       child: Row(
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'CONTROL UNIT · INSTRUCTION DECODER',
-                style: _t(14, weight: FontWeight.w700, color: _c.muted, spacing: 0.8),
-              ),
-              Text.rich(
-                TextSpan(
+          // Long (64-bit) instructions and step labels shrink instead of
+          // pushing each other out of the box.
+          Expanded(
+            flex: 2,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'CONTROL UNIT · INSTRUCTION DECODER',
+                  style: _t(14, weight: FontWeight.w700, color: _c.muted, spacing: 0.8),
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: opcode,
+                          style: _m(24, color: _c.muted),
+                        ),
+                        TextSpan(
+                          text: plan?.instruction ?? 'press Step',
+                          style: _m(26, color: _c.instruction),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          if (plan != null)
+            Flexible(
+              flex: 3,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    TextSpan(
-                      text: opcode,
-                      style: _m(24, color: _c.muted),
-                    ),
-                    TextSpan(
-                      text: plan?.instruction ?? 'press Step',
-                      style: _m(26, color: _c.instruction),
-                    ),
+                    for (var i = 0; i < plan.steps.length; i++) ...[
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: i == widget.stepIndex ? _c.stepNowBg : _c.stepIdleBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: _c.border),
+                        ),
+                        child: Text(
+                          '${i + 1} · ${plan.steps[i].label}${i < widget.stepIndex ? ' · done' : (i == widget.stepIndex ? ' · now' : '')}',
+                          style: _t(
+                            15,
+                            weight: FontWeight.w600,
+                            color: i == widget.stepIndex ? _c.stepNowText : (i < widget.stepIndex ? _c.text : _c.muted),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
                   ],
                 ),
               ),
-            ],
-          ),
-          const Spacer(),
-          if (plan != null)
-            for (var i = 0; i < plan.steps.length; i++) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: i == widget.stepIndex ? _c.stepNowBg : _c.stepIdleBg,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: _c.border),
-                ),
-                child: Text(
-                  '${i + 1} · ${plan.steps[i].label}${i < widget.stepIndex ? ' · done' : (i == widget.stepIndex ? ' · now' : '')}',
-                  style: _t(
-                    15,
-                    weight: FontWeight.w600,
-                    color: i == widget.stepIndex ? _c.stepNowText : (i < widget.stepIndex ? _c.text : _c.muted),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
+            ),
         ],
       ),
     );
@@ -447,7 +494,17 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     DataNode.bp: 'base',
     DataNode.si: 'source',
     DataNode.di: 'dest',
+    DataNode.upper: 'R8–R15',
   };
+
+  /// The register the R8–R15 block stands for in this step (R8 when idle).
+  CpuRegister _upperRegister() {
+    final t = widget.snapshot.trace;
+    for (final r in [...?t?.regWrites.map((w) => w.register), ...?t?.regReads.map((r) => r.register)]) {
+      if (r.isNew) return r;
+    }
+    return CpuRegister.r8;
+  }
 
   int _value(DataNode n) {
     final r = widget.snapshot.registers;
@@ -472,10 +529,15 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
   Widget _register(DataNode n, {required bool active, required bool source, required bool target, required bool feed, bool small = false}) {
     final changed = widget.snapshot.changed;
-    final reg = CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
-    final was = changed[reg];
+    final reg = n == DataNode.upper
+        ? _upperRegister()
+        : CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
+    final x64 = widget.snapshot.is64;
+    final was = x64 ? null : changed[reg];
     final wide = widget.snapshot.hasExtendedValue(reg);
-    final value = wide ? Fmt.dword(widget.snapshot.registerValue(reg)) : Fmt.seg(_value(n));
+    final value = x64 && (reg.isGpr || reg == CpuRegister.ip)
+        ? Fmt.qword(reg == CpuRegister.ip ? BigInt.from(widget.snapshot.registers.ip) : widget.snapshot.value64(reg))
+        : (wide ? Fmt.dword(widget.snapshot.registerValue(reg)) : Fmt.seg(_value(n)));
     final border = feed ? _c.amber : (source || target || active ? _c.green : _c.border);
     final tag = source ? 'SOURCE' : (target ? 'RECEIVING' : (feed ? 'ADDRESS' : null));
     return _box(
@@ -500,12 +562,19 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                 ),
               const Spacer(),
               if (tag != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: BoxDecoration(color: border.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
-                  child: Text(
-                    small ? tag.substring(0, 3) : tag,
-                    style: _t(14, weight: FontWeight.w700, color: border),
+                // RSP / R10 names are longer: the tag shrinks instead of overflowing.
+                Flexible(
+                  flex: 4,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(color: border.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(5)),
+                      child: Text(
+                        small ? tag.substring(0, 3) : tag,
+                        style: _t(14, weight: FontWeight.w700, color: border),
+                      ),
+                    ),
                   ),
                 ),
             ],
@@ -613,20 +682,24 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'ADDRESS ADDER Σ · 20 BIT',
+            widget.snapshot.is64 ? 'ADDRESS · 64-BIT FLAT (NO SEGMENT ADDED)' : 'ADDRESS ADDER Σ · 20 BIT',
             style: _t(14, weight: FontWeight.w700, color: _c.cyan, spacing: 0.8),
           ),
           const Spacer(),
           if (parts == null)
             Text(
-              'segment × 10h + offset',
+              widget.snapshot.is64 ? 'base + index × scale + displacement' : 'segment × 10h + offset',
               style: _m(20, weight: FontWeight.w500, color: _c.muted),
             )
           else ...[
             FittedBox(
               child: Text(parts.take(parts.length - 1).join(' = '), style: _m(20, weight: FontWeight.w500)),
             ),
-            Text('= ${parts.last}', style: _m(26, color: _c.cyan).copyWith(height: 1.1)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text('= ${parts.last}', style: _m(26, color: _c.cyan).copyWith(height: 1.1)),
+            ),
           ],
         ],
       ),
@@ -687,7 +760,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
     final cs = t?.csBefore ?? widget.snapshot.registers.seg(SegReg.cs);
     final ip = t?.ipBefore ?? widget.snapshot.registers.ip;
     final phys = physicalAddress(cs, ip);
-    return _bytesRow('CODE · ${Fmt.segOff(cs, ip)}', phys, phys, t?.bytes.length ?? 1, const Color(0xFF1A56DB), false);
+    final where = widget.snapshot.is64 ? 'RIP ${Fmt.seg(ip)}h' : Fmt.segOff(cs, ip);
+    return _bytesRow('CODE · $where', phys, phys, t?.bytes.length ?? 1, const Color(0xFF1A56DB), false);
   }
 
   Widget _dataRow(PathStep? step) {
@@ -700,7 +774,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
       final v = widget.snapshot.program.variables.firstOrNull;
       if (v != null) {
         return _bytesRow(
-          'DATA · ${v.name} at ${Fmt.segOff(ds, v.offset)}',
+          'DATA · ${v.name} at ${widget.snapshot.is64 ? '${Fmt.seg(v.offset)}h' : Fmt.segOff(ds, v.offset)}',
           v.physical + 3,
           v.physical,
           v.length,
@@ -711,7 +785,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
       return _bytesRow('DATA · DS:0100', physicalAddress(ds, 0x103), -1, 0, _c.green, false);
     }
     return _bytesRow(
-      'DATA · ${name == null ? '' : '$name at '}${Fmt.segOff(access.segment, access.offset)}',
+      'DATA · ${name == null ? '' : '$name at '}${widget.snapshot.is64 ? '${Fmt.seg(access.offset)}h' : Fmt.segOff(access.segment, access.offset)}',
       access.physical,
       access.physical,
       access.size,
@@ -722,7 +796,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
   Widget _stack(PathStep? step, double? receivingY) {
     final ss = widget.snapshot.registers.seg(SegReg.ss);
-    final sp = widget.snapshot.registers.get16(Reg16.sp);
+    final sp = _sp;
+    final unit = _unit;
     final offsets = _stackOffsets();
     final flow = step?.flows.where((f) => f.to == DataNode.stack && f.kind == StreamKind.data).firstOrNull;
     final stackOp = widget.snapshot.trace?.stack?.ops.firstOrNull;
@@ -741,7 +816,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
           Builder(
             builder: (context) {
               final r = ChipLayout.stackRow(i);
-              final secondWord = stackOp?.size == 4 && offsets[i] == ((stackOp!.spAfter + 2) & 0xFFFF);
+              final secondWord = unit == 2 && stackOp?.size == 4 && offsets[i] == ((stackOp!.spAfter + 2) & 0xFFFF);
               final receiving = receivingY != null && (r.center.dy == receivingY || secondWord);
               final isSp = offsets[i] == sp;
               final value = widget.snapshot.memory.read16(ss, offsets[i]);
@@ -755,7 +830,7 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                     children: [
                       SizedBox(
                         width: 56,
-                        child: Text(isSp ? 'SP ▸' : '', style: _m(16, color: _c.amber)),
+                        child: Text(isSp ? (unit == 8 ? 'RSP▸' : 'SP ▸') : '', style: _m(16, color: _c.amber)),
                       ),
                       SizedBox(
                         width: 90,
@@ -771,6 +846,18 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                         animation: _travel,
                         builder: (context, _) {
                           final landed = !receiving || _writeLanded;
+                          if (unit == 8) {
+                            // 64-bit mode: eight bytes per row, low byte first.
+                            final bytes = _rowBytes(landed ? widget.snapshot.memory : before, ss, offsets[i], 8);
+                            return SizedBox(
+                              width: 300,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(Fmt.bytes(bytes), style: _m(20)),
+                              ),
+                            );
+                          }
                           final shown = landed ? value : before.read16(ss, offsets[i]);
                           return Text.rich(
                             TextSpan(
@@ -790,7 +877,12 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
                         child: Text(
                           receiving && flow != null
                               ? 'receiving ${flow.value}h'
-                              : (offsets[i] == 0xFFFE && value == 0 ? 'return to DOS' : ''),
+                              : (unit == 8
+                                    ? (offsets[i] == widget.snapshot.program.stackBottom &&
+                                              _rowBytes(widget.snapshot.memory, ss, offsets[i], 8).every((b) => b == 0)
+                                          ? 'return to 0'
+                                          : '')
+                                    : (offsets[i] == 0xFFFE && value == 0 ? 'return to DOS' : '')),
                           style: _t(15, color: receiving ? _c.green : _c.muted),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -965,7 +1057,6 @@ final class _BusPainter extends CustomPainter {
 
   Path _route(PathFlow f) => routeFor(f, stackRowY);
 
-
   void _stream(Canvas canvas, Path path, Color color, {required double width}) {
     if (!lite) {
       for (final (w, a) in const [(2.4, 0.07), (1.7, 0.13)]) {
@@ -1021,8 +1112,7 @@ final class _BusPainter extends CustomPainter {
 /// The route a flow takes on the diagram. Routes are built once per
 /// (from, to, kind, stack row) and shared, so caches keyed by the route
 /// (stream segments, chip positions) keep working from frame to frame.
-Path routeFor(PathFlow f, double? stackRowY) =>
-    _routes.get((f.from, f.to, f.kind, stackRowY), () => _buildRoute(f, stackRowY));
+Path routeFor(PathFlow f, double? stackRowY) => _routes.get((f.from, f.to, f.kind, stackRowY), () => _buildRoute(f, stackRowY));
 
 final PaintMemo<(DataNode, DataNode, StreamKind, double?), Path> _routes = PaintMemo(64);
 final PaintMemo<Path, PathMetric?> _routeMetrics = PaintMemo(64);

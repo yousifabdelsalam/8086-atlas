@@ -5,6 +5,7 @@ import 'package:emu_core/emu_core.dart';
 import 'assembly.dart';
 import 'diagnostic.dart';
 import 'encoder.dart';
+import 'encoder64.dart';
 import 'expression.dart';
 import 'lexer.dart';
 import 'mz_writer.dart';
@@ -50,21 +51,25 @@ final class Assembler {
         }
         return AsmOutput(diagnostics: diagnostics, assembly: assembly, listing: run.listing);
       }
-      diagnostics.add(const AsmDiagnostic(
-        severity: DiagnosticSeverity.error,
-        code: 'asm.no_convergence',
-        message: 'Jump sizes did not settle after several passes.',
-        line: 1,
-      ));
+      diagnostics.add(
+        const AsmDiagnostic(
+          severity: DiagnosticSeverity.error,
+          code: 'asm.no_convergence',
+          message: 'Jump sizes did not settle after several passes.',
+          line: 1,
+        ),
+      );
       return AsmOutput(diagnostics: diagnostics);
     } catch (error, stackTrace) {
-      diagnostics.add(AsmDiagnostic(
-        severity: DiagnosticSeverity.error,
-        code: 'asm.internal',
-        message: 'The assembler hit an internal error: $error',
-        hint: 'Please report this with your program. ${stackTrace.toString().split('\n').take(3).join(' | ')}',
-        line: 1,
-      ));
+      diagnostics.add(
+        AsmDiagnostic(
+          severity: DiagnosticSeverity.error,
+          code: 'asm.internal',
+          message: 'The assembler hit an internal error: $error',
+          hint: 'Please report this with your program. ${stackTrace.toString().split('\n').take(3).join(' | ')}',
+          line: 1,
+        ),
+      );
       return AsmOutput(diagnostics: diagnostics);
     }
   }
@@ -114,9 +119,7 @@ final class _Settings {
               } else if (key == 'load_offset') {
                 loadOffset = n;
               } else {
-                final reg = CpuRegister.values
-                    .where((r) => r.label.toLowerCase() == key)
-                    .firstOrNull;
+                final reg = CpuRegister.values.where((r) => r.label.toLowerCase() == key).firstOrNull;
                 if (reg != null) registers[reg] = n;
               }
             }
@@ -129,12 +132,7 @@ final class _Settings {
     }
     return _Settings(
       format ?? (segmented ? ProgramFormat.exe : ProgramFormat.com),
-      BuildOptions(
-        loadSegment: loadSegment,
-        loadOffset: loadOffset,
-        registers: registers,
-        devices: devices,
-      ),
+      BuildOptions(loadSegment: loadSegment, loadOffset: loadOffset, registers: registers, devices: devices),
     );
   }
 
@@ -147,8 +145,8 @@ enum _Mode { size, resolve, emit }
 
 final class _Run implements ExprContext {
   _Run(this._lines, this._settings, this._longJcc, this._previousLayout, this.model)
-      : _choices = List.generate(_lines.length, (_) => Choices()),
-        _sizes = List.filled(_lines.length, 0);
+    : _choices = List.generate(_lines.length, (_) => Choices()),
+      _sizes = List.filled(_lines.length, 0);
 
   static const flatSegment = 'CS';
 
@@ -160,6 +158,7 @@ final class _Run implements ExprContext {
   final List<int> _sizes;
   final CpuModel model;
   final Encoder _encoder = const Encoder();
+  final Encoder64 _encoder64 = const Encoder64();
 
   @override
   final SymbolTable symbols = SymbolTable();
@@ -257,15 +256,7 @@ final class _Run implements ExprContext {
           symbols.contains(name.text)) {
         return;
       }
-      symbols.put(AsmSymbol(
-        name: name.text,
-        kind: kind,
-        value: 0,
-        line: sl.line,
-        size: size,
-        far: far,
-        file: sl.file,
-      ));
+      symbols.put(AsmSymbol(name: name.text, kind: kind, value: 0, line: sl.line, size: size, far: far, file: sl.file));
     }
 
     for (final sl in _lines) {
@@ -282,15 +273,16 @@ final class _Run implements ExprContext {
           declare(t[0], SymbolKind.variable, sl, size: 2);
         case 'DD':
           declare(t[0], SymbolKind.variable, sl, size: 4);
+        case 'DQ':
+          declare(t[0], SymbolKind.variable, sl, size: 8);
         case 'EQU' || '=':
           declare(t[0], SymbolKind.constant, sl);
         case 'PROC':
           declare(t[0], SymbolKind.procedure, sl, far: t.skip(2).any((x) => x.isWord('FAR')));
         case 'LABEL':
           final type = t.length > 2 ? t[2].upper : 'NEAR';
-          final size = {'BYTE': 1, 'WORD': 2, 'DWORD': 4}[type];
-          declare(t[0], size == null ? SymbolKind.label : SymbolKind.variable, sl,
-              size: size ?? 0, far: type == 'FAR');
+          final size = {'BYTE': 1, 'WORD': 2, 'DWORD': 4, 'QWORD': 8}[type];
+          declare(t[0], size == null ? SymbolKind.label : SymbolKind.variable, sl, size: size ?? 0, far: type == 'FAR');
         case 'SEGMENT':
           declare(t[0], SymbolKind.segment, sl);
       }
@@ -360,32 +352,34 @@ final class _Run implements ExprContext {
     }
     if (_mode == _Mode.size) _sizes[index] = location - startLoc;
     if (_mode == _Mode.emit && (sl.tokens.isNotEmpty || sl.isFromMainSource)) {
-      listing.add(ListingLine(
-        line: sl.line,
-        file: sl.file,
-        macroName: sl.macroName,
-        source: sl.text,
-        segment: startSeg,
-        offset: _lineBytes.isEmpty && sl.tokens.isEmpty ? null : startLoc,
-        bytes: List.unmodifiable(_lineBytes),
-      ));
+      listing.add(
+        ListingLine(
+          line: sl.line,
+          file: sl.file,
+          macroName: sl.macroName,
+          source: sl.text,
+          segment: startSeg,
+          offset: _lineBytes.isEmpty && sl.tokens.isEmpty ? null : startLoc,
+          bytes: List.unmodifiable(_lineBytes),
+        ),
+      );
     }
   }
 
   void _report(SourceLine sl, AsmError e, {DiagnosticSeverity severity = DiagnosticSeverity.error}) {
     if (_mode != _Mode.emit) return;
-    diagnostics.add(AsmDiagnostic(
-      severity: severity,
-      code: e.code,
-      message: e.message,
-      hint: e.hint,
-      line: sl.isFromMainSource ? sl.line : sl.mainLine,
-      column: sl.file == null && sl.macroName == null ? (e.column ?? 1) : 1,
-      length: sl.file == null && sl.macroName == null ? (e.length ?? 0) : 0,
-      expandedFrom: sl.macroName != null
-          ? 'macro ${sl.macroName}'
-          : (sl.file != null ? '${sl.file} line ${sl.line}' : null),
-    ));
+    diagnostics.add(
+      AsmDiagnostic(
+        severity: severity,
+        code: e.code,
+        message: e.message,
+        hint: e.hint,
+        line: sl.isFromMainSource ? sl.line : sl.mainLine,
+        column: sl.file == null && sl.macroName == null ? (e.column ?? 1) : 1,
+        length: sl.file == null && sl.macroName == null ? (e.length ?? 0) : 0,
+        expandedFrom: sl.macroName != null ? 'macro ${sl.macroName}' : (sl.file != null ? '${sl.file} line ${sl.line}' : null),
+      ),
+    );
   }
 
   void _warn(SourceLine sl, String code, String message, {String? hint}) =>
@@ -396,10 +390,7 @@ final class _Run implements ExprContext {
     if (t.isEmpty || sl.text.trimLeft().startsWith('#')) return;
 
     // `label:`
-    if (t.length >= 2 &&
-        t[0].kind == TokenKind.identifier &&
-        t[1].isPunct(':') &&
-        !OperandParser.isRegisterName(t[0].upper)) {
+    if (t.length >= 2 && t[0].kind == TokenKind.identifier && t[1].isPunct(':') && !OperandParser.isRegisterName(t[0].upper)) {
       _define(t[0], SymbolKind.label, sl);
       t = t.sublist(2);
       if (t.isEmpty) return;
@@ -409,7 +400,7 @@ final class _Run implements ExprContext {
     final second = t.length > 1 ? t[1] : null;
     if (second != null && first.kind == TokenKind.identifier) {
       switch (second.upper) {
-        case 'DB' || 'DW' || 'DD':
+        case 'DB' || 'DW' || 'DD' || 'DQ':
           return _data(first, second.upper, t.sublist(2), sl);
         case 'EQU':
           return _equ(first, t.sublist(2), sl, redefinable: false);
@@ -428,18 +419,21 @@ final class _Run implements ExprContext {
     }
 
     switch (first.upper) {
-      case 'DB' || 'DW' || 'DD':
+      case 'DB' || 'DW' || 'DD' || 'DQ':
         return _data(null, first.upper, t.sublist(1), sl);
       case 'ORG':
         final v = _eval(t.sublist(1));
         if (!v.known) {
-          throw AsmError('asm.org_unknown', 'ORG needs a number known at this point.',
-              column: first.column);
+          throw AsmError('asm.org_unknown', 'ORG needs a number known at this point.', column: first.column);
         }
         _loc[_segment] = v.number & 0xFFFF;
         if (_settings.format == ProgramFormat.com && v.number != 0x100 && _mode == _Mode.emit) {
-          _warn(sl, 'asm.com_origin', 'COM programs are loaded at 100h; ORG ${hexText(v.number)} will make addresses wrong.',
-              hint: 'Use ORG 100h.');
+          _warn(
+            sl,
+            'asm.com_origin',
+            'COM programs are loaded at 100h; ORG ${hexText(v.number)} will make addresses wrong.',
+            hint: 'Use ORG 100h.',
+          );
         }
         return;
       case 'EVEN':
@@ -447,8 +441,19 @@ final class _Run implements ExprContext {
       case 'ALIGN':
         final v = _eval(t.sublist(1));
         return _align(v.known && v.number > 0 ? v.number : 1);
-      case '.MODEL' || '.8086' || '.186' || '.286' || 'ASSUME' || 'NAME' || 'TITLE' ||
-            'PAGE' || 'SUBTTL' || '.LIST' || '.XLIST' || 'PUBLIC' || '.RADIX':
+      case '.MODEL' ||
+          '.8086' ||
+          '.186' ||
+          '.286' ||
+          'ASSUME' ||
+          'NAME' ||
+          'TITLE' ||
+          'PAGE' ||
+          'SUBTTL' ||
+          '.LIST' ||
+          '.XLIST' ||
+          'PUBLIC' ||
+          '.RADIX':
         return;
       case '.CODE':
         if (!_settings.flat) _switchSegment('CODE');
@@ -485,19 +490,25 @@ final class _Run implements ExprContext {
 
   AsmSymbol _define(Token name, SymbolKind kind, SourceLine sl, {int size = 0, bool far = false}) {
     if (OperandParser.isRegisterName(name.upper) || Encoder.mnemonics.contains(name.upper)) {
-      throw AsmError('asm.reserved_name', "'${name.text}' is a reserved word and cannot be a name.",
-          hint: 'Pick another name, e.g. ${name.text.toLowerCase()}_1.',
-          column: name.column, length: name.text.length);
+      throw AsmError(
+        'asm.reserved_name',
+        "'${name.text}' is a reserved word and cannot be a name.",
+        hint: 'Pick another name, e.g. ${name.text.toLowerCase()}_1.',
+        column: name.column,
+        length: name.text.length,
+      );
     }
     final existing = symbols[name.text];
     if (existing != null && existing.definedInPass == symbols.pass) {
-      throw AsmError('asm.duplicate_symbol',
-          "'${name.text}' is already defined on line ${existing.line}.",
-          hint: 'Each label or variable name can be used once.',
-          column: name.column, length: name.text.length);
+      throw AsmError(
+        'asm.duplicate_symbol',
+        "'${name.text}' is already defined on line ${existing.line}.",
+        hint: 'Each label or variable name can be used once.',
+        column: name.column,
+        length: name.text.length,
+      );
     }
-    final symbol = existing ??
-        AsmSymbol(name: name.text, kind: kind, value: 0, line: sl.line, file: sl.file);
+    final symbol = existing ?? AsmSymbol(name: name.text, kind: kind, value: 0, line: sl.line, file: sl.file);
     symbol
       ..kind = kind
       ..value = location
@@ -513,13 +524,15 @@ final class _Run implements ExprContext {
   void _equ(Token name, List<Token> rest, SourceLine sl, {required bool redefinable}) {
     final existing = symbols[name.text];
     if (!redefinable && existing != null && existing.definedInPass == symbols.pass) {
-      throw AsmError('asm.duplicate_symbol', "'${name.text}' is already defined on line ${existing.line}.",
-          column: name.column);
+      throw AsmError('asm.duplicate_symbol', "'${name.text}' is already defined on line ${existing.line}.", column: name.column);
     }
     if (rest.length == 1 && rest.single.kind == TokenKind.string && rest.single.text.length > 2) {
-      throw AsmError('asm.text_equate', 'EQU with text is not supported.',
-          hint: "Define the text with DB instead: ${name.text} DB '${rest.single.text}'",
-          column: rest.single.column);
+      throw AsmError(
+        'asm.text_equate',
+        'EQU with text is not supported.',
+        hint: "Define the text with DB instead: ${name.text} DB '${rest.single.text}'",
+        column: rest.single.column,
+      );
     }
     final v = _eval(rest);
     final symbol = existing ?? AsmSymbol(name: name.text, kind: SymbolKind.constant, value: 0, line: sl.line);
@@ -550,11 +563,13 @@ final class _Run implements ExprContext {
 
   void _endp(Token name) {
     if (_procs.isEmpty || _procs.last.key != name.upper) {
-      throw AsmError('asm.endp_mismatch',
-          _procs.isEmpty
-              ? "ENDP for '${name.text}' without a matching PROC."
-              : "ENDP '${name.text}' does not match PROC '${_procs.last.name}'.",
-          column: name.column);
+      throw AsmError(
+        'asm.endp_mismatch',
+        _procs.isEmpty
+            ? "ENDP for '${name.text}' without a matching PROC."
+            : "ENDP '${name.text}' does not match PROC '${_procs.last.name}'.",
+        column: name.column,
+      );
     }
     _procs.removeLast();
   }
@@ -563,8 +578,7 @@ final class _Run implements ExprContext {
     if (_settings.flat) return;
     _segmentStack.add(_segment);
     _switchSegment(name.upper);
-    final s = symbols[name.text] ??
-        AsmSymbol(name: name.text, kind: SymbolKind.segment, value: 0, line: sl.line);
+    final s = symbols[name.text] ?? AsmSymbol(name: name.text, kind: SymbolKind.segment, value: 0, line: sl.line);
     s
       ..kind = SymbolKind.segment
       ..definedInPass = symbols.pass;
@@ -599,11 +613,10 @@ final class _Run implements ExprContext {
   // --------------------------------------------------------------------- data
 
   void _data(Token? name, String directive, List<Token> rest, SourceLine sl) {
-    final size = {'DB': 1, 'DW': 2, 'DD': 4}[directive]!;
+    final size = {'DB': 1, 'DW': 2, 'DD': 4, 'DQ': 8}[directive]!;
     final symbol = name == null ? null : _define(name, SymbolKind.variable, sl, size: size);
     if (rest.isEmpty) {
-      throw AsmError('asm.missing_value', '$directive needs at least one value.',
-          hint: 'Use ? for an uninitialised value: $directive ?');
+      throw AsmError('asm.missing_value', '$directive needs at least one value.', hint: 'Use ? for an uninitialised value: $directive ?');
     }
     final out = <int>[];
     final relocs = <int>[];
@@ -624,13 +637,11 @@ final class _Run implements ExprContext {
       final countValue = _eval(item.sublist(0, dup));
       if (!countValue.known) {
         if (_mode == _Mode.size) return 0;
-        throw AsmError('asm.dup_count', 'The DUP count must be a number defined earlier.',
-            column: item.first.column);
+        throw AsmError('asm.dup_count', 'The DUP count must be a number defined earlier.', column: item.first.column);
       }
       final open = dup + 1;
       if (open >= item.length || !item[open].isPunct('(') || !item.last.isPunct(')')) {
-        throw AsmError('asm.syntax', 'DUP needs its value in parentheses: 10 DUP(0).',
-            column: item[dup].column);
+        throw AsmError('asm.syntax', 'DUP needs its value in parentheses: 10 DUP(0).', column: item[dup].column);
       }
       final n = countValue.number;
       if (n < 0 || n > 0xFFFF) {
@@ -656,27 +667,40 @@ final class _Run implements ExprContext {
         return text.length;
       }
       if (text.length > 2) {
-        throw AsmError('asm.string_size', 'Text longer than 2 characters needs DB.',
-            hint: "msg DB '$text'", column: item.single.column);
+        throw AsmError('asm.string_size', 'Text longer than 2 characters needs DB.', hint: "msg DB '$text'", column: item.single.column);
       }
     }
     final v = _eval(item);
     switch (size) {
       case 1:
         if (v.known && (v.number < -128 || v.number > 0xFF)) {
-          throw AsmError('asm.value_too_large', '${v.number} does not fit in a byte (DB).',
-              hint: 'Use DW for values above 255.', column: item.first.column);
+          throw AsmError(
+            'asm.value_too_large',
+            '${v.number} does not fit in a byte (DB).',
+            hint: 'Use DW for values above 255.',
+            column: item.first.column,
+          );
         }
         out.add(v.number & 0xFF);
       case 2:
         if (v.known && (v.number < -32768 || v.number > 0xFFFF)) {
-          throw AsmError('asm.value_too_large', '${v.number} does not fit in a word (DW).',
-              hint: 'Use DD for bigger values.', column: item.first.column);
+          throw AsmError(
+            'asm.value_too_large',
+            '${v.number} does not fit in a word (DW).',
+            hint: 'Use DD for bigger values.',
+            column: item.first.column,
+          );
         }
         if (v.isSegmentBase) relocs.add(out.length);
         out
           ..add(v.number & 0xFF)
           ..add((v.number >> 8) & 0xFF);
+      case 8:
+        // DQ: 8 bytes, exact (a 64-bit literal keeps its BigInt value).
+        final q = v.value64;
+        for (var i = 0; i < 8; i++) {
+          out.add(((q >> (8 * i)) & BigInt.from(0xFF)).toInt());
+        }
       default:
         if (v.isAddress) {
           out
@@ -729,18 +753,15 @@ final class _Run implements ExprContext {
       return;
     }
     final mnemonic = t.first;
-    if (mnemonic.kind != TokenKind.identifier || !Encoder.mnemonics.contains(mnemonic.upper)) {
+    if (mnemonic.kind != TokenKind.identifier || !(model.is64 ? Encoder64.mnemonics : Encoder.mnemonics).contains(mnemonic.upper)) {
       throw _unknownMnemonic(mnemonic, t);
     }
     final operandTokens = _splitTopLevel(t.sublist(1)).where((p) => p.isNotEmpty).toList();
     if (t.length > 1 && operandTokens.length != _splitTopLevel(t.sublist(1)).length) {
-      throw AsmError('asm.missing_operand', 'An operand is missing (extra comma?).',
-          column: mnemonic.column);
+      throw AsmError('asm.missing_operand', 'An operand is missing (extra comma?).', column: mnemonic.column);
     }
     final upper = mnemonic.upper;
-    final operands = [
-      for (final o in operandTokens) _parseOperand(upper, o),
-    ];
+    final operands = [for (final o in operandTokens) _parseOperand(upper, o)];
     final texts = [
       for (final o in operandTokens)
         sl.text.substring(o.first.column - 1, (o.last.end - 1).clamp(o.first.column - 1, sl.text.length)).trim(),
@@ -756,7 +777,7 @@ final class _Run implements ExprContext {
       operandTexts: texts,
       model: model,
     );
-    final encoded = _encoder.encode(upper, operands, ctx);
+    final encoded = model.is64 ? _encoder64.encode(upper, operands, ctx) : _encoder.encode(upper, operands, ctx);
     if (_mode == _Mode.emit) _lastInstruction = (upper, sl);
     if (encoded.needsLongJcc) needLong.add(index);
     _emit(
@@ -775,11 +796,7 @@ final class _Run implements ExprContext {
         while (start < colon && (tokens[start].isWord('FAR') || tokens[start].isWord('PTR'))) {
           start++;
         }
-        return FarImmOperand(
-          tokens.first.column,
-          _eval(tokens.sublist(start, colon)),
-          _eval(tokens.sublist(colon + 1)),
-        );
+        return FarImmOperand(tokens.first.column, _eval(tokens.sublist(start, colon)), _eval(tokens.sublist(colon + 1)));
       }
     }
     return OperandParser.parse(tokens, this, model: model);
@@ -792,9 +809,7 @@ final class _Run implements ExprContext {
     return AsmError(
       'asm.unknown_mnemonic',
       "'${m.text}' is not an 8086 instruction or directive.",
-      hint: looksLikeLabel
-          ? 'If this is a label, add a colon: ${m.text}:'
-          : (suggestion != null ? 'Did you mean $suggestion?' : null),
+      hint: looksLikeLabel ? 'If this is a label, add a colon: ${m.text}:' : (suggestion != null ? 'Did you mean $suggestion?' : null),
       column: m.column,
       length: m.text.length,
     );
@@ -820,11 +835,7 @@ final class _Run implements ExprContext {
       row[0] = i;
       for (var j = 1; j <= b.length; j++) {
         final current = row[j];
-        row[j] = [
-          row[j] + 1,
-          row[j - 1] + 1,
-          previous + (a[i - 1] == b[j - 1] ? 0 : 1),
-        ].reduce((x, y) => x < y ? x : y);
+        row[j] = [row[j] + 1, row[j - 1] + 1, previous + (a[i - 1] == b[j - 1] ? 0 : 1)].reduce((x, y) => x < y ? x : y);
         previous = current;
       }
     }
@@ -835,20 +846,17 @@ final class _Run implements ExprContext {
 
   // -------------------------------------------------------------------- emit
 
-  void _emit(
-    List<int> bytes, {
-    required RegionKind kind,
-    List<int> relocations = const [],
-    String? symbol,
-    SourceLine? sl,
-  }) {
+  void _emit(List<int> bytes, {required RegionKind kind, List<int> relocations = const [], String? symbol, SourceLine? sl}) {
     final seg = _segment;
     if (!_loc.containsKey(seg)) _enterSegment(seg);
     final offset = location;
     final end = offset + bytes.length;
     if (end > 0x10000) {
-      throw const AsmError('asm.segment_overflow', 'This segment is larger than 64 KB.',
-          hint: 'Split the program into several segments (#make_EXE#).');
+      throw const AsmError(
+        'asm.segment_overflow',
+        'This segment is larger than 64 KB.',
+        hint: 'Split the program into several segments (#make_EXE#).',
+      );
     }
     _loc[seg] = end;
     if (end > (_high[seg] ?? 0)) _high[seg] = end;
@@ -881,25 +889,29 @@ final class _Run implements ExprContext {
       };
       final low = _low[seg] ?? origin;
       if (low < origin) {
-        diagnostics.add(AsmDiagnostic(
-          severity: DiagnosticSeverity.error,
-          code: 'asm.below_origin',
-          message: 'Code was placed at ${hexText(low)}, before the program start ${hexText(origin)}.',
-          hint: format == ProgramFormat.com ? 'Put ORG 100h at the top.' : null,
-          line: 1,
-        ));
+        diagnostics.add(
+          AsmDiagnostic(
+            severity: DiagnosticSeverity.error,
+            code: 'asm.below_origin',
+            message: 'Code was placed at ${hexText(low)}, before the program start ${hexText(origin)}.',
+            hint: format == ProgramFormat.com ? 'Put ORG 100h at the top.' : null,
+            line: 1,
+          ),
+        );
         return null;
       }
       final high = _high[seg] ?? origin;
       var image = Uint8List.sublistView(_bytes[seg] ?? Uint8List(0x10000), origin, high > origin ? high : origin);
       if (format == ProgramFormat.boot) {
         if (image.length > BootImage.size) {
-          diagnostics.add(AsmDiagnostic(
-            severity: DiagnosticSeverity.error,
-            code: 'asm.boot_too_large',
-            message: 'A boot sector holds 512 bytes; this program has ${image.length}.',
-            line: 1,
-          ));
+          diagnostics.add(
+            AsmDiagnostic(
+              severity: DiagnosticSeverity.error,
+              code: 'asm.boot_too_large',
+              message: 'A boot sector holds 512 bytes; this program has ${image.length}.',
+              line: 1,
+            ),
+          );
           return null;
         }
         image = Uint8List(BootImage.size)..setRange(0, image.length, image);
@@ -925,14 +937,23 @@ final class _Run implements ExprContext {
         listing: List.unmodifiable(listing),
         symbols: symbolInfos,
         sourceMap: SourceMap([for (final (_, off, len, line) in _codeMap) SourceMapEntry(off - origin, len, line)]),
-        regions: [
-          for (final (_, off, len, kind, sym) in _regions) ImageRegion(off - origin, len, kind, symbol: sym),
-        ],
+        regions: [for (final (_, off, len, kind, sym) in _regions) ImageRegion(off - origin, len, kind, symbol: sym)],
         codeSize: image.length,
         options: _settings.options,
         model: model,
         warnings: diagnostics.where((d) => !d.isError).toList(),
       );
+    }
+    if (model.is64) {
+      diagnostics.add(
+        const AsmDiagnostic(
+          severity: DiagnosticSeverity.error,
+          code: 'asm.x64_flat',
+          message: '64-bit mode has one flat address space: write a flat program (ORG 100h) without #make_EXE#, .MODEL or SEGMENT.',
+          line: 1,
+        ),
+      );
+      return null;
     }
     return _buildExe(diagnostics, symbolInfos);
   }
@@ -948,13 +969,15 @@ final class _Run implements ExprContext {
     var moduleSize = total;
     var ss = stackSegment == null ? 0 : bases[stackSegment]! >> 4;
     if (stackSegment == null || sp == 0) {
-      diagnostics.add(const AsmDiagnostic(
-        severity: DiagnosticSeverity.warning,
-        code: 'asm.no_stack',
-        message: 'No stack segment: 256 bytes were added after the program.',
-        hint: 'Add: stack SEGMENT STACK / DW 128 DUP(0) / stack ENDS',
-        line: 1,
-      ));
+      diagnostics.add(
+        const AsmDiagnostic(
+          severity: DiagnosticSeverity.warning,
+          code: 'asm.no_stack',
+          message: 'No stack segment: 256 bytes were added after the program.',
+          hint: 'Add: stack SEGMENT STACK / DW 128 DUP(0) / stack ENDS',
+          line: 1,
+        ),
+      );
       stackSegment = null;
       ss = total >> 4;
       sp = 0x100;
@@ -970,13 +993,15 @@ final class _Run implements ExprContext {
     var cs = 0;
     var ip = 0;
     if (entry == null || entry.segment == null) {
-      diagnostics.add(const AsmDiagnostic(
-        severity: DiagnosticSeverity.warning,
-        code: 'asm.no_entry',
-        message: 'END has no start label; execution starts at the beginning of CODE.',
-        hint: 'Write END start (where start: is your first instruction).',
-        line: 1,
-      ));
+      diagnostics.add(
+        const AsmDiagnostic(
+          severity: DiagnosticSeverity.warning,
+          code: 'asm.no_entry',
+          message: 'END has no start label; execution starts at the beginning of CODE.',
+          hint: 'Write END start (where start: is your first instruction).',
+          line: 1,
+        ),
+      );
       cs = (bases['CODE'] ?? 0) >> 4;
     } else {
       cs = (bases[entry.segment!] ?? 0) >> 4;
@@ -990,12 +1015,8 @@ final class _Run implements ExprContext {
       origin: 0,
       listing: List.unmodifiable(listing),
       symbols: symbolInfos,
-      sourceMap: SourceMap([
-        for (final (seg, off, len, line) in _codeMap) SourceMapEntry(bases[seg]! + off, len, line),
-      ]),
-      regions: [
-        for (final (seg, off, len, kind, sym) in _regions) ImageRegion(bases[seg]! + off, len, kind, symbol: sym),
-      ],
+      sourceMap: SourceMap([for (final (seg, off, len, line) in _codeMap) SourceMapEntry(bases[seg]! + off, len, line)]),
+      regions: [for (final (seg, off, len, kind, sym) in _regions) ImageRegion(bases[seg]! + off, len, kind, symbol: sym)],
       codeSize: total,
       options: _settings.options,
       model: model,

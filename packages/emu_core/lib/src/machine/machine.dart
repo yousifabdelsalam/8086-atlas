@@ -21,10 +21,7 @@ import 'status.dart';
 
 /// Tunables for history and seeking.
 final class MachineConfig {
-  const MachineConfig({
-    this.snapshotInterval = 1000,
-    this.traceRetention = 200000,
-  });
+  const MachineConfig({this.snapshotInterval = 1000, this.traceRetention = 200000});
 
   /// A full (copy-on-write) snapshot is kept every this many steps.
   final int snapshotInterval;
@@ -83,17 +80,9 @@ final class Machine {
     this.config = const MachineConfig(),
     this.model = CpuModel.i8086,
     Logger? logger,
-  })  : _ports = PortBus(devices),
-        _logger = logger ?? Logger('emu_core') {
-    _cpu = Cpu(
-      regs: _regs,
-      memory: _memory,
-      ports: _ports,
-      services: services,
-      keyboard: keyboard,
-      clock: clock,
-      portReader: _readPort,
-    );
+  }) : _ports = PortBus(devices),
+       _logger = logger ?? Logger('emu_core') {
+    _cpu = Cpu(regs: _regs, memory: _memory, ports: _ports, services: services, keyboard: keyboard, clock: clock, portReader: _readPort);
     reset();
   }
 
@@ -133,28 +122,24 @@ final class Machine {
   StepTrace? get lastTrace => _history.isEmpty ? null : _history.last.trace;
 
   /// Trace of step [index] (1-based), if retained.
-  StepTrace? traceAt(int index) =>
-      index < 1 || index > _history.length ? null : _history[index - 1].trace;
+  StepTrace? traceAt(int index) => index < 1 || index > _history.length ? null : _history[index - 1].trace;
 
   /// All retained traces, oldest first.
-  Iterable<StepTrace> get traces =>
-      _history.map((e) => e.trace).whereType<StepTrace>();
+  Iterable<StepTrace> get traces => _history.map((e) => e.trace).whereType<StepTrace>();
 
   /// Decodes the instruction at CS:IP without executing it.
-  DecodedInstruction peekNext() =>
-      _decoder.decode(_memory, _regs.seg(SegReg.cs), _regs.ip);
+  DecodedInstruction peekNext() => _decoder.decode(_memory, _regs.seg(SegReg.cs), _regs.ip);
 
   /// Decodes any address (disassembly views).
-  DecodedInstruction decodeAt(int segment, int offset) =>
-      _decoder.decode(_memory, segment, offset);
+  DecodedInstruction decodeAt(int segment, int offset) => _decoder.decode(_memory, segment, offset);
 
   String stateHash() => computeStateHash(
-        registers: _regs.snapshot(),
-        memory: _memory,
-        ports: _ports.snapshot(),
-        keyboardIndex: keyboard.readIndex,
-        status: _status,
-      );
+    registers: _regs.snapshot(),
+    memory: _memory,
+    ports: _ports.snapshot(),
+    keyboardIndex: keyboard.readIndex,
+    status: _status,
+  );
 
   // ---------------------------------------------------------------- setup
 
@@ -178,11 +163,9 @@ final class Machine {
         ..write8(v * 4 + 1, off >> 8)
         ..write8(v * 4 + 2, BiosLayout.stubSegment & 0xFF)
         ..write8(v * 4 + 3, BiosLayout.stubSegment >> 8)
-        ..write8(physicalAddress(BiosLayout.stubSegment, off),
-            BiosLayout.iretOpcode);
+        ..write8(physicalAddress(BiosLayout.stubSegment, off), BiosLayout.iretOpcode);
     }
-    void bda(int offset, int value) => _memory.write8(
-        physicalAddress(BiosLayout.bdaSegment, offset), value);
+    void bda(int offset, int value) => _memory.write8(physicalAddress(BiosLayout.bdaSegment, offset), value);
     bda(BiosLayout.bdaVideoMode, 0x03);
     bda(BiosLayout.bdaColumns, BiosLayout.columns);
     bda(BiosLayout.bdaCursorShape, 0x07);
@@ -211,7 +194,8 @@ final class Machine {
       _snapshots[0] = _takeSnapshot();
       _logger.info('Loaded ${value.format.name.toUpperCase()} program', {
         'size': value.size,
-        'entry': '${hexText(value.entrySegment, pad: 4)}:'
+        'entry':
+            '${hexText(value.entrySegment, pad: 4)}:'
             '${hexText(value.entryOffset, pad: 4)}',
       });
     }
@@ -237,12 +221,15 @@ final class Machine {
 
   Result<LoadedProgram> _loadCom(ComImage image) {
     if (image.bytes.length > ComImage.maxSize) {
-      return Err(LoadFailure(
-        code: 'loader.com_too_large',
-        message: 'A COM program must fit in one 64 KB segment '
-            '(${image.bytes.length} bytes is too many).',
-        hint: 'Use #make_EXE# for bigger programs.',
-      ));
+      return Err(
+        LoadFailure(
+          code: 'loader.com_too_large',
+          message:
+              'A COM program must fit in one 64 KB segment '
+              '(${image.bytes.length} bytes is too many).',
+          hint: 'Use #make_EXE# for bigger programs.',
+        ),
+      );
     }
     final seg = image.loadSegment;
     _writePsp(seg);
@@ -252,31 +239,43 @@ final class Machine {
       ..ip = 0x100
       ..set16(Reg16.sp, 0xFFFE)
       ..flags = Flag.ifl;
+    if (model.is64) {
+      // 64-bit mode: a flat program space; RSP 8-aligned with a qword 0 on
+      // top, so a final RET returns to 0 (INT 20h) like a COM program.
+      _regs.set64(Reg16.sp, BigInt.from(0xFFF8));
+    }
     // A word 0000h on the stack: a final RET jumps to PSP:0000 (INT 20h).
     _memory
       ..write8(physicalAddress(seg, 0xFFFE), 0)
       ..write8(physicalAddress(seg, 0xFFFF), 0);
-    return Ok(LoadedProgram(
-      format: ProgramFormat.com,
-      entrySegment: seg,
-      entryOffset: 0x100,
-      loadSegment: seg,
-      loadOffset: 0x100,
-      size: image.bytes.length,
-      pspSegment: seg,
-    ));
+    return Ok(
+      LoadedProgram(
+        format: ProgramFormat.com,
+        entrySegment: seg,
+        entryOffset: 0x100,
+        loadSegment: seg,
+        loadOffset: 0x100,
+        size: image.bytes.length,
+        pspSegment: seg,
+      ),
+    );
   }
 
   Result<LoadedProgram> _loadExe(ExeImage image) {
+    if (model.is64) {
+      return Err(
+        LoadFailure(
+          code: 'loader.x64_flat',
+          message: '64-bit mode uses one flat address space: build the program as a flat (COM-style) program, without segments.',
+          hint: 'Remove #make_EXE#, .MODEL and SEGMENT, and start with ORG 100h.',
+        ),
+      );
+    }
     return MzHeader.parse(image.bytes).map((header) {
       final psp = image.pspSegment;
       final start = (psp + 0x10) & 0xFFFF;
       _writePsp(psp);
-      final module = Uint8List.sublistView(
-        image.bytes,
-        header.headerBytes,
-        header.headerBytes + header.moduleSize,
-      );
+      final module = Uint8List.sublistView(image.bytes, header.headerBytes, header.headerBytes + header.moduleSize);
       _memory.writeRange(physicalAddress(start, 0), module);
       for (final (off, seg) in header.relocations) {
         final at = (start + seg) & 0xFFFF;
@@ -307,33 +306,35 @@ final class Machine {
   }
 
   Result<LoadedProgram> _loadBin(BinImage image) {
-    _memory.writeRange(
-      physicalAddress(image.loadSegment, image.loadOffset),
-      image.bytes,
-    );
+    _memory.writeRange(physicalAddress(image.loadSegment, image.loadOffset), image.bytes);
     _setSegments(image.loadSegment);
     _regs
       ..ip = image.loadOffset
       ..set16(Reg16.sp, 0xFFFE)
       ..flags = Flag.ifl;
     image.registers.forEach((r, v) => _regs[r] = v);
-    return Ok(LoadedProgram(
-      format: ProgramFormat.bin,
-      entrySegment: _regs.seg(SegReg.cs),
-      entryOffset: _regs.ip,
-      loadSegment: image.loadSegment,
-      loadOffset: image.loadOffset,
-      size: image.bytes.length,
-    ));
+    return Ok(
+      LoadedProgram(
+        format: ProgramFormat.bin,
+        entrySegment: _regs.seg(SegReg.cs),
+        entryOffset: _regs.ip,
+        loadSegment: image.loadSegment,
+        loadOffset: image.loadOffset,
+        size: image.bytes.length,
+      ),
+    );
   }
 
   Result<LoadedProgram> _loadBoot(BootImage image) {
     if (image.bytes.length > BootImage.size) {
-      return Err(LoadFailure(
-        code: 'loader.boot_too_large',
-        message: 'A boot sector is 512 bytes; this one has '
-            '${image.bytes.length}.',
-      ));
+      return Err(
+        LoadFailure(
+          code: 'loader.boot_too_large',
+          message:
+              'A boot sector is 512 bytes; this one has '
+              '${image.bytes.length}.',
+        ),
+      );
     }
     _memory.writeRange(0x7C00, image.bytes);
     _setSegments(0);
@@ -342,14 +343,16 @@ final class Machine {
       ..set16(Reg16.sp, 0x7C00)
       ..set8(Reg8.dl, 0)
       ..flags = 0;
-    return Ok(LoadedProgram(
-      format: ProgramFormat.boot,
-      entrySegment: 0,
-      entryOffset: 0x7C00,
-      loadSegment: 0,
-      loadOffset: 0x7C00,
-      size: image.bytes.length,
-    ));
+    return Ok(
+      LoadedProgram(
+        format: ProgramFormat.boot,
+        entrySegment: 0,
+        entryOffset: 0x7C00,
+        loadSegment: 0,
+        loadOffset: 0x7C00,
+        size: image.bytes.length,
+      ),
+    );
   }
 
   // ---------------------------------------------------------------- editing
@@ -431,13 +434,18 @@ final class Machine {
     } on SegmentLimitSignal catch (signal) {
       _rollback(rec, regsBefore, keyboardBefore);
       final offset = hexText(signal.offset, pad: 8);
-      _status = MachineStatus.faulted('${signal.segment.label}:$offset exceeds the real-mode segment limit.');
+      _status = MachineStatus.faulted(
+        signal.flat
+            ? 'Address $offset is outside the 64 KB program space of this 64-bit program.'
+            : '${signal.segment.label}:$offset exceeds the real-mode segment limit.',
+      );
       return StepStopped(_status);
     } catch (error, stackTrace) {
       _rollback(rec, regsBefore, keyboardBefore);
       final failure = EmulatorFailure(
         code: 'emu.internal_error',
-        message: 'The emulator hit an internal error at '
+        message:
+            'The emulator hit an internal error at '
             '${hexText(regsBefore.seg(SegReg.cs), pad: 4)}:'
             '${hexText(regsBefore.ip, pad: 4)}. The step was undone.',
         cause: error,
@@ -474,16 +482,18 @@ final class Machine {
       );
     }
 
-    _history.add(_HistoryEntry(
-      trace,
-      _StepDelta(
-        registers: regsBefore,
-        memoryUndo: Int32List.fromList(rec.memoryUndo),
-        portUndo: Int32List.fromList(rec.portUndo),
-        keyboardIndex: keyboardBefore,
-        status: statusBefore,
+    _history.add(
+      _HistoryEntry(
+        trace,
+        _StepDelta(
+          registers: regsBefore,
+          memoryUndo: Int32List.fromList(rec.memoryUndo),
+          portUndo: Int32List.fromList(rec.portUndo),
+          keyboardIndex: keyboardBefore,
+          status: statusBefore,
+        ),
       ),
-    ));
+    );
     _stepIndex = stepNumber;
     _status = rec.statusChange ?? MachineStatus.ready;
 
@@ -567,20 +577,19 @@ final class Machine {
   }
 
   _Snapshot _takeSnapshot() => _Snapshot(
-        registers: _regs.snapshot(),
-        memory: _memory.snapshot(),
-        ports: _ports.snapshot(),
-        keyboardIndex: keyboard.readIndex,
-        status: _status,
-      );
+    registers: _regs.snapshot(),
+    memory: _memory.snapshot(),
+    ports: _ports.snapshot(),
+    keyboardIndex: keyboard.readIndex,
+    status: _status,
+  );
 
   // ----------------------------------------------------------------- screen
 
   ScreenDelta? _screenDelta(TraceRecorder rec) {
     const videoBase = BiosLayout.videoSegment << 4;
     const videoEnd = videoBase + BiosLayout.columns * BiosLayout.rows * 2;
-    final cursorPhys =
-        physicalAddress(BiosLayout.bdaSegment, BiosLayout.bdaCursorPos);
+    final cursorPhys = physicalAddress(BiosLayout.bdaSegment, BiosLayout.bdaCursorPos);
     final firstOld = <int, int>{};
     for (var i = 0; i < rec.memoryUndo.length; i += 2) {
       firstOld.putIfAbsent(rec.memoryUndo[i], () => rec.memoryUndo[i + 1]);
@@ -605,8 +614,7 @@ final class Machine {
         newChar: now(p),
         newAttribute: now(p + 1),
       );
-      if (change.oldChar != change.newChar ||
-          change.oldAttribute != change.newAttribute) {
+      if (change.oldChar != change.newChar || change.oldAttribute != change.newAttribute) {
         changes.add(change);
       }
     }
@@ -645,13 +653,7 @@ final class _StepDelta {
 }
 
 final class _Snapshot {
-  const _Snapshot({
-    required this.registers,
-    required this.memory,
-    required this.ports,
-    required this.keyboardIndex,
-    required this.status,
-  });
+  const _Snapshot({required this.registers, required this.memory, required this.ports, required this.keyboardIndex, required this.status});
 
   final RegisterSnapshot registers;
   final MemorySnapshot memory;

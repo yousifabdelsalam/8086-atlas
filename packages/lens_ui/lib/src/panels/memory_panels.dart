@@ -78,7 +78,7 @@ final class _MemoryPanelState extends State<MemoryPanel> {
   void initState() {
     super.initState();
     final address = widget.initialAddress;
-    _controller = TextEditingController(text: address ?? 'DS:0100');
+    _controller = TextEditingController(text: address ?? (widget.snapshot.is64 ? '0100h' : 'DS:0100'));
     if (address != null && address.trim().isNotEmpty) {
       final resolver = AddressResolver(widget.snapshot.registers, widget.snapshot.program);
       _pinned = resolver.resolve(address);
@@ -155,7 +155,7 @@ final class _MemoryPanelState extends State<MemoryPanel> {
               SizedBox(width: t.px(10)),
               Expanded(
                 child: Text(
-                  _error ?? 'try: variable name, [BX+SI], 07122h',
+                  _error ?? (widget.snapshot.is64 ? 'try: variable name, [RBX+RSI*8], 0120h' : 'try: variable name, [BX+SI], 07122h'),
                   style: t.sans(14, color: _error == null ? p.muted : p.lost),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -350,7 +350,7 @@ final class HexGrid extends LeafRenderObjectWidget {
       }
     }
     return _GridData(
-      label: '${snapshot.registers.seg(SegReg.ds) == segment ? 'DS' : Fmt.seg(segment)}:offset',
+      label: snapshot.is64 ? 'address' : '${snapshot.registers.seg(SegReg.ds) == segment ? 'DS' : Fmt.seg(segment)}:offset',
       headerStyle: t.mono(14, color: p.muted),
       rowLabels: [for (var r = 0; r < rows; r++) Fmt.seg(firstOffset + r * 16)],
       rowLabelStyle: t.mono(cellSize, weight: FontWeight.w700),

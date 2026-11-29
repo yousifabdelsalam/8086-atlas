@@ -37,16 +37,34 @@ final class TraceRecorder {
   /// Keyboard read index before the first key was consumed.
   int? keyboardIndexBefore;
 
-  void readReg(CpuRegister register, RegPart part, RegRole role, int value) {
+  void readReg(CpuRegister register, RegPart part, RegRole role, int value, {BigInt? wide}) {
     for (final r in regReads) {
       if (r.register == register && r.part == part && r.role == role) return;
     }
-    regReads.add(RegRead(register, part, role, value));
+    regReads.add(RegRead(register, part, role, value, wide: wide));
   }
 
-  void writeReg(CpuRegister register, RegPart part, int oldValue, int newValue) {
+  static int _rank(RegPart p) => switch (p) {
+    RegPart.low || RegPart.high => 0,
+    RegPart.full => 1,
+    RegPart.doubleword => 2,
+    RegPart.quadword => 3,
+  };
+
+  void writeReg(CpuRegister register, RegPart part, int oldValue, int newValue, {BigInt? oldWide, BigInt? newWide}) {
     for (var i = 0; i < regWrites.length; i++) {
       final w = regWrites[i];
+      if (w.register == register && (oldWide != null || w.oldWide != null)) {
+        // 64-bit mode: keep the first old and the last new whole register.
+        final before = w.oldWide ?? oldWide!;
+        final after = newWide ?? w.newWide!;
+        final p = w.part == part
+            ? part
+            : (_rank(w.part) == 0 && _rank(part) == 0 ? RegPart.full : (_rank(w.part) >= _rank(part) ? w.part : part));
+        int pick(BigInt v) => p == RegPart.doubleword || p == RegPart.quadword ? U64.low(v) : U64.low(v) & 0xFFFF;
+        regWrites[i] = RegWrite(register, p, pick(before), pick(after), oldWide: before, newWide: after);
+        return;
+      }
       if (w.register == register) {
         final wide = part == RegPart.doubleword || w.part == RegPart.doubleword;
         final old = wide && w.part != RegPart.doubleword ? (oldValue & 0xFFFF0000) | w.oldValue : w.oldValue;
@@ -55,7 +73,7 @@ final class TraceRecorder {
         return;
       }
     }
-    regWrites.add(RegWrite(register, part, oldValue, newValue));
+    regWrites.add(RegWrite(register, part, oldValue, newValue, oldWide: oldWide, newWide: newWide));
   }
 
   void defineFlags(int defined, {int undefined = 0}) {
@@ -86,15 +104,8 @@ final class TraceRecorder {
       portAccesses: List.unmodifiable(portAccesses),
       effectiveAddress: effectiveAddress,
       alu: alu,
-      flags: FlagsDelta(
-        before: flagsBefore,
-        after: flagsAfter,
-        defined: flagsDefined,
-        undefined: flagsUndefined,
-      ),
-      stack: stackOps.isEmpty && stackRelease == 0
-          ? null
-          : StackEffect(List.unmodifiable(stackOps), extraRelease: stackRelease),
+      flags: FlagsDelta(before: flagsBefore, after: flagsAfter, defined: flagsDefined, undefined: flagsUndefined),
+      stack: stackOps.isEmpty && stackRelease == 0 ? null : StackEffect(List.unmodifiable(stackOps), extraRelease: stackRelease),
       flow: flow,
       testedCondition: testedCondition,
       screen: screen,

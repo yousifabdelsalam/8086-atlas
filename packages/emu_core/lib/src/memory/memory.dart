@@ -9,8 +9,7 @@ abstract interface class MemoryView {
 
 /// Computes the 20-bit physical address `segment × 16 + offset`, wrapping at
 /// 1 MB the way an 8086 does (no A20 line).
-int physicalAddress(int segment, int offset) =>
-    (((segment & 0xFFFF) << 4) + (offset & 0xFFFF)) & 0xFFFFF;
+int physicalAddress(int segment, int offset) => (((segment & 0xFFFF) << 4) + (offset & 0xFFFF)) & 0xFFFFF;
 
 /// 1 MB of RAM stored as 256 pages of 4 KB with copy-on-write sharing.
 ///
@@ -18,9 +17,7 @@ int physicalAddress(int segment, int offset) =>
 /// write to a shared page copies just that page. This keeps the "full snapshot
 /// every 1000 steps" requirement cheap in memory.
 final class Memory implements MemoryView {
-  Memory()
-      : _pages = List.generate(pageCount, (_) => Uint8List(pageSize)),
-        _shared = List.filled(pageCount, false);
+  Memory() : _pages = List.generate(pageCount, (_) => Uint8List(pageSize)), _shared = List.filled(pageCount, false);
 
   static const size = 0x100000;
   static const pageBits = 12;
@@ -49,9 +46,7 @@ final class Memory implements MemoryView {
 
   /// Little-endian word inside one segment (the offset wraps at 64 KB).
   @override
-  int read16(int segment, int offset) =>
-      read8(physicalAddress(segment, offset)) |
-      (read8(physicalAddress(segment, offset + 1)) << 8);
+  int read16(int segment, int offset) => read8(physicalAddress(segment, offset)) | (read8(physicalAddress(segment, offset + 1)) << 8);
 
   @override
   Uint8List readRange(int physical, int length) {
@@ -104,9 +99,7 @@ final class MemorySnapshot implements MemoryView {
   }
 
   @override
-  int read16(int segment, int offset) =>
-      read8(physicalAddress(segment, offset)) |
-      (read8(physicalAddress(segment, offset + 1)) << 8);
+  int read16(int segment, int offset) => read8(physicalAddress(segment, offset)) | (read8(physicalAddress(segment, offset + 1)) << 8);
 
   @override
   Uint8List readRange(int physical, int length) {

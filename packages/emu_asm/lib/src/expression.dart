@@ -11,15 +11,19 @@ final class Value {
     this.symbol,
     this.isSegmentBase = false,
     this.offsetOperator = false,
+    this.wide,
   });
 
-  const Value.unknown({this.symbol, this.segment})
-      : number = 0,
-        known = false,
-        isSegmentBase = false,
-        offsetOperator = false;
+  const Value.unknown({this.symbol, this.segment}) : number = 0, known = false, isSegmentBase = false, offsetOperator = false, wide = null;
 
   final int number;
+
+  /// The exact value of a literal wider than 32 bits (64-bit mode), since
+  /// [number] is not exact above 53 bits in JavaScript.
+  final BigInt? wide;
+
+  /// The value as an exact 64-bit two's-complement number.
+  BigInt get value64 => (wide ?? BigInt.from(number)).toUnsigned(64);
 
   /// False when it depends on a symbol not yet defined in this pass.
   final bool known;
@@ -44,9 +48,7 @@ final class Value {
       !offsetOperator &&
       !isSegmentBase &&
       symbol != null &&
-      (symbol!.kind == SymbolKind.variable ||
-          symbol!.kind == SymbolKind.label ||
-          symbol!.kind == SymbolKind.procedure);
+      (symbol!.kind == SymbolKind.variable || symbol!.kind == SymbolKind.label || symbol!.kind == SymbolKind.procedure);
 
   Value copyWith({
     int? number,
@@ -57,15 +59,14 @@ final class Value {
     bool clearSymbol = false,
     bool? isSegmentBase,
     bool? offsetOperator,
-  }) =>
-      Value(
-        number ?? this.number,
-        known: known ?? this.known,
-        segment: clearSegment ? null : (segment ?? this.segment),
-        symbol: clearSymbol ? null : (symbol ?? this.symbol),
-        isSegmentBase: isSegmentBase ?? this.isSegmentBase,
-        offsetOperator: offsetOperator ?? this.offsetOperator,
-      );
+  }) => Value(
+    number ?? this.number,
+    known: known ?? this.known,
+    segment: clearSegment ? null : (segment ?? this.segment),
+    symbol: clearSymbol ? null : (symbol ?? this.symbol),
+    isSegmentBase: isSegmentBase ?? this.isSegmentBase,
+    offsetOperator: offsetOperator ?? this.offsetOperator,
+  );
 }
 
 /// Things an expression can look up.
@@ -105,12 +106,7 @@ final class ExpressionParser {
     final v = p._or();
     if (p._pos < tokens.length) {
       final t = tokens[p._pos];
-      throw AsmError(
-        'asm.syntax',
-        "Unexpected '$t' in this expression.",
-        column: t.column,
-        length: t.text.length,
-      );
+      throw AsmError('asm.syntax', "Unexpected '$t' in this expression.", column: t.column, length: t.text.length);
     }
     return v;
   }
@@ -133,10 +129,7 @@ final class ExpressionParser {
     return false;
   }
 
-  Value _number(Value a, Value b, int Function(int, int) op) => Value(
-        op(a.number, b.number),
-        known: a.known && b.known,
-      );
+  Value _number(Value a, Value b, int Function(int, int) op) => Value(op(a.number, b.number), known: a.known && b.known);
 
   Value _or() {
     var v = _and();
@@ -229,7 +222,7 @@ final class ExpressionParser {
   Value _unary() {
     if (_punct('-')) {
       final v = _unary();
-      return Value(-v.number, known: v.known);
+      return Value(-v.number, known: v.known, wide: v.wide == null ? null : -v.wide!);
     }
     if (_punct('+')) return _unary();
     if (_word('OFFSET')) {
@@ -239,12 +232,7 @@ final class ExpressionParser {
     if (_word('SEG')) {
       final v = _unary();
       final seg = v.segment ?? _ctx.currentSegment;
-      return Value(
-        seg == null ? 0 : _ctx.segmentParagraph(seg),
-        known: v.known,
-        segment: seg,
-        isSegmentBase: true,
-      );
+      return Value(seg == null ? 0 : _ctx.segmentParagraph(seg), known: v.known, segment: seg, isSegmentBase: true);
     }
     if (_word('LOW')) {
       final v = _unary();
@@ -260,14 +248,11 @@ final class ExpressionParser {
       final s = v.symbol;
       if (s == null) return Value(0, known: v.known);
       final size = s.kind == SymbolKind.variable ? s.size : (s.far ? 0xFFFE : 0xFFFF);
-      return Value(
-        switch (op) {
-          'TYPE' => size,
-          'LENGTH' => s.count,
-          _ => size * s.count,
-        },
-        known: v.known,
-      );
+      return Value(switch (op) {
+        'TYPE' => size,
+        'LENGTH' => s.count,
+        _ => size * s.count,
+      }, known: v.known);
     }
     return _primary();
   }
@@ -280,13 +265,15 @@ final class ExpressionParser {
     _pos++;
     switch (t.kind) {
       case TokenKind.number:
-        return Value(t.value);
+        final wide = Lexer.parseWide(t.text);
+        return Value(t.value, wide: wide != null && wide > BigInt.from(0xFFFFFFFF) ? wide : null);
       case TokenKind.string:
         if (t.text.isEmpty || t.text.length > 2) {
           throw AsmError(
             'asm.string_as_number',
             "'${t.text}' is text, not a number.",
-            hint: 'Only 1 or 2 characters can be used as a number; '
+            hint:
+                'Only 1 or 2 characters can be used as a number; '
                 'put longer text in DB.',
             column: t.column,
           );
@@ -328,7 +315,8 @@ final class ExpressionParser {
         throw AsmError(
           'asm.undefined_symbol',
           "'${t.text}' is not defined.",
-          hint: 'Check the spelling, or define it as a label (name:) or a '
+          hint:
+              'Check the spelling, or define it as a label (name:) or a '
               'variable (name DB ...).',
           column: t.column,
           length: t.text.length,
@@ -339,11 +327,11 @@ final class ExpressionParser {
     return switch (symbol.kind) {
       SymbolKind.constant => Value(symbol.value, symbol: symbol),
       SymbolKind.segment => Value(
-          _ctx.segmentParagraph(symbol.name),
-          segment: symbol.name.toUpperCase(),
-          isSegmentBase: true,
-          symbol: symbol,
-        ),
+        _ctx.segmentParagraph(symbol.name),
+        segment: symbol.name.toUpperCase(),
+        isSegmentBase: true,
+        symbol: symbol,
+      ),
       _ => Value(symbol.value, segment: symbol.segment, symbol: symbol),
     };
   }

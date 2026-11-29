@@ -162,9 +162,24 @@ final class LensSnapshot {
   final RegisterSnapshot registers;
   bool get is386 => registers.model == CpuModel.i80386;
 
-  bool hasExtendedValue(CpuRegister r) => is386 && r.index < 8;
-  String registerLabel(CpuRegister r) => hasExtendedValue(r) ? 'E${r.label}' : r.label;
-  int registerValue(CpuRegister r) => hasExtendedValue(r) ? registers.get32(Reg16.values[r.index]) : registers[r];
+  /// x86-64 64-bit mode: 16 registers of 64 bits, flat memory.
+  bool get is64 => registers.model.is64;
+
+  bool hasExtendedValue(CpuRegister r) => (is386 || is64) && r.isGpr;
+  String registerLabel(CpuRegister r) {
+    if (is64) {
+      if (r.isGpr) return r.labelFor(64);
+      if (r == CpuRegister.ip) return 'RIP';
+      if (r == CpuRegister.flags) return 'RFLAGS';
+      return r.label;
+    }
+    return hasExtendedValue(r) ? 'E${r.label}' : r.label;
+  }
+
+  int registerValue(CpuRegister r) => hasExtendedValue(r) ? registers.get32(r.gpr!) : registers[r];
+
+  /// The whole 64-bit register (64-bit mode; the 32-bit value otherwise).
+  BigInt value64(CpuRegister r) => registers.get64(r);
   final MemoryView memory;
   final MachineStatus status;
   final int stepIndex;
@@ -206,7 +221,21 @@ final class LensSnapshot {
     final t = trace;
     if (t == null || (registers && showSp && memory && flags)) return this;
     var regs = this.registers;
-    if (!registers || !showSp || !flags) {
+    if ((!registers || !showSp || !flags) && is64) {
+      // 64-bit mode: put back whole 64-bit registers (exact in JavaScript too).
+      final r = CpuRegisters(model: CpuModel.x64)..restore(this.registers);
+      for (final w in t.regWrites) {
+        if (w.register == CpuRegister.sp ? showSp : registers) continue;
+        final g = w.register.gpr;
+        if (g != null && w.oldWide != null) {
+          r.set64(g, w.oldWide!);
+        } else {
+          r[w.register] = w.oldValue;
+        }
+      }
+      if (!flags) r.flags = t.flags.before;
+      regs = r.snapshot();
+    } else if (!registers || !showSp || !flags) {
       final values = {for (final r in CpuRegister.values) r: registerValue(r)};
       for (final w in t.regWrites) {
         if (w.register == CpuRegister.sp ? showSp : registers) continue;

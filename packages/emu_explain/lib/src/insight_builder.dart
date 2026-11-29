@@ -40,7 +40,12 @@ final class InsightBuilder {
   String _title() {
     final ops = f.decoded.operands;
     String op(int i) => i < ops.length ? f.nameOf(ops[i]) : '';
-    final size = switch (f.width) { 8 => s('word.byte'), 32 => s('word.doubleword'), _ => s('word.word') };
+    final size = switch (f.width) {
+      8 => s('word.byte'),
+      32 => s('word.doubleword'),
+      64 => s('word.quadword'),
+      _ => s('word.word'),
+    };
     switch (f.family) {
       case Family.move:
         return ops.length > 1 && ops[1] is ImmOperand
@@ -60,12 +65,11 @@ final class InsightBuilder {
           'acc': switch (f.width) {
             8 => f.isMultiply ? 'AL' : 'AX',
             32 => f.isMultiply ? 'EAX' : 'EDX:EAX',
+            64 => f.isMultiply ? 'RAX' : 'RDX:RAX',
             _ => f.isMultiply ? 'AX' : 'DX:AX',
           },
           'src': op(0),
-          'signed': f.mnemonic == Mnemonic.imul || f.mnemonic == Mnemonic.idiv
-              ? s('word.signed')
-              : s('word.unsigned'),
+          'signed': f.mnemonic == Mnemonic.imul || f.mnemonic == Mnemonic.idiv ? s('word.signed') : s('word.unsigned'),
         });
       case Family.push:
         return f.mnemonic == Mnemonic.pushf ? s('title.pushf') : s('title.push', {'src': op(0)});
@@ -93,7 +97,8 @@ final class InsightBuilder {
       case Family.jump:
         return s('title.jmp', {'target': _targetName()});
       case Family.string:
-        return s('title.string.${f.mnemonic.name}', {'size': size});
+        final key = 'title.string.${f.mnemonic.name}';
+        return s(f.is64 && s.has('${key}64') ? '${key}64' : key, {'size': size});
       case Family.interrupt:
         final service = t.service;
         final vector = t.flow?.vector ?? 0;
@@ -117,7 +122,9 @@ final class InsightBuilder {
       case Family.convert:
         final key = switch (f.mnemonic) {
           Mnemonic.cbw when f.width == 16 => 'cwde',
+          Mnemonic.cbw when f.width == 32 => 'cdqe',
           Mnemonic.cwd when f.width == 32 => 'cdq',
+          Mnemonic.cwd when f.width == 64 => 'cqo',
           _ => f.mnemonic.name,
         };
         return s('title.convert.$key');
@@ -143,8 +150,7 @@ final class InsightBuilder {
   String _serviceText(ServiceCall c) {
     final key = 'service.${c.name}';
     final args = <String, Object?>{
-      for (final e in c.details.entries)
-        e.key: e.key == 'char' ? _charText(e.value as int) : e.value,
+      for (final e in c.details.entries) e.key: e.key == 'char' ? _charText(e.value as int) : e.value,
       'function': c.function == null ? '' : Fmt.b(c.function!),
       'vector': Fmt.b(c.vector),
     };
@@ -217,6 +223,11 @@ final class InsightBuilder {
     final a = f.dataRead ?? f.dataWrite;
     if (a == null) return;
     _effectiveAddressLine();
+    if (f.is64) {
+      // 64-bit mode: flat memory, no segment is added.
+      _add([Span(s('calc.flat_address')), Span(f.placeOf(a), SpanRole.physical)]);
+      return;
+    }
     final segName = a.segmentRegister?.label ?? Fmt.seg(a.segment);
     _add([
       Span(s('calc.physical_label')),
@@ -225,7 +236,7 @@ final class InsightBuilder {
       Span(' + '),
       Span(Fmt.w(a.offset), SpanRole.address),
       Span(' = '),
-      Span(Fmt.phys(a.physical), SpanRole.physical),
+      Span(f.placeOf(a), SpanRole.physical),
     ]);
   }
 
@@ -235,19 +246,19 @@ final class InsightBuilder {
     if (mem == null || ea == null) return;
     if (mem.isDirect) {
       final name = f.context.variableAt((f.dataRead ?? f.dataWrite)?.physical ?? -1);
-      _add([
-        Span('${s('calc.ea')} = '),
-        if (name != null) Span('$name = '),
-        Span(Fmt.sized(ea, mem.addressWidth), SpanRole.address),
-      ]);
+      _add([Span('${s('calc.ea')} = '), if (name != null) Span('$name = '), Span(Fmt.sized(ea, mem.addressWidth), SpanRole.address)]);
       return;
     }
     final names = <String>[];
     final values = <String>[];
     for (final (read: r, :scale) in f.addressTerms) {
-      final width = r.part == RegPart.doubleword ? 32 : 16;
-      names.add('${width == 32 ? 'E' : ''}${r.register.label}${scale == 1 ? '' : '*$scale'}');
-      values.add('${Fmt.sized(r.value, width)}${scale == 1 ? '' : '*$scale'}');
+      final width = switch (r.part) {
+        RegPart.quadword => 64,
+        RegPart.doubleword => 32,
+        _ => 16,
+      };
+      names.add(Facts.addressTermName(r, scale));
+      values.add('${Fmt.sized(r.wide ?? r.value, width)}${scale == 1 ? '' : '*$scale'}');
     }
     if (mem.hasDisplacement && mem.displacement != 0) {
       names.add(s('calc.displacement'));
@@ -265,7 +276,7 @@ final class InsightBuilder {
     if (a.size > 1) {
       _add([
         Span('${s('calc.read')} ${Fmt.bytes(a.bytes)} → ${s('calc.little_endian')} → '),
-        Span(Fmt.sized(a.value, a.size * 8), SpanRole.changed),
+        Span(Fmt.sized(a.v, a.size * 8), SpanRole.changed),
       ]);
     } else {
       _add([Span('${s('calc.read')} '), Span(Fmt.b(a.value), SpanRole.changed)]);
@@ -278,7 +289,7 @@ final class InsightBuilder {
     _add([
       Span('${s('calc.write')} '),
       Span(Fmt.bytes(a.bytes), SpanRole.changed),
-      Span(' → ${Fmt.phys(a.physical)}'),
+      Span(' → ${f.placeOf(a)}'),
       if (a.size > 1) Span(' (${s('calc.low_byte_first')})'),
       Span(' ${s('calc.was', {'value': Fmt.bytes(a.oldBytes)})}'),
     ]);
@@ -296,13 +307,27 @@ final class InsightBuilder {
         Span(Fmt.sized(Facts.partValue(w), width), SpanRole.changed),
         Span(' ${s('calc.was', {'value': Fmt.sized(Facts.partValue(w, old: true), width)})}'),
       ]);
+      if (Facts.clearedUpper(w)) {
+        _add([
+          Span(s('calc.zero_upper', {'reg': w.register.labelFor(64), 'value': '${Fmt.qword(w.newWide!)}h'})),
+        ]);
+      }
     }
   }
 
   static const _symbols = {
-    Mnemonic.add: '+', Mnemonic.adc: '+', Mnemonic.inc: '+', Mnemonic.xadd: '+',
-    Mnemonic.sub: '−', Mnemonic.sbb: '−', Mnemonic.cmp: '−', Mnemonic.dec: '−',
-    Mnemonic.neg: '−', Mnemonic.and: 'AND', Mnemonic.or: 'OR', Mnemonic.xor: 'XOR',
+    Mnemonic.add: '+',
+    Mnemonic.adc: '+',
+    Mnemonic.inc: '+',
+    Mnemonic.xadd: '+',
+    Mnemonic.sub: '−',
+    Mnemonic.sbb: '−',
+    Mnemonic.cmp: '−',
+    Mnemonic.dec: '−',
+    Mnemonic.neg: '−',
+    Mnemonic.and: 'AND',
+    Mnemonic.or: 'OR',
+    Mnemonic.xor: 'XOR',
     Mnemonic.test: 'AND',
   };
 
@@ -311,40 +336,47 @@ final class InsightBuilder {
     if (alu == null) return;
     final w = alu.width;
     if (alu.mnemonic == Mnemonic.not) {
-      _add([Span('NOT ${Fmt.sized(alu.a, w)} = '), Span(Fmt.sized(alu.result, w), SpanRole.changed)]);
+      _add([Span('NOT ${Fmt.sized(alu.va, w)} = '), Span(Fmt.sized(alu.vr, w), SpanRole.changed)]);
       return;
     }
     final symbol = _symbols[alu.mnemonic];
     if (symbol == null) {
       // Shifts and rotates.
       _add([
-        Span(s('calc.shift', {
-          'mnemonic': alu.mnemonic.text,
-          'value': Fmt.sized(alu.a, w),
-          'count': alu.b,
-          'bits': alu.a.toRadixString(2).padLeft(w, '0'),
-          'result_bits': alu.result.toRadixString(2).padLeft(w, '0'),
-        })),
+        Span(
+          s('calc.shift', {
+            'mnemonic': alu.mnemonic.text,
+            'value': Fmt.sized(alu.va, w),
+            'count': alu.b,
+            'bits': Fmt.bits(alu.va, w),
+            'result_bits': Fmt.bits(alu.vr, w),
+          }),
+        ),
         Span(' = '),
-        Span(Fmt.sized(alu.result, w), SpanRole.changed),
+        Span(Fmt.sized(alu.vr, w), SpanRole.changed),
       ]);
       return;
     }
     final carry = alu.carryIn != 0 ? ' $symbol CF(1)' : '';
     final keep = alu.mnemonic == Mnemonic.cmp || alu.mnemonic == Mnemonic.test;
     _add([
-      Span('${Fmt.sized(alu.a, w)} $symbol ${Fmt.sized(alu.b, w)}$carry = '),
-      Span(Fmt.sized(alu.result, w), keep ? SpanRole.plain : SpanRole.changed),
+      Span('${Fmt.sized(alu.va, w)} $symbol ${Fmt.sized(alu.vb, w)}$carry = '),
+      Span(Fmt.sized(alu.vr, w), keep ? SpanRole.plain : SpanRole.changed),
       if (keep) Span(' (${s('calc.flags_only')})'),
     ]);
-    if (alu.mnemonic != Mnemonic.and &&
-        alu.mnemonic != Mnemonic.or &&
-        alu.mnemonic != Mnemonic.xor &&
-        alu.mnemonic != Mnemonic.test) {
-      final sa = Fmt.signed(alu.a, w);
-      final sb = Fmt.signed(alu.b, w);
-      final sr = Fmt.signed(alu.result, w);
-      _add([Span(s('calc.decimal', {'a': alu.a, 'b': alu.b, 'sa': sa, 'sb': sb, 'sr': sr, 'op': symbol}))]);
+    if (alu.mnemonic != Mnemonic.and && alu.mnemonic != Mnemonic.or && alu.mnemonic != Mnemonic.xor && alu.mnemonic != Mnemonic.test) {
+      _add([
+        Span(
+          s('calc.decimal', {
+            'a': Fmt.unsigned(alu.va, w),
+            'b': Fmt.unsigned(alu.vb, w),
+            'sa': Fmt.signedAny(alu.va, w),
+            'sb': Fmt.signedAny(alu.vb, w),
+            'sr': Fmt.signedAny(alu.vr, w),
+            'op': symbol,
+          }),
+        ),
+      ]);
     }
   }
 
@@ -353,24 +385,20 @@ final class InsightBuilder {
     if (alu == null) return;
     final w = alu.width;
     final signed = alu.mnemonic == Mnemonic.imul || alu.mnemonic == Mnemonic.idiv;
-    int dec(int v, int width) => signed ? Fmt.signed(v, width) : v;
-    BigInt pair(int high, int low) => (BigInt.from(high) << w) | BigInt.from(low);
+    Object dec(Object v) => signed ? Fmt.signedAny(v, w) : Fmt.unsigned(v, w);
+    BigInt big(Object v) => (v is BigInt ? v : BigInt.from(v as int)).toUnsigned(w);
+    BigInt pair(Object high, Object low) => (big(high) << w) | big(low);
     if (f.isMultiply) {
-      final product = pair(alu.upper ?? 0, alu.result);
+      final product = pair(alu.vu, alu.vr);
       _add([
-        Span('${dec(alu.a, w)} × ${dec(alu.b, w)} = '),
+        Span('${dec(alu.va)} × ${dec(alu.vb)} = '),
         Span('${signed ? product.toSigned(w * 2) : product}', SpanRole.changed),
-        Span(' = ${Fmt.pair(alu.upper ?? 0, alu.result, w)}'),
+        Span(' = ${Fmt.pair(alu.vu, alu.vr, w)}'),
       ]);
     } else {
-      final dividend = w == 32 ? pair(alu.dividendHigh ?? 0, alu.a) : BigInt.from(alu.a);
+      final dividend = w >= 32 ? pair(alu.vdh, alu.va) : BigInt.from(alu.a);
       _add([
-        Span(s('calc.divide', {
-          'a': signed ? dividend.toSigned(w * 2) : dividend,
-          'b': dec(alu.b, w),
-          'q': dec(alu.result, w),
-          'r': dec(alu.upper ?? 0, w),
-        })),
+        Span(s('calc.divide', {'a': signed ? dividend.toSigned(w * 2) : dividend, 'b': dec(alu.vb), 'q': dec(alu.vr), 'r': dec(alu.vu)})),
       ]);
     }
   }
@@ -381,21 +409,22 @@ final class InsightBuilder {
     final ss = t.memAccesses.where((a) => a.purpose == AccessPurpose.stack).firstOrNull?.segment;
     for (final op in stack.ops) {
       final reason = s('stack.${op.reason.name}');
+      final spName = f.is64 ? 'RSP' : 'SP';
       if (op.isPush) {
         _add([
-          Span('SP = ${Fmt.w(op.spBefore)} − ${op.size} = '),
-          Span(Fmt.w(op.spAfter), SpanRole.stack),
-          Span(' · ${s('calc.push_value', {'value': Fmt.sized(op.value, op.size * 8), 'reason': reason})}'),
+          Span('$spName = ${f.sp(op.spBefore)} − ${op.size} = '),
+          Span(f.sp(op.spAfter), SpanRole.stack),
+          Span(' · ${s('calc.push_value', {'value': Fmt.sized(op.v, op.size * 8), 'reason': reason})}'),
         ]);
       } else {
         _add([
-          Span(s('calc.pop_value', {'value': Fmt.sized(op.value, op.size * 8), 'reason': reason})),
-          Span(' · SP = ${Fmt.w(op.spBefore)} + ${op.size} = '),
-          Span(Fmt.w(op.spAfter), SpanRole.stack),
+          Span(s('calc.pop_value', {'value': Fmt.sized(op.v, op.size * 8), 'reason': reason})),
+          Span(' · $spName = ${f.sp(op.spBefore)} + ${op.size} = '),
+          Span(f.sp(op.spAfter), SpanRole.stack),
         ]);
       }
     }
-    if (ss != null && stack.ops.length == 1) {
+    if (ss != null && stack.ops.length == 1 && !f.is64) {
       final op = stack.ops.single;
       final at = op.isPush ? op.spAfter : op.spBefore;
       _add([
@@ -404,7 +433,9 @@ final class InsightBuilder {
       ]);
     }
     if (stack.extraRelease > 0) {
-      _add([Span(s('calc.release', {'bytes': stack.extraRelease}))]);
+      _add([
+        Span(s('calc.release', {'bytes': stack.extraRelease})),
+      ]);
     }
   }
 
@@ -415,13 +446,15 @@ final class InsightBuilder {
       case FlowKind.branch || FlowKind.loop:
         _add([
           Span('${flow.conditionText ?? ''} → '),
-          Span(flow.taken ? s('calc.taken', {'target': Fmt.w(flow.targetOffset)}) : s('calc.not_taken', {'next': Fmt.w(flow.fallThrough)}),
-              SpanRole.code),
+          Span(
+            flow.taken ? s('calc.taken', {'target': Fmt.w(flow.targetOffset)}) : s('calc.not_taken', {'next': Fmt.w(flow.fallThrough)}),
+            SpanRole.code,
+          ),
         ]);
       case FlowKind.jump || FlowKind.call || FlowKind.ret || FlowKind.iret:
         _add([
-          Span('IP ← '),
-          Span(Fmt.w(flow.targetOffset), SpanRole.code),
+          Span(f.is64 ? 'RIP ← ' : 'IP ← '),
+          Span(f.is64 ? '${Fmt.qword(flow.targetOffset)}h' : Fmt.w(flow.targetOffset), SpanRole.code),
           if (flow.far) Span(' · CS ← ${Fmt.seg(flow.targetSegment)}'),
         ]);
       case FlowKind.interrupt || FlowKind.halt:
@@ -435,9 +468,15 @@ final class InsightBuilder {
       final via = a.segmentRegister?.label ?? Fmt.seg(a.segment);
       final index = a.segmentRegister == SegReg.es ? 'DI' : 'SI';
       _add([
-        Span('${a.kind == AccessKind.read ? s('calc.read') : s('calc.write')} $via:$index = '),
-        Span(Fmt.segOff(a.segment, a.offset), SpanRole.address),
-        Span(' = ${Fmt.phys(a.physical)} → '),
+        if (f.is64) ...[
+          Span('${a.kind == AccessKind.read ? s('calc.read') : s('calc.write')} [R$index] = '),
+          Span(f.placeOf(a), SpanRole.address),
+          Span(' → '),
+        ] else ...[
+          Span('${a.kind == AccessKind.read ? s('calc.read') : s('calc.write')} $via:$index = '),
+          Span(Fmt.segOff(a.segment, a.offset), SpanRole.address),
+          Span(' = ${f.placeOf(a)} → '),
+        ],
         Span(Fmt.bytes(a.bytes), SpanRole.changed),
       ]);
     }
@@ -448,15 +487,15 @@ final class InsightBuilder {
         final sign = delta > 0x7FFF ? '−' : '+';
         final amount = delta > 0x7FFF ? 0x10000 - delta : delta;
         _add([
-          Span('${w.register.label} = ${Fmt.w(w.oldValue)} $sign $amount = '),
-          Span(Fmt.w(w.newValue), SpanRole.changed),
+          Span('${Facts.partName(w)} = ${Fmt.sized(Facts.partValue(w, old: true), Facts.partWidth(w))} $sign $amount = '),
+          Span(Fmt.sized(Facts.partValue(w), Facts.partWidth(w)), SpanRole.changed),
         ]);
       }
     }
     final rep = t.repeat;
     if (rep != null) {
       _add([
-        Span('CX: ${rep.cxBefore} → '),
+        Span('${f.is64 ? 'RCX' : 'CX'}: ${rep.cxBefore} → '),
         Span('${rep.cxAfter}', SpanRole.changed),
         Span(' · ${rep.finished ? s('calc.repeat_done') : s('calc.repeat_again')}'),
       ]);
@@ -484,9 +523,11 @@ final class InsightBuilder {
   void _portLines() {
     for (final p in t.portAccesses) {
       _add([
-        Span(p.kind == AccessKind.read
-            ? s('calc.port_in', {'port': p.port, 'value': Fmt.sized(p.value, p.size * 8)})
-            : s('calc.port_out', {'port': p.port, 'value': Fmt.sized(p.value, p.size * 8)})),
+        Span(
+          p.kind == AccessKind.read
+              ? s('calc.port_in', {'port': p.port, 'value': Fmt.sized(p.value, p.size * 8)})
+              : s('calc.port_out', {'port': p.port, 'value': Fmt.sized(p.value, p.size * 8)}),
+        ),
       ]);
     }
   }
@@ -502,13 +543,15 @@ final class InsightBuilder {
       if (!changed) continue;
       final value = delta.isSet(mask);
       final undefined = delta.undefined & mask != 0;
-      reasons.add(FlagReason(
-        name: info.name,
-        value: value,
-        changed: true,
-        undefined: undefined,
-        reason: undefined ? s('flag.undefined') : _flagReason(info.name, value),
-      ));
+      reasons.add(
+        FlagReason(
+          name: info.name,
+          value: value,
+          changed: true,
+          undefined: undefined,
+          reason: undefined ? s('flag.undefined') : _flagReason(info.name, value),
+        ),
+      );
     }
     return reasons;
   }
@@ -527,11 +570,9 @@ final class InsightBuilder {
     final w = alu.width;
     final top = w - 1;
     final result = alu.result;
-    final isSub = const {Mnemonic.sub, Mnemonic.sbb, Mnemonic.cmp, Mnemonic.neg, Mnemonic.dec, Mnemonic.cmps, Mnemonic.scas}
-        .contains(m);
+    final isSub = const {Mnemonic.sub, Mnemonic.sbb, Mnemonic.cmp, Mnemonic.neg, Mnemonic.dec, Mnemonic.cmps, Mnemonic.scas}.contains(m);
     final isLogic = const {Mnemonic.and, Mnemonic.or, Mnemonic.xor, Mnemonic.test}.contains(m);
-    final isShift = const {Mnemonic.shl, Mnemonic.shr, Mnemonic.sar, Mnemonic.rol, Mnemonic.ror, Mnemonic.rcl, Mnemonic.rcr}
-        .contains(m);
+    final isShift = const {Mnemonic.shl, Mnemonic.shr, Mnemonic.sar, Mnemonic.rol, Mnemonic.ror, Mnemonic.rcl, Mnemonic.rcr}.contains(m);
     final isMul = const {Mnemonic.mul, Mnemonic.imul}.contains(m);
     switch (name) {
       case 'ZF':
@@ -548,7 +589,7 @@ final class InsightBuilder {
         if (isMul) return s('flag.mul.$bit', {'upper': w == 8 ? 'AH' : (w == 32 ? 'EDX' : 'DX')});
         if (isShift) return s('flag.cf_shift', {'bit': bit});
         return isSub
-            ? s('flag.cf_sub.$bit', {'a': Fmt.sized(alu.a, w), 'b': Fmt.sized(alu.b, w)})
+            ? s('flag.cf_sub.$bit', {'a': Fmt.sized(alu.va, w), 'b': Fmt.sized(alu.vb, w)})
             : s('flag.cf.$bit', {'max': w == 8 ? 255 : 65535, 'top': top});
       case 'OF':
         if (isLogic) return s('flag.logic_clear');
@@ -569,7 +610,5 @@ final class InsightBuilder {
     }
   }
 
-  List<String> _notes() => [
-        for (final n in t.notices) n.message,
-      ];
+  List<String> _notes() => [for (final n in t.notices) n.message];
 }

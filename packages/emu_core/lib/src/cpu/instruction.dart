@@ -2,24 +2,102 @@ import 'registers.dart';
 
 /// Every operation the 8086 can perform. Opcode aliases map onto these.
 enum Mnemonic {
-  aaa, aad, aam, aas, adc, add, and, call, callFar, cbw, clc, cld, cli, cmc,
-  cmp, cmps, cwd, daa, das, dec, div, esc, hlt, idiv, imul, in_, inc, int_,
-  into, iret, jcc, jcxz, jmp, jmpFar, lahf, lds, lea, les, lods, loop, loope,
-  loopne, mov, movsx, movzx, movs, mul, neg, nop, not, or, out, pop, popa, popf, push, pusha, pushf, rcl,
-  rcr, ret, retf, rol, ror, sahf, salc, sar, sbb, scas, setmo, shl, shr, stc,
-  std, sti, stos, sub, test, wait, xadd, xchg, xlat, xor, setcc,
+  aaa,
+  aad,
+  aam,
+  aas,
+  adc,
+  add,
+  and,
+  call,
+  callFar,
+  cbw,
+  clc,
+  cld,
+  cli,
+  cmc,
+  cmp,
+  cmps,
+  cwd,
+  daa,
+  das,
+  dec,
+  div,
+  esc,
+  hlt,
+  idiv,
+  imul,
+  in_,
+  inc,
+  int_,
+  into,
+  iret,
+  jcc,
+  jcxz,
+  jmp,
+  jmpFar,
+  lahf,
+  lds,
+  lea,
+  les,
+  lods,
+  loop,
+  loope,
+  loopne,
+  mov,
+  movsx,
+  movzx,
+  movs,
+  mul,
+  neg,
+  nop,
+  not,
+  or,
+  out,
+  pop,
+  popa,
+  popf,
+  push,
+  pusha,
+  pushf,
+  rcl,
+  rcr,
+  ret,
+  retf,
+  rol,
+  ror,
+  sahf,
+  salc,
+  sar,
+  sbb,
+  scas,
+  setmo,
+  shl,
+  shr,
+  stc,
+  std,
+  sti,
+  stos,
+  sub,
+  test,
+  wait,
+  xadd,
+  xchg,
+  xlat,
+  xor,
+  setcc,
 
   /// Opcode with no defined 8086 behaviour that we treat as a no-op.
   undefined;
 
   /// Assembly spelling (without the condition for Jcc).
   String get text => switch (this) {
-        in_ => 'IN',
-        int_ => 'INT',
-        callFar => 'CALL',
-        jmpFar => 'JMP',
-        _ => name.toUpperCase(),
-      };
+    in_ => 'IN',
+    int_ => 'INT',
+    callFar => 'CALL',
+    jmpFar => 'JMP',
+    _ => name.toUpperCase(),
+  };
 }
 
 /// Condition-code names for Jcc, indexed by the low nibble of the opcode.
@@ -49,6 +127,7 @@ enum AddressingMode {
   basedIndexed('based-indexed'),
   basedIndexedDisplacement('based-indexed + displacement'),
   relative('relative'),
+  ripRelative('RIP-relative'),
   implied('implied'),
   string('string'),
   port('port');
@@ -94,7 +173,7 @@ final class Reg16Operand extends Operand {
   @override
   final int width;
   @override
-  String toString() => width == 32 ? reg.extendedLabel : reg.label;
+  String toString() => reg.labelFor(width);
 }
 
 final class SegOperand extends Operand {
@@ -119,6 +198,7 @@ final class MemOperand extends Operand {
     this.addressWidth = 16,
     this.indexScale = 1,
     this.sib,
+    this.ripRelative = false,
   });
 
   @override
@@ -128,6 +208,10 @@ final class MemOperand extends Operand {
   final int addressWidth;
   final int indexScale;
   final int? sib;
+
+  /// 64-bit mode `[RIP+disp32]`; [displacement] then holds the resolved
+  /// target address.
+  final bool ripRelative;
 
   /// BX or BP, if used.
   final Reg16? base;
@@ -142,11 +226,10 @@ final class MemOperand extends Operand {
   bool get isDirect => base == null && index == null;
 
   AddressingMode get mode {
+    if (ripRelative) return AddressingMode.ripRelative;
     if (isDirect) return AddressingMode.direct;
     if (base != null && index != null) {
-      return hasDisplacement && displacement != 0
-          ? AddressingMode.basedIndexedDisplacement
-          : AddressingMode.basedIndexed;
+      return hasDisplacement && displacement != 0 ? AddressingMode.basedIndexedDisplacement : AddressingMode.basedIndexed;
     }
     if (!hasDisplacement || displacement == 0) {
       return AddressingMode.registerIndirect;
@@ -156,17 +239,16 @@ final class MemOperand extends Operand {
 
   /// `[BX+SI+04h]` without size or segment.
   String get addressText {
+    if (ripRelative) return '[${_hex(displacement & 0xFFFFFFFF, pad: 8)}]';
     final parts = <String>[
-      if (base != null) addressWidth == 32 ? base!.extendedLabel : base!.label,
-      if (index != null) '${addressWidth == 32 ? index!.extendedLabel : index!.label}${indexScale == 1 ? '' : '*$indexScale'}',
+      if (base != null) base!.labelFor(addressWidth),
+      if (index != null) '${index!.labelFor(addressWidth)}${indexScale == 1 ? '' : '*$indexScale'}',
     ];
     var text = parts.join('+');
     if (isDirect) {
-      text = addressWidth == 32 ? _hex(displacement & 0xFFFFFFFF, pad: 8) : _hex(displacement & 0xFFFF, pad: 4);
+      text = addressWidth >= 32 ? _hex(displacement & 0xFFFFFFFF, pad: 8) : _hex(displacement & 0xFFFF, pad: 4);
     } else if (hasDisplacement && displacement != 0) {
-      text += displacement < 0
-          ? '-${_hex(-displacement)}'
-          : '+${_hex(displacement)}';
+      text += displacement < 0 ? '-${_hex(-displacement)}' : '+${_hex(displacement)}';
     }
     return '[$text]';
   }
@@ -179,12 +261,24 @@ final class MemOperand extends Operand {
 }
 
 final class ImmOperand extends Operand {
-  const ImmOperand(this.value, this.width);
+  const ImmOperand(this.value, this.width, {this.wide});
   final int value;
   @override
   final int width;
+
+  /// The exact value of a 64-bit immediate ([value] holds its low 32 bits).
+  final BigInt? wide;
+
+  /// The value as 64 bits (sign-extended imm32 for most 64-bit forms).
+  BigInt get value64 => wide ?? BigInt.from(value);
+
   @override
-  String toString() => _hex(value);
+  String toString() {
+    final w = wide;
+    if (w == null) return _hex(value);
+    final digits = w.toRadixString(16).toUpperCase();
+    return RegExp('^[A-F]').hasMatch(digits) ? '0${digits}h' : (w < BigInt.from(10) ? digits : '${digits}h');
+  }
 }
 
 /// A near jump/call target (already resolved to an absolute offset).
@@ -206,8 +300,7 @@ final class FarOperand extends Operand {
   @override
   int get width => 32;
   @override
-  String toString() =>
-      '${_hex(segment, pad: 4, suffix: false)}:${_hex(offset, pad: 4, suffix: false)}';
+  String toString() => '${_hex(segment, pad: 4, suffix: false)}:${_hex(offset, pad: 4, suffix: false)}';
 }
 
 /// One decoded instruction, including its prefixes.
@@ -225,6 +318,8 @@ final class DecodedInstruction {
     this.rep,
     this.lock = false,
     this.condition,
+    this.rex = 0,
+    this.mode64 = false,
   });
 
   /// CS and IP of the first byte (including prefixes).
@@ -247,6 +342,12 @@ final class DecodedInstruction {
   /// Condition code 0–15 for Jcc.
   final int? condition;
 
+  /// The REX prefix byte (40h–4Fh) in 64-bit mode, or 0.
+  final int rex;
+
+  /// Decoded in x86-64 64-bit mode (flat addresses, RIP, 8-byte stack).
+  final bool mode64;
+
   int get length => bytes.length;
   int get nextOffset => (offset + bytes.length) & 0xFFFF;
 
@@ -258,14 +359,9 @@ final class DecodedInstruction {
   }
 
   bool get isString => switch (mnemonic) {
-        Mnemonic.movs ||
-        Mnemonic.cmps ||
-        Mnemonic.scas ||
-        Mnemonic.lods ||
-        Mnemonic.stos =>
-          true,
-        _ => false,
-      };
+    Mnemonic.movs || Mnemonic.cmps || Mnemonic.scas || Mnemonic.lods || Mnemonic.stos => true,
+    _ => false,
+  };
 
   AddressingMode get addressingMode {
     final mem = memoryOperand;
@@ -285,17 +381,23 @@ final class DecodedInstruction {
     final base = switch (mnemonic) {
       Mnemonic.jcc => jccNames[condition!],
       Mnemonic.jcxz when width == 32 => 'JECXZ',
+      Mnemonic.jcxz when width == 64 => 'JRCXZ',
       Mnemonic.setcc => 'SET${jccNames[condition!].substring(1)}',
-      Mnemonic.movs ||
-      Mnemonic.cmps ||
-      Mnemonic.scas ||
-      Mnemonic.lods ||
-      Mnemonic.stos =>
-        '${mnemonic.text}${switch (width) { 8 => 'B', 32 => 'D', _ => 'W' }}',
+      Mnemonic.movs || Mnemonic.cmps || Mnemonic.scas || Mnemonic.lods || Mnemonic.stos =>
+        '${mnemonic.text}${switch (width) {
+          8 => 'B',
+          32 => 'D',
+          64 => 'Q',
+          _ => 'W',
+        }}',
       Mnemonic.retf => 'RETF',
       Mnemonic.cbw when width == 16 => 'CWDE',
+      Mnemonic.cbw when width == 32 => 'CDQE',
       Mnemonic.cwd when width == 32 => 'CDQ',
+      Mnemonic.cwd when width == 64 => 'CQO',
+      Mnemonic.movsx when operands.length == 2 && operands[1].width == 32 => 'MOVSXD',
       Mnemonic.pushf || Mnemonic.popf || Mnemonic.pusha || Mnemonic.popa when width == 32 => '${mnemonic.text}D',
+      Mnemonic.pushf || Mnemonic.popf when width == 64 => '${mnemonic.text}Q',
       _ => mnemonic.text,
     };
     return rep == null ? base : '${rep!.text} $base';
@@ -305,21 +407,24 @@ final class DecodedInstruction {
   String get text {
     if (operands.isEmpty) return mnemonicText;
     final needsSize = _needsSizeHint;
-    final ops = operands.map((o) {
-      if (o is MemOperand && needsSize) {
-        final size = switch (o.width) { 8 => 'BYTE', 32 => 'DWORD', _ => 'WORD' };
-        return '$size PTR $o';
-      }
-      if (o is MemOperand &&
-          (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar)) {
-        return 'FAR $o';
-      }
-      return o.toString();
-    }).join(', ');
-    final far = (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar) &&
-            operands.single is FarOperand
-        ? 'FAR '
-        : '';
+    final ops = operands
+        .map((o) {
+          if (o is MemOperand && needsSize) {
+            final size = switch (o.width) {
+              8 => 'BYTE',
+              32 => 'DWORD',
+              64 => 'QWORD',
+              _ => 'WORD',
+            };
+            return '$size PTR $o';
+          }
+          if (o is MemOperand && (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar)) {
+            return 'FAR $o';
+          }
+          return o.toString();
+        })
+        .join(', ');
+    final far = (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar) && operands.single is FarOperand ? 'FAR ' : '';
     return '$mnemonicText $far$ops';
   }
 
@@ -328,9 +433,7 @@ final class DecodedInstruction {
     if (mnemonic == Mnemonic.callFar || mnemonic == Mnemonic.jmpFar) {
       return false;
     }
-    return !operands.any(
-      (o) => o is Reg8Operand || o is Reg16Operand || o is SegOperand,
-    );
+    return !operands.any((o) => o is Reg8Operand || o is Reg16Operand || o is SegOperand);
   }
 
   @override

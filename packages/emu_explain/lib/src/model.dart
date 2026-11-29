@@ -41,13 +41,7 @@ final class CalcLine {
 
 /// Why one flag has its new value.
 final class FlagReason {
-  const FlagReason({
-    required this.name,
-    required this.value,
-    required this.reason,
-    this.changed = true,
-    this.undefined = false,
-  });
+  const FlagReason({required this.name, required this.value, required this.reason, this.changed = true, this.undefined = false});
 
   final String name;
   final bool value;
@@ -100,36 +94,13 @@ final class Insight {
 }
 
 /// What a beat is about. Quick mode keeps only [address] and [result].
-enum BeatKind {
-  fetch,
-  address,
-  read,
-  write,
-  move,
-  operands,
-  compute,
-  result,
-  flags,
-  stack,
-  test,
-  jump,
-  lookup,
-  service,
-  port,
-  advance,
-}
+enum BeatKind { fetch, address, read, write, move, operands, compute, result, flags, stack, test, jump, lookup, service, port, advance }
 
 enum FlightKind { data, address }
 
 /// A value travelling between two anchors.
 final class Flight {
-  const Flight({
-    required this.value,
-    required this.from,
-    required this.to,
-    this.kind = FlightKind.data,
-    this.label,
-  });
+  const Flight({required this.value, required this.from, required this.to, this.kind = FlightKind.data, this.label});
 
   /// Text on the chip, e.g. `FF`.
   final String value;
@@ -180,9 +151,9 @@ final class BeatPlan {
 
   /// The beats Quick mode plays.
   List<Beat> get quick => [
-        for (final b in beats)
-          if (b.kind == BeatKind.address || b.kind == BeatKind.result) b,
-      ];
+    for (final b in beats)
+      if (b.kind == BeatKind.address || b.kind == BeatKind.result) b,
+  ];
 
   Beat? byKind(BeatKind kind) {
     for (final b in beats) {

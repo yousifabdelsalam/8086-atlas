@@ -16,8 +16,16 @@ final class AluResult {
 /// Pure 8086 arithmetic. Every function takes the incoming FLAGS so that
 /// flags the operation does not touch are preserved exactly.
 abstract final class Alu {
-  static int mask(int width) => switch (width) { 8 => 0xFF, 32 => 0xFFFFFFFF, _ => 0xFFFF };
-  static int signBit(int width) => switch (width) { 8 => 0x80, 32 => 0x80000000, _ => 0x8000 };
+  static int mask(int width) => switch (width) {
+    8 => 0xFF,
+    32 => 0xFFFFFFFF,
+    _ => 0xFFFF,
+  };
+  static int signBit(int width) => switch (width) {
+    8 => 0x80,
+    32 => 0x80000000,
+    _ => 0x8000,
+  };
 
   static bool parityEven(int value) {
     var v = value & 0xFF;
@@ -37,8 +45,7 @@ abstract final class Alu {
     return f;
   }
 
-  static int _set(int flags, int clearMask, int setBits) =>
-      (flags & ~clearMask) | setBits;
+  static int _set(int flags, int clearMask, int setBits) => (flags & ~clearMask) | setBits;
 
   /// ADD / ADC.
   static AluResult add(int a, int b, int carryIn, int width, int flags) {
@@ -75,21 +82,13 @@ abstract final class Alu {
   /// INC: like ADD 1 but CF is preserved.
   static AluResult inc(int a, int width, int flags) {
     final r = add(a, 1, 0, width, flags);
-    return AluResult(
-      r.result,
-      (r.flags & ~Flag.cf) | (flags & Flag.cf),
-      carryBits: r.carryBits,
-    );
+    return AluResult(r.result, (r.flags & ~Flag.cf) | (flags & Flag.cf), carryBits: r.carryBits);
   }
 
   /// DEC: like SUB 1 but CF is preserved.
   static AluResult dec(int a, int width, int flags) {
     final r = sub(a, 1, 0, width, flags);
-    return AluResult(
-      r.result,
-      (r.flags & ~Flag.cf) | (flags & Flag.cf),
-      carryBits: r.carryBits,
-    );
+    return AluResult(r.result, (r.flags & ~Flag.cf) | (flags & Flag.cf), carryBits: r.carryBits);
   }
 
   /// AND / OR / XOR / TEST: CF = OF = 0, AF = 0 (undefined on the 8086).
@@ -155,6 +154,97 @@ abstract final class Alu {
       f = _set(f, Flag.sf | Flag.zf | Flag.pf | Flag.af, szp(r, width));
     }
     return AluResult(r, f);
+  }
+
+  // ------------------------------------------------- 64-bit (x86-64 mode)
+  //
+  // Exact on every platform: JavaScript numbers cannot hold 64-bit values,
+  // so these work on BigInt.
+
+  static final BigInt _sign64 = BigInt.one << 63;
+  static final BigInt _x10 = BigInt.from(0x10);
+
+  static int szp64(BigInt result) {
+    final r = U64.wrap(result);
+    var f = 0;
+    if (r == BigInt.zero) f |= Flag.zf;
+    if ((r & _sign64) != BigInt.zero) f |= Flag.sf;
+    if (parityEven(U64.low(r) & 0xFF)) f |= Flag.pf;
+    return f;
+  }
+
+  static ({BigInt result, int flags}) add64(BigInt a, BigInt b, int carryIn, int flags) {
+    final raw = a + b + BigInt.from(carryIn);
+    final r = U64.wrap(raw);
+    var f = szp64(r);
+    if (raw > U64.mask) f |= Flag.cf;
+    if (((a ^ b ^ r) & _x10) != BigInt.zero) f |= Flag.af;
+    if (((a ^ r) & (b ^ r) & _sign64) != BigInt.zero) f |= Flag.of;
+    return (result: r, flags: _set(flags, Flag.arithmetic, f));
+  }
+
+  static ({BigInt result, int flags}) sub64(BigInt a, BigInt b, int borrowIn, int flags) {
+    final raw = a - b - BigInt.from(borrowIn);
+    final r = U64.wrap(raw);
+    var f = szp64(r);
+    if (raw < BigInt.zero) f |= Flag.cf;
+    if (((a ^ b ^ r) & _x10) != BigInt.zero) f |= Flag.af;
+    if (((a ^ b) & (a ^ r) & _sign64) != BigInt.zero) f |= Flag.of;
+    return (result: r, flags: _set(flags, Flag.arithmetic, f));
+  }
+
+  static ({BigInt result, int flags}) logic64(BigInt result, int flags) {
+    final r = U64.wrap(result);
+    return (result: r, flags: _set(flags, Flag.arithmetic, szp64(r)));
+  }
+
+  /// Shift / rotate of a 64-bit value; [count] is already masked to 0–63.
+  static ({BigInt result, int flags}) shift64(int op, BigInt value, int count, int flags) {
+    var r = U64.wrap(value);
+    if (count == 0) return (result: r, flags: flags);
+    var cf = (flags & Flag.cf) != 0;
+    var of = (flags & Flag.of) != 0;
+    bool top(BigInt v) => (v & _sign64) != BigInt.zero;
+    bool low(BigInt v) => (v & BigInt.one) != BigInt.zero;
+    for (var i = 0; i < count; i++) {
+      switch (op) {
+        case 0: // ROL
+          cf = top(r);
+          r = U64.wrap((r << 1) | (cf ? BigInt.one : BigInt.zero));
+          of = top(r) != cf;
+        case 1: // ROR
+          cf = low(r);
+          r = (r >> 1) | (cf ? _sign64 : BigInt.zero);
+          of = top(r) != ((r & (_sign64 >> 1)) != BigInt.zero);
+        case 2: // RCL
+          final out = top(r);
+          r = U64.wrap((r << 1) | (cf ? BigInt.one : BigInt.zero));
+          cf = out;
+          of = top(r) != cf;
+        case 3: // RCR
+          of = top(r) != cf;
+          final out = low(r);
+          r = (r >> 1) | (cf ? _sign64 : BigInt.zero);
+          cf = out;
+        case 4: // SHL / SAL
+          cf = top(r);
+          r = U64.wrap(r << 1);
+          of = top(r) != cf;
+        case 5: // SHR
+          of = top(r);
+          cf = low(r);
+          r = r >> 1;
+        default: // SAR
+          cf = low(r);
+          r = (r >> 1) | (r & _sign64);
+          of = false;
+      }
+    }
+    var f = flags & ~(Flag.cf | Flag.of);
+    if (cf) f |= Flag.cf;
+    if (of) f |= Flag.of;
+    if (op >= 4) f = _set(f, Flag.sf | Flag.zf | Flag.pf | Flag.af, szp64(r));
+    return (result: r, flags: f);
   }
 
   static int signExtend(int value, int width) {

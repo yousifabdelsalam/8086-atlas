@@ -37,6 +37,9 @@ abstract final class ChipLayout {
     DataNode.si: const Rect.fromLTWH(750, _lowTop, 160, 110),
     DataNode.di: const Rect.fromLTWH(930, _lowTop, 160, 110),
     DataNode.flags: const Rect.fromLTWH(1110, _lowTop, 120, 110),
+
+    /// R8–R15 (64-bit mode only), right of DX.
+    DataNode.upper: Rect.fromLTWH(1050, _regTop, 180, _regSize.height),
     DataNode.cs: const Rect.fromLTWH(60, _segTop, 122, 104),
     DataNode.ds: const Rect.fromLTWH(192, _segTop, 122, 104),
     DataNode.ss: const Rect.fromLTWH(324, _segTop, 122, 104),
@@ -61,7 +64,7 @@ abstract final class ChipLayout {
   static List<Offset> entry(DataNode n, {double? rowY}) {
     final r = boxes[n]!;
     switch (n) {
-      case DataNode.ax || DataNode.bx || DataNode.cx || DataNode.dx:
+      case DataNode.ax || DataNode.bx || DataNode.cx || DataNode.dx || DataNode.upper:
         return [Offset(r.center.dx, r.bottom), Offset(r.center.dx, busY)];
       case DataNode.alu || DataNode.sp || DataNode.bp || DataNode.si || DataNode.di || DataNode.flags:
         return [Offset(r.center.dx, r.top), Offset(r.center.dx, busY)];
@@ -126,7 +129,7 @@ abstract final class ChipLayout {
         ..lineTo(adder.left + 60, adder.bottom);
       return path;
     }
-    if (const {DataNode.ax, DataNode.bx, DataNode.cx, DataNode.dx}.contains(from)) {
+    if (const {DataNode.ax, DataNode.bx, DataNode.cx, DataNode.dx, DataNode.upper}.contains(from)) {
       path
         ..moveTo(r.center.dx, r.bottom)
         ..lineTo(r.center.dx, 342)

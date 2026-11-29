@@ -72,17 +72,39 @@ final class Encoder {
   const Encoder();
 
   static const aluOps = ['ADD', 'OR', 'ADC', 'SBB', 'AND', 'SUB', 'XOR', 'CMP'];
-  static const shiftOps = {
-    'ROL': 0, 'ROR': 1, 'RCL': 2, 'RCR': 3, 'SHL': 4, 'SAL': 4, 'SHR': 5, 'SAR': 7,
-  };
+  static const shiftOps = {'ROL': 0, 'ROR': 1, 'RCL': 2, 'RCR': 3, 'SHL': 4, 'SAL': 4, 'SHR': 5, 'SAR': 7};
   static const unaryOps = {'NOT': 2, 'NEG': 3, 'MUL': 4, 'IMUL': 5, 'DIV': 6, 'IDIV': 7};
   static const jcc = {
-    'JO': 0x70, 'JNO': 0x71, 'JB': 0x72, 'JC': 0x72, 'JNAE': 0x72,
-    'JAE': 0x73, 'JNB': 0x73, 'JNC': 0x73, 'JE': 0x74, 'JZ': 0x74,
-    'JNE': 0x75, 'JNZ': 0x75, 'JBE': 0x76, 'JNA': 0x76, 'JA': 0x77,
-    'JNBE': 0x77, 'JS': 0x78, 'JNS': 0x79, 'JP': 0x7A, 'JPE': 0x7A,
-    'JNP': 0x7B, 'JPO': 0x7B, 'JL': 0x7C, 'JNGE': 0x7C, 'JGE': 0x7D,
-    'JNL': 0x7D, 'JLE': 0x7E, 'JNG': 0x7E, 'JG': 0x7F, 'JNLE': 0x7F,
+    'JO': 0x70,
+    'JNO': 0x71,
+    'JB': 0x72,
+    'JC': 0x72,
+    'JNAE': 0x72,
+    'JAE': 0x73,
+    'JNB': 0x73,
+    'JNC': 0x73,
+    'JE': 0x74,
+    'JZ': 0x74,
+    'JNE': 0x75,
+    'JNZ': 0x75,
+    'JBE': 0x76,
+    'JNA': 0x76,
+    'JA': 0x77,
+    'JNBE': 0x77,
+    'JS': 0x78,
+    'JNS': 0x79,
+    'JP': 0x7A,
+    'JPE': 0x7A,
+    'JNP': 0x7B,
+    'JPO': 0x7B,
+    'JL': 0x7C,
+    'JNGE': 0x7C,
+    'JGE': 0x7D,
+    'JNL': 0x7D,
+    'JLE': 0x7E,
+    'JNG': 0x7E,
+    'JG': 0x7F,
+    'JNLE': 0x7F,
   };
   static const loops = {'LOOPNE': 0xE0, 'LOOPNZ': 0xE0, 'LOOPE': 0xE1, 'LOOPZ': 0xE1, 'LOOP': 0xE2, 'JCXZ': 0xE3, 'JECXZ': 0xE3};
   static final setcc = {for (final entry in jcc.entries) 'SET${entry.key.substring(1)}': entry.value + 0x20};
@@ -98,25 +120,67 @@ final class Encoder {
     // 80186 additions that emu8086 accepts in its 8086 mode.
     'PUSHA': [0x60], 'POPA': [0x61],
   };
+
   /// No-operand 80386 forms: the 0x66 operand-size prefix makes the
   /// 16-bit instruction work on doublewords.
   static const simple386 = {
-    'PUSHAD': [0x66, 0x60], 'POPAD': [0x66, 0x61], 'PUSHFD': [0x66, 0x9C], 'POPFD': [0x66, 0x9D],
-    'CWDE': [0x66, 0x98], 'CDQ': [0x66, 0x99], 'MOVSD': [0x66, 0xA5], 'CMPSD': [0x66, 0xA7],
-    'STOSD': [0x66, 0xAB], 'LODSD': [0x66, 0xAD], 'SCASD': [0x66, 0xAF],
+    'PUSHAD': [0x66, 0x60],
+    'POPAD': [0x66, 0x61],
+    'PUSHFD': [0x66, 0x9C],
+    'POPFD': [0x66, 0x9D],
+    'CWDE': [0x66, 0x98],
+    'CDQ': [0x66, 0x99],
+    'MOVSD': [0x66, 0xA5],
+    'CMPSD': [0x66, 0xA7],
+    'STOSD': [0x66, 0xAB],
+    'LODSD': [0x66, 0xAD],
+    'SCASD': [0x66, 0xAF],
   };
 
-  static const prefixes = {
-    'REP': 0xF3, 'REPE': 0xF3, 'REPZ': 0xF3, 'REPNE': 0xF2, 'REPNZ': 0xF2, 'LOCK': 0xF0,
-  };
+  static const prefixes = {'REP': 0xF3, 'REPE': 0xF3, 'REPZ': 0xF3, 'REPNE': 0xF2, 'REPNZ': 0xF2, 'LOCK': 0xF0};
 
   /// Every mnemonic the encoder accepts (for "did you mean" suggestions).
   static final Set<String> mnemonics = {
-    ...aluOps, ...shiftOps.keys, ...unaryOps.keys, ...jcc.keys, ...loops.keys, ...setcc.keys,
-    ...simple.keys, ...simple386.keys, ...prefixes.keys, 'XADD', 'PUSHW', 'PUSHD',
-    'MOV', 'TEST', 'XCHG', 'LEA', 'LDS', 'LES', 'PUSH', 'POP', 'INC', 'DEC',
-    'IN', 'OUT', 'INT', 'JMP', 'CALL', 'RET', 'RETN', 'RETF', 'AAM', 'AAD',
-    'XLAT', 'MOVS', 'CMPS', 'STOS', 'LODS', 'SCAS', 'MOVSX', 'MOVZX',
+    ...aluOps,
+    ...shiftOps.keys,
+    ...unaryOps.keys,
+    ...jcc.keys,
+    ...loops.keys,
+    ...setcc.keys,
+    ...simple.keys,
+    ...simple386.keys,
+    ...prefixes.keys,
+    'XADD',
+    'PUSHW',
+    'PUSHD',
+    'MOV',
+    'TEST',
+    'XCHG',
+    'LEA',
+    'LDS',
+    'LES',
+    'PUSH',
+    'POP',
+    'INC',
+    'DEC',
+    'IN',
+    'OUT',
+    'INT',
+    'JMP',
+    'CALL',
+    'RET',
+    'RETN',
+    'RETF',
+    'AAM',
+    'AAD',
+    'XLAT',
+    'MOVS',
+    'CMPS',
+    'STOS',
+    'LODS',
+    'SCAS',
+    'MOVSX',
+    'MOVZX',
   };
 
   Encoded encode(String mnemonic, List<AsmOperand> ops, EncodeContext ctx) {
@@ -127,7 +191,9 @@ final class Encoder {
         ? ops.firstOrNull is RegOperand && _size(ops.first) == 4
         : ops.any((o) => _size(o) == 4 || (m == 'PUSH' && o is ImmOperandSpec && o.size == 4));
     if (usesDoubleword && ctx.is386) {
-      if (aluIndex < 0 && !shiftOps.containsKey(m) && !unaryOps.containsKey(m) &&
+      if (aluIndex < 0 &&
+          !shiftOps.containsKey(m) &&
+          !unaryOps.containsKey(m) &&
           !const {'MOV', 'MOVSX', 'MOVZX', 'TEST', 'XCHG', 'INC', 'DEC', 'LEA', 'PUSH', 'POP', 'XADD'}.contains(m)) {
         throw AsmError('asm.unsupported_386_form', '$m with a doubleword operand is outside the supported 80386 real-mode subset.');
       }
@@ -146,10 +212,11 @@ final class Encoder {
       _shift(w, m, shiftOps[m]!, _two(m, ops));
     } else if (unaryOps.containsKey(m)) {
       if (ops.length != 1) {
-        throw AsmError('asm.operand_count', '$m takes one operand on the 8086.',
-            hint: m == 'IMUL' || m == 'MUL'
-                ? '$m multiplies AL or AX by the operand: $m BL.'
-                : null);
+        throw AsmError(
+          'asm.operand_count',
+          '$m takes one operand on the 8086.',
+          hint: m == 'IMUL' || m == 'MUL' ? '$m multiplies AL or AX by the operand: $m BL.' : null,
+        );
       }
       _group3(w, m, unaryOps[m]!, ops.single);
     } else if (jcc.containsKey(m) || loops.containsKey(m)) {
@@ -190,8 +257,12 @@ final class Encoder {
           _requires386(w, m);
           final (dst, src) = _two(m, ops);
           if (src is! RegOperand || dst is ImmOperandSpec || dst is SegRegOperand) {
-            throw AsmError('asm.operand_kind', 'XADD needs a register or memory destination and a register source.',
-                hint: 'XADD AX, BX', column: src.column);
+            throw AsmError(
+              'asm.operand_kind',
+              'XADD needs a register or memory destination and a register source.',
+              hint: 'XADD AX, BX',
+              column: src.column,
+            );
           }
           w.bytes.addAll([0x0F, src.width == 8 ? 0xC0 : 0xC1]);
           w.modrm(src.code, dst);
@@ -242,9 +313,7 @@ final class Encoder {
 
   static (AsmOperand, AsmOperand) _two(String m, List<AsmOperand> ops) {
     if (ops.length != 2) {
-      throw AsmError('asm.operand_count',
-          '$m needs two operands (destination, source), found ${ops.length}.',
-          hint: 'Example: $m AX, BX');
+      throw AsmError('asm.operand_count', '$m needs two operands (destination, source), found ${ops.length}.', hint: 'Example: $m AX, BX');
     }
     return (ops[0], ops[1]);
   }
@@ -258,8 +327,7 @@ final class Encoder {
 
   static void _none(String m, List<AsmOperand> ops) {
     if (ops.isNotEmpty) {
-      throw AsmError('asm.operand_count', '$m takes no operands.',
-          column: ops.first.column);
+      throw AsmError('asm.operand_count', '$m takes no operands.', column: ops.first.column);
     }
   }
 
@@ -269,26 +337,25 @@ final class Encoder {
   }
 
   static int? _size(AsmOperand o) => switch (o) {
-        RegOperand(:final width) => width ~/ 8,
-        SegRegOperand() => 2,
-        MemOperandSpec() => o.effectiveSize,
-        ImmOperandSpec() => null,
-        FarImmOperand() => 4,
-      };
+    RegOperand(:final width) => width ~/ 8,
+    SegRegOperand() => 2,
+    MemOperandSpec() => o.effectiveSize,
+    ImmOperandSpec() => null,
+    FarImmOperand() => 4,
+  };
 
   static String _describe(AsmOperand o) => switch (o) {
-        RegOperand(:final name, :final width) => '$name is ${width == 8 ? 'a byte' : 'a word'}',
-        MemOperandSpec(:final displacement) =>
-          "'${displacement.symbol?.name ?? 'memory'}' is ${_sizeName(o.effectiveSize)}",
-        _ => 'the operand is ${_sizeName(_size(o))}',
-      };
+    RegOperand(:final name, :final width) => '$name is ${width == 8 ? 'a byte' : 'a word'}',
+    MemOperandSpec(:final displacement) => "'${displacement.symbol?.name ?? 'memory'}' is ${_sizeName(o.effectiveSize)}",
+    _ => 'the operand is ${_sizeName(_size(o))}',
+  };
 
   static String _sizeName(int? size) => switch (size) {
-        1 => 'a byte',
-        2 => 'a word',
-        4 => 'a double word',
-        _ => 'of unknown size',
-      };
+    1 => 'a byte',
+    2 => 'a word',
+    4 => 'a double word',
+    _ => 'of unknown size',
+  };
 
   /// Width in bits of a two-operand instruction, checking both sides agree.
   static int _width(_Writer w, String m, AsmOperand a, AsmOperand b) {
@@ -296,12 +363,14 @@ final class Encoder {
     final sa = _size(a);
     final sb = _size(b);
     if (sa != null && sb != null && sa != sb) {
-      throw AsmError('asm.size_mismatch',
-          'Sizes do not match: ${_describe(a)} but ${_describe(b)}.',
-          hint: a is MemOperandSpec || b is MemOperandSpec
-              ? 'Write BYTE PTR or WORD PTR on the memory operand to choose the size.'
-              : 'Use registers of the same size (AL with BL, AX with BX).',
-          column: b.column);
+      throw AsmError(
+        'asm.size_mismatch',
+        'Sizes do not match: ${_describe(a)} but ${_describe(b)}.',
+        hint: a is MemOperandSpec || b is MemOperandSpec
+            ? 'Write BYTE PTR or WORD PTR on the memory operand to choose the size.'
+            : 'Use registers of the same size (AL with BL, AX with BX).',
+        column: b.column,
+      );
     }
     final s = sa ?? sb;
     if (s == null) {
@@ -310,23 +379,21 @@ final class Encoder {
       final hint = texts.length == 2
           ? 'Write $m BYTE PTR ${texts[0]}, ${texts[1]} or WORD PTR.'
           : 'Write BYTE PTR or WORD PTR before $example.';
-      throw AsmError('asm.size_unknown',
-          'Size is unknown: the CPU cannot tell if $example is a byte or a word.',
-          hint: hint,
-          column: a.column);
+      throw AsmError(
+        'asm.size_unknown',
+        'Size is unknown: the CPU cannot tell if $example is a byte or a word.',
+        hint: hint,
+        column: a.column,
+      );
     }
     if (s == 4 && !w.ctx.is386) {
-      throw AsmError('asm.size_dword', '$m cannot work on a double word at once.',
-          hint: 'Use WORD PTR on each half.', column: a.column);
+      throw AsmError('asm.size_dword', '$m cannot work on a double word at once.', hint: 'Use WORD PTR on each half.', column: a.column);
     }
     return s * 8;
   }
 
   static String _memText(MemOperandSpec m) {
-    final parts = [
-      if (m.base != null) m.base!.label,
-      if (m.index != null) m.index!.label,
-    ];
+    final parts = [if (m.base != null) m.base!.label, if (m.index != null) m.index!.label];
     if (parts.isEmpty) return m.displacement.symbol?.name ?? '[address]';
     return '[${parts.join('+')}]';
   }
@@ -338,9 +405,12 @@ final class Encoder {
     _rejectSegment(dst, aluOps[op]);
     _rejectSegment(src, aluOps[op]);
     if (dst is ImmOperandSpec) {
-      throw AsmError('asm.destination_number', 'The destination of ${aluOps[op]} cannot be a number.',
-          hint: 'Put the result in a register or memory: ${aluOps[op]} AX, ...',
-          column: dst.column);
+      throw AsmError(
+        'asm.destination_number',
+        'The destination of ${aluOps[op]} cannot be a number.',
+        hint: 'Put the result in a register or memory: ${aluOps[op]} AX, ...',
+        column: dst.column,
+      );
     }
     if (src is ImmOperandSpec) {
       final width = _width(w, aluOps[op], dst, src);
@@ -393,22 +463,31 @@ final class Encoder {
     final (dst, src) = ops;
     if (dst is SegRegOperand) {
       if (dst.seg == SegReg.cs) {
-        throw AsmError('asm.cs_destination', 'CS cannot be loaded with MOV.',
-            hint: 'Use a far JMP or far CALL to change CS.', column: dst.column);
+        throw AsmError(
+          'asm.cs_destination',
+          'CS cannot be loaded with MOV.',
+          hint: 'Use a far JMP or far CALL to change CS.',
+          column: dst.column,
+        );
       }
       if (src is ImmOperandSpec) {
-        throw AsmError('asm.segment_immediate',
-            "Segment registers can't take a number directly. Load it into a "
-            'general register first.',
-            hint: 'MOV AX, ${w.ctx.operandTexts.length == 2 ? w.ctx.operandTexts[1] : _immText(src)} '
-                'then MOV ${dst.seg.label}, AX',
-            column: src.column);
+        throw AsmError(
+          'asm.segment_immediate',
+          "Segment registers can't take a number directly. Load it into a "
+              'general register first.',
+          hint:
+              'MOV AX, ${w.ctx.operandTexts.length == 2 ? w.ctx.operandTexts[1] : _immText(src)} '
+              'then MOV ${dst.seg.label}, AX',
+          column: src.column,
+        );
       }
       if (src is SegRegOperand) {
-        throw AsmError('asm.segment_to_segment',
-            "One segment register can't be copied straight into another.",
-            hint: 'MOV AX, ${src.seg.label} then MOV ${dst.seg.label}, AX',
-            column: src.column);
+        throw AsmError(
+          'asm.segment_to_segment',
+          "One segment register can't be copied straight into another.",
+          hint: 'MOV AX, ${src.seg.label} then MOV ${dst.seg.label}, AX',
+          column: src.column,
+        );
       }
       _width(w, 'MOV', dst, src);
       w.bytes.add(0x8E);
@@ -423,8 +502,12 @@ final class Encoder {
       return;
     }
     if (dst is ImmOperandSpec) {
-      throw AsmError('asm.destination_number', 'You cannot MOV into a number.',
-          hint: 'The destination comes first: MOV AX, 5', column: dst.column);
+      throw AsmError(
+        'asm.destination_number',
+        'You cannot MOV into a number.',
+        hint: 'The destination comes first: MOV AX, 5',
+        column: dst.column,
+      );
     }
     if (src is ImmOperandSpec) {
       final width = _width(w, 'MOV', dst, src);
@@ -491,8 +574,12 @@ final class Encoder {
     }
     if (a is! RegOperand) (a, b) = (b, a);
     if (a is! RegOperand) {
-      throw AsmError('asm.mem_to_mem', 'XCHG needs at least one register.',
-          hint: 'Load one value into a register first.', column: a.column);
+      throw AsmError(
+        'asm.mem_to_mem',
+        'XCHG needs at least one register.',
+        hint: 'Load one value into a register first.',
+        column: a.column,
+      );
     }
     if (b is ImmOperandSpec) _badOperand('XCHG', b);
     w.bytes.add(width == 8 ? 0x86 : 0x87);
@@ -507,9 +594,16 @@ final class Encoder {
     final (dst, src) = ops;
     if (!w.ctx.is386) throw AsmError('asm.requires_386', '$m requires the 80386 setting.');
     final sourceSize = _size(src);
-    if (dst is! RegOperand || dst.width == 8 || (src is! RegOperand && src is! MemOperandSpec) ||
-        sourceSize == null || sourceSize >= dst.width ~/ 8) {
-      throw AsmError('asm.operand_kind', '$m needs a wider destination register and a BYTE or WORD register or memory source.', column: src.column);
+    if (dst is! RegOperand ||
+        dst.width == 8 ||
+        (src is! RegOperand && src is! MemOperandSpec) ||
+        sourceSize == null ||
+        sourceSize >= dst.width ~/ 8) {
+      throw AsmError(
+        'asm.operand_kind',
+        '$m needs a wider destination register and a BYTE or WORD register or memory source.',
+        column: src.column,
+      );
     }
     w.bytes.addAll([0x0F, (m == 'MOVSX' ? 0xBE : 0xB6) + (sourceSize - 1)]);
     w.modrm(dst.code, src);
@@ -518,17 +612,26 @@ final class Encoder {
   void _lea(_Writer w, String m, (AsmOperand, AsmOperand) ops) {
     final (dst, src) = ops;
     if (dst is! RegOperand || (dst.width != 16 && !(m == 'LEA' && dst.width == 32))) {
-      throw AsmError('asm.operand_kind', '$m needs a 16-bit register first.',
-          hint: '$m SI, ${m == 'LEA' ? 'msg' : 'pointer'}', column: dst.column);
+      throw AsmError(
+        'asm.operand_kind',
+        '$m needs a 16-bit register first.',
+        hint: '$m SI, ${m == 'LEA' ? 'msg' : 'pointer'}',
+        column: dst.column,
+      );
     }
     if (src is! MemOperandSpec) {
-      throw AsmError('asm.operand_kind', '$m needs a memory operand second.',
-          hint: m == 'LEA'
-              ? 'LEA takes the address of a variable: LEA SI, msg (or MOV SI, OFFSET msg).'
-              : null,
-          column: src.column);
+      throw AsmError(
+        'asm.operand_kind',
+        '$m needs a memory operand second.',
+        hint: m == 'LEA' ? 'LEA takes the address of a variable: LEA SI, msg (or MOV SI, OFFSET msg).' : null,
+        column: src.column,
+      );
     }
-    w.bytes.add(switch (m) { 'LEA' => 0x8D, 'LDS' => 0xC5, _ => 0xC4 });
+    w.bytes.add(switch (m) {
+      'LEA' => 0x8D,
+      'LDS' => 0xC5,
+      _ => 0xC4,
+    });
     w.modrm(dst.code, src);
   }
 
@@ -537,15 +640,18 @@ final class Encoder {
       case RegOperand(:final r16?):
         w.bytes.add(0x50 + r16.index);
       case RegOperand():
-        throw AsmError('asm.push_byte', 'PUSH works on words; ${op.name} is a byte.',
-            hint: 'Push the whole register: PUSH ${op.r8!.parent.label}', column: op.column);
+        throw AsmError(
+          'asm.push_byte',
+          'PUSH works on words; ${op.name} is a byte.',
+          hint: 'Push the whole register: PUSH ${op.r8!.parent.label}',
+          column: op.column,
+        );
       case SegRegOperand(:final seg):
         w.bytes.add(0x06 + seg.index * 8);
       case MemOperandSpec():
         final size = op.effectiveSize ?? 2;
         if (size != 2 && !(size == 4 && w.ctx.is386)) {
-          throw AsmError('asm.push_byte', 'PUSH works on words only.',
-              hint: 'Use WORD PTR.', column: op.column);
+          throw AsmError('asm.push_byte', 'PUSH works on words only.', hint: 'Use WORD PTR.', column: op.column);
         }
         w.bytes.add(0xFF);
         w.modrm(6, op);
@@ -562,8 +668,12 @@ final class Encoder {
           w.imm(value, dword ? 32 : 16);
         }
       case FarImmOperand():
-        throw AsmError('asm.push_immediate', 'PUSH cannot take a segment:offset pair.',
-            hint: 'Push the segment and the offset separately.', column: op.column);
+        throw AsmError(
+          'asm.push_immediate',
+          'PUSH cannot take a segment:offset pair.',
+          hint: 'Push the segment and the offset separately.',
+          column: op.column,
+        );
     }
   }
 
@@ -573,16 +683,14 @@ final class Encoder {
         w.bytes.add(0x58 + r16.index);
       case SegRegOperand(:final seg):
         if (seg == SegReg.cs) {
-          throw AsmError('asm.cs_destination', 'POP CS is not allowed.',
-              hint: 'Use RETF or a far JMP to change CS.', column: op.column);
+          throw AsmError('asm.cs_destination', 'POP CS is not allowed.', hint: 'Use RETF or a far JMP to change CS.', column: op.column);
         }
         w.bytes.add(0x07 + seg.index * 8);
       case MemOperandSpec():
         w.bytes.add(0x8F);
         w.modrm(0, op);
       default:
-        throw AsmError('asm.operand_kind', 'POP needs a 16-bit register or memory word.',
-            column: op.column);
+        throw AsmError('asm.operand_kind', 'POP needs a 16-bit register or memory word.', column: op.column);
     }
   }
 
@@ -595,10 +703,12 @@ final class Encoder {
     if (op is ImmOperandSpec || op is SegRegOperand) _badOperand(m, op);
     final size = _size(op);
     if (size == null) {
-      throw AsmError('asm.size_unknown',
-          'Size is unknown: is ${_memText(op as MemOperandSpec)} a byte or a word?',
-          hint: '$m BYTE PTR ${_memText(op)} or $m WORD PTR ${_memText(op)}',
-          column: op.column);
+      throw AsmError(
+        'asm.size_unknown',
+        'Size is unknown: is ${_memText(op as MemOperandSpec)} a byte or a word?',
+        hint: '$m BYTE PTR ${_memText(op)} or $m WORD PTR ${_memText(op)}',
+        column: op.column,
+      );
     }
     w.bytes.add(size == 1 ? 0xFE : 0xFF);
     w.modrm(dec ? 1 : 0, op);
@@ -606,14 +716,17 @@ final class Encoder {
 
   void _group3(_Writer w, String m, int ext, AsmOperand op) {
     if (op is ImmOperandSpec) {
-      throw AsmError('asm.operand_kind', '$m cannot take a number on the 8086.',
-          hint: 'MOV BL, ${_immText(op)} then $m BL', column: op.column);
+      throw AsmError(
+        'asm.operand_kind',
+        '$m cannot take a number on the 8086.',
+        hint: 'MOV BL, ${_immText(op)} then $m BL',
+        column: op.column,
+      );
     }
     _rejectSegment(op, m);
     final size = _size(op);
     if (size == null) {
-      throw AsmError('asm.size_unknown', 'Size is unknown for $m.',
-          hint: '$m BYTE PTR ... or $m WORD PTR ...', column: op.column);
+      throw AsmError('asm.size_unknown', 'Size is unknown for $m.', hint: '$m BYTE PTR ... or $m WORD PTR ...', column: op.column);
     }
     w.bytes.add(size == 1 ? 0xF6 : 0xF7);
     w.modrm(ext, op);
@@ -624,8 +737,7 @@ final class Encoder {
     _rejectSegment(dst, m);
     final size = _size(dst);
     if (size == null) {
-      throw AsmError('asm.size_unknown', 'Size is unknown for $m.',
-          hint: '$m BYTE PTR ..., 1 or $m WORD PTR ..., 1', column: dst.column);
+      throw AsmError('asm.size_unknown', 'Size is unknown for $m.', hint: '$m BYTE PTR ..., 1 or $m WORD PTR ..., 1', column: dst.column);
     }
     final bool byCl;
     if (count is RegOperand && count.r8 == Reg8.cl) {
@@ -639,11 +751,12 @@ final class Encoder {
       w.imm(count.value, 8);
       return;
     } else {
-      throw AsmError('asm.shift_count', 'The 8086 can only shift by 1 or by CL.',
-          hint: count is ImmOperandSpec
-              ? 'MOV CL, ${_immText(count)} then $m ..., CL'
-              : 'Put the count in CL.',
-          column: count.column);
+      throw AsmError(
+        'asm.shift_count',
+        'The 8086 can only shift by 1 or by CL.',
+        hint: count is ImmOperandSpec ? 'MOV CL, ${_immText(count)} then $m ..., CL' : 'Put the count in CL.',
+        column: count.column,
+      );
     }
     w.bytes.add((size == 1 ? 0xD0 : 0xD1) + (byCl ? 2 : 0));
     w.modrm(ext, dst);
@@ -652,8 +765,7 @@ final class Encoder {
   void _in(_Writer w, (AsmOperand, AsmOperand) ops) {
     final (dst, port) = ops;
     if (dst is! RegOperand || !dst.isAccumulator) {
-      throw AsmError('asm.operand_kind', 'IN reads into AL or AX only.',
-          hint: 'IN AL, DX', column: dst.column);
+      throw AsmError('asm.operand_kind', 'IN reads into AL or AX only.', hint: 'IN AL, DX', column: dst.column);
     }
     _port(w, dst.width, port, 0xE4, 0xEC);
   }
@@ -661,8 +773,7 @@ final class Encoder {
   void _out(_Writer w, (AsmOperand, AsmOperand) ops) {
     final (port, src) = ops;
     if (src is! RegOperand || !src.isAccumulator) {
-      throw AsmError('asm.operand_kind', 'OUT writes from AL or AX only.',
-          hint: 'OUT DX, AL', column: src.column);
+      throw AsmError('asm.operand_kind', 'OUT writes from AL or AX only.', hint: 'OUT DX, AL', column: src.column);
     }
     _port(w, src.width, port, 0xE6, 0xEE);
   }
@@ -676,15 +787,18 @@ final class Encoder {
     if (port is ImmOperandSpec) {
       final v = port.value;
       if (v.known && (v.number < 0 || v.number > 0xFF)) {
-        throw AsmError('asm.port_range', 'Port ${v.number} is above 255.',
-            hint: 'MOV DX, ${v.number} and use DX as the port.', column: port.column);
+        throw AsmError(
+          'asm.port_range',
+          'Port ${v.number} is above 255.',
+          hint: 'MOV DX, ${v.number} and use DX as the port.',
+          column: port.column,
+        );
       }
       w.bytes.add(immOp + wbit);
       w.imm(v, 8);
       return;
     }
-    throw AsmError('asm.operand_kind', 'The port must be a number 0–255 or DX.',
-        column: port.column);
+    throw AsmError('asm.operand_kind', 'The port must be a number 0–255 or DX.', column: port.column);
   }
 
   /// `MOVS dest, src` style: the operands only give the size and the source
@@ -692,8 +806,7 @@ final class Encoder {
   void _stringWithOperands(_Writer w, String m, List<AsmOperand> ops) {
     final size = ops.map(_size).whereType<int>().firstOrNull;
     if (size == null || size > 2) {
-      throw AsmError('asm.size_unknown', 'Size is unknown for $m.',
-          hint: 'Use ${m}B or ${m}W.');
+      throw AsmError('asm.size_unknown', 'Size is unknown for $m.', hint: 'Use ${m}B or ${m}W.');
     }
     final sourceIndex = switch (m) {
       'MOVS' || 'CMPS' => 1,
@@ -748,12 +861,14 @@ final class Encoder {
         w.bytes.add(0);
         return;
       }
-      throw AsmError('asm.jump_out_of_range',
-          '$m can only reach 128 bytes back or 127 forward; the target is $rel bytes away.',
-          hint: op.distance == Distance.short
-              ? 'Remove SHORT to allow a longer jump.'
-              : 'Jump over a JMP: $m near_label / JMP skip / near_label: JMP target',
-          column: op.column);
+      throw AsmError(
+        'asm.jump_out_of_range',
+        '$m can only reach 128 bytes back or 127 forward; the target is $rel bytes away.',
+        hint: op.distance == Distance.short
+            ? 'Remove SHORT to allow a longer jump.'
+            : 'Jump over a JMP: $m near_label / JMP skip / near_label: JMP target',
+        column: op.column,
+      );
     }
     w.bytes.add(target.known ? rel & 0xFF : 0);
   }
@@ -769,8 +884,7 @@ final class Encoder {
     }
     if (op is RegOperand) {
       if (op.width != 16) {
-        throw AsmError('asm.operand_kind', '$m through a register needs a 16-bit register.',
-            column: op.column);
+        throw AsmError('asm.operand_kind', '$m through a register needs a 16-bit register.', column: op.column);
       }
       w.bytes.add(0xFF);
       w.modrm(call ? 2 : 4, op);
@@ -784,20 +898,13 @@ final class Encoder {
     }
     final target = _target(op, m);
     final symbol = target.symbol;
-    final otherSegment = target.segment != null &&
-        w.ctx.segment != null &&
-        target.segment != w.ctx.segment;
-    final far = op.distance == Distance.far ||
-        otherSegment ||
-        (call && symbol != null && symbol.far);
+    final otherSegment = target.segment != null && w.ctx.segment != null && target.segment != w.ctx.segment;
+    final far = op.distance == Distance.far || otherSegment || (call && symbol != null && symbol.far);
     if (far) {
       final segment = target.segment ?? w.ctx.segment;
       w.bytes.add(call ? 0x9A : 0xEA);
       w.word(target);
-      w.segmentWord(Value(
-        segment == null ? 0 : w.ctx.segmentParagraph(segment),
-        known: target.known,
-      ));
+      w.segmentWord(Value(segment == null ? 0 : w.ctx.segmentParagraph(segment), known: target.known));
       return;
     }
     if (call) {
@@ -814,9 +921,12 @@ final class Encoder {
     if (form == 0) {
       final rel = target.number - (w.ctx.location + 2);
       if (w.ctx.finalPass && (rel < -128 || rel > 127)) {
-        throw AsmError('asm.jump_out_of_range',
-            'JMP SHORT can only reach 128 bytes back or 127 forward; the target is $rel bytes away.',
-            hint: 'Remove SHORT so a near jump is used.', column: op.column);
+        throw AsmError(
+          'asm.jump_out_of_range',
+          'JMP SHORT can only reach 128 bytes back or 127 forward; the target is $rel bytes away.',
+          hint: 'Remove SHORT so a near jump is used.',
+          column: op.column,
+        );
       }
       w.bytes
         ..add(0xEB)
@@ -836,19 +946,14 @@ final class Encoder {
   }
 
   static Value _target(AsmOperand op, String m) => switch (op) {
-        ImmOperandSpec(:final value) => value,
-        MemOperandSpec(:final displacement) when op.isDirect => displacement,
-        _ => throw AsmError('asm.operand_kind', '$m needs a label to jump to.',
-            hint: '$m some_label', column: op.column),
-      };
+    ImmOperandSpec(:final value) => value,
+    MemOperandSpec(:final displacement) when op.isDirect => displacement,
+    _ => throw AsmError('asm.operand_kind', '$m needs a label to jump to.', hint: '$m some_label', column: op.column),
+  };
 
   static void _sameSegment(_Writer w, Value target, String m, AsmOperand op) {
-    if (target.segment != null &&
-        w.ctx.segment != null &&
-        target.segment != w.ctx.segment) {
-      throw AsmError('asm.jump_other_segment',
-          '$m cannot jump to another segment.',
-          hint: 'Use a far JMP.', column: op.column);
+    if (target.segment != null && w.ctx.segment != null && target.segment != w.ctx.segment) {
+      throw AsmError('asm.jump_other_segment', '$m cannot jump to another segment.', hint: 'Use a far JMP.', column: op.column);
     }
   }
 
@@ -856,27 +961,26 @@ final class Encoder {
 
   static void _rejectSegment(AsmOperand op, String m) {
     if (op is SegRegOperand) {
-      throw AsmError('asm.segment_operand', '$m cannot use the segment register ${op.seg.label}.',
-          hint: 'Copy it to a general register: MOV AX, ${op.seg.label}', column: op.column);
+      throw AsmError(
+        'asm.segment_operand',
+        '$m cannot use the segment register ${op.seg.label}.',
+        hint: 'Copy it to a general register: MOV AX, ${op.seg.label}',
+        column: op.column,
+      );
     }
   }
 
   static Never _memToMem(String m, AsmOperand src) => throw AsmError(
-        'asm.mem_to_mem',
-        '$m cannot use two memory operands at once.',
-        hint: 'Load one of them into a register first: MOV AX, source / $m destination, AX',
-        column: src.column,
-      );
+    'asm.mem_to_mem',
+    '$m cannot use two memory operands at once.',
+    hint: 'Load one of them into a register first: MOV AX, source / $m destination, AX',
+    column: src.column,
+  );
 
-  static Never _badOperand(String m, AsmOperand op) => throw AsmError(
-        'asm.operand_kind',
-        'This operand cannot be used with $m.',
-        column: op.column,
-      );
+  static Never _badOperand(String m, AsmOperand op) =>
+      throw AsmError('asm.operand_kind', 'This operand cannot be used with $m.', column: op.column);
 
-  static String _immText(ImmOperandSpec op) => op.value.known
-      ? hexText(op.value.number & 0xFFFF)
-      : 'value';
+  static String _immText(ImmOperandSpec op) => op.value.known ? hexText(op.value.number & 0xFFFF) : 'value';
 
   static bool _fitsSigned8(int v) {
     final x = v & 0xFFFF;
@@ -901,9 +1005,11 @@ final class _Writer {
         _ => n >= -32768 && n <= 0xFFFF,
       };
       if (!ok) {
-        throw AsmError('asm.value_too_large',
-            '${v.number} does not fit in ${width == 8 ? 'a byte (0–255)' : 'a word (0–65535)'}.',
-            hint: width == 8 ? 'Use a 16-bit register such as AX.' : null);
+        throw AsmError(
+          'asm.value_too_large',
+          '${v.number} does not fit in ${width == 8 ? 'a byte (0–255)' : 'a word (0–65535)'}.',
+          hint: width == 8 ? 'Use a 16-bit register such as AX.' : null,
+        );
       }
     }
     if (v.isSegmentBase) relocations.add(bytes.length);
@@ -964,9 +1070,7 @@ final class _Writer {
     }
   }
 
-  static const _rmTable = {
-    'BX+SI': 0, 'BX+DI': 1, 'BP+SI': 2, 'BP+DI': 3, 'SI': 4, 'DI': 5, 'BP': 6, 'BX': 7,
-  };
+  static const _rmTable = {'BX+SI': 0, 'BX+DI': 1, 'BP+SI': 2, 'BP+DI': 3, 'SI': 4, 'DI': 5, 'BP': 6, 'BX': 7};
 
   void modrm(int reg, AsmOperand rm) {
     if (rm is RegOperand) {
@@ -974,8 +1078,7 @@ final class _Writer {
       return;
     }
     if (rm is SegRegOperand || rm is ImmOperandSpec || rm is FarImmOperand) {
-      throw AsmError('asm.operand_kind', 'This operand must be a register or memory.',
-          column: rm.column);
+      throw AsmError('asm.operand_kind', 'This operand must be a register or memory.', column: rm.column);
     }
     final m = rm as MemOperandSpec;
     segmentPrefix(m);

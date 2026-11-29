@@ -54,6 +54,19 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
 
   LensSnapshot get _s => widget.snapshot;
 
+  /// Bytes per row: a word, or a quadword (8 bytes) in 64-bit mode.
+  int get _unit => _s.is64 ? 8 : 2;
+
+  /// The value of one row: an int word, or an exact BigInt quadword.
+  Object _read(int ss, int off) {
+    if (_unit == 2) return _s.memory.read16(ss, off);
+    var v = BigInt.zero;
+    for (var i = 7; i >= 0; i--) {
+      v = (v << 8) | BigInt.from(_s.memory.read8(physicalAddress(ss, off + i)));
+    }
+    return v;
+  }
+
   @override
   void dispose() {
     _scroll.dispose();
@@ -65,9 +78,10 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
   /// is empty or SP is somewhere odd).
   int _top(int sp) {
     final bottom = _s.program.stackBottom;
-    if (sp <= bottom && (bottom - sp) ~/ 2 <= StackPanel.maxDepth) return bottom;
-    if (sp > bottom && sp - bottom <= 2) return sp;
-    return math.min(0xFFFE, sp + 4);
+    final unit = _unit;
+    if (sp <= bottom && (bottom - sp) ~/ unit <= StackPanel.maxDepth) return bottom;
+    if (sp > bottom && sp - bottom <= unit) return sp;
+    return math.min(0x10000 - unit, sp + 2 * unit);
   }
 
   double get _markerRow => _from + (_to - _from) * Curves.easeInOutCubic.transform(_slide.value);
@@ -101,17 +115,18 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
     final p = t.palette;
     final regs = _s.registers;
     final ss = regs.seg(SegReg.ss);
-    final sp = regs.get16(Reg16.sp);
-    final bp = regs.get16(Reg16.bp);
+    final unit = _unit;
+    final sp = _s.is64 ? regs.get32(Reg16.sp) & 0x1FFFF : regs.get16(Reg16.sp);
+    final bp = _s.is64 ? regs.get32(Reg16.bp) : regs.get16(Reg16.bp);
     final top = _top(sp);
-    final spIndex = (top - sp) ~/ 2;
-    final int free = math.min(widget.freeSlots, sp ~/ 2);
+    final spIndex = (top - sp) ~/ unit;
+    final int free = math.min(widget.freeSlots, sp ~/ unit);
     final count = spIndex + 1 + free;
     final next = _s.nextInstruction ?? '';
     final nextPush = next.startsWith('PUSH') || next.startsWith('CALL') || next.startsWith('INT ');
     final rowHeight = t.px(widget.large ? 46 : 36);
     final bottom = _s.program.stackBottom;
-    final words = sp <= bottom ? (bottom - sp) ~/ 2 + 1 : 0;
+    final words = sp <= bottom ? (bottom - sp) ~/ unit + 1 : 0;
 
     if (nextPush != _lastNextPush && sp == _lastSp && top == _lastTop) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _follow(spIndex, rowHeight, nextPush));
@@ -133,15 +148,18 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
     }
 
     final trace = _s.trace;
-    final pushed = {
+    final pushed = <int, Object>{
       for (final op in trace?.stack?.ops ?? const <StackOp>[])
         if (op.isPush)
-          for (var i = 0; i < op.size; i += 2) (op.spAfter + i) & 0xFFFF: (op.value >>> (i * 8)) & 0xFFFF,
+          if (unit == 8)
+            op.spAfter & 0xFFFF: op.wideValue ?? BigInt.from(op.value)
+          else
+            for (var i = 0; i < op.size; i += 2) (op.spAfter + i) & 0xFFFF: (op.value >>> (i * 8)) & 0xFFFF,
     };
     final popped = {
       for (final op in trace?.stack?.ops ?? const <StackOp>[])
         if (!op.isPush)
-          for (var i = 0; i < op.size; i += 2) (op.spBefore + i) & 0xFFFF,
+          for (var i = 0; i < op.size; i += unit) (op.spBefore + i) & 0xFFFF,
     };
     final gutter = t.px(widget.large ? 62 : 54);
 
@@ -161,14 +179,14 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
             children: [
               Flexible(
                 child: Text(
-                  'SS:SP ${Fmt.segOff(ss, sp)} → ${Fmt.phys(physicalAddress(ss, sp))}',
+                  _s.is64 ? 'RSP ${Fmt.qword(sp)}h (flat)' : 'SS:SP ${Fmt.segOff(ss, sp)} → ${Fmt.phys(physicalAddress(ss, sp))}',
                   style: t.mono(15, weight: FontWeight.w700, color: p.stack),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
               SizedBox(width: t.px(10)),
               LensChip(
-                words == 0 ? 'empty' : '$words word${words == 1 ? '' : 's'} · ${words * 2} bytes',
+                words == 0 ? 'empty' : '$words ${unit == 8 ? 'quadword' : 'word'}${words == 1 ? '' : 's'} · ${words * unit} bytes',
                 color: p.stack,
                 background: p.stackTint,
               ),
@@ -186,7 +204,7 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
                 ),
               ),
               SizedBox(
-                width: t.px(widget.large ? 104 : 84),
+                width: t.px(widget.large ? 104 : 84) * (unit == 8 ? 2.3 : 1),
                 child: Text(
                   'VALUE',
                   style: t.sans(14, weight: FontWeight.w700, color: p.muted, spacing: 0.8),
@@ -216,8 +234,8 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
                     itemExtent: rowHeight,
                     itemCount: count,
                     itemBuilder: (context, i) {
-                      final off = top - 2 * i;
-                      final value = _s.memory.read16(ss, off);
+                      final off = top - unit * i;
+                      final value = _read(ss, off);
                       final live = i <= spIndex && words > 0;
                       return _StackRow(
                         key: ValueKey(off),
@@ -225,6 +243,7 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
                         value: value,
                         gutter: gutter,
                         large: widget.large,
+                        quad: unit == 8,
                         live: live,
                         isSp: i == spIndex,
                         nextSlot: nextPush && i == spIndex + 1,
@@ -253,7 +272,7 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
                             onColor: p.panel,
                             track: p.border,
                             scale: t.scale,
-                            label: 'SP',
+                            label: _s.is64 ? 'RSP' : 'SP',
                           ),
                         ),
                       ),
@@ -269,17 +288,19 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
   }
 
   /// What a stack word is, in a few words.
-  String _note(int off, int value, bool live, bool nextSlot, bool popped, String next) {
+  String _note(int off, Object value, bool live, bool nextSlot, bool popped, String next) {
     if (nextSlot) return '${next.split(' ').first} writes here next';
     if (popped) return 'popped · the value stays in memory';
     if (!live) return '';
     final n = _s.stackNotes[off];
     if (n == null) {
-      return off == 0xFFFE && value == 0 && off == _s.program.stackBottom ? 'return to DOS (PSP:0000)' : '';
+      final zero = value == 0 || value == BigInt.zero;
+      if (_s.is64) return off == _s.program.stackBottom && zero ? 'return address 0 (INT 20h ends the program)' : '';
+      return off == 0xFFFE && zero && off == _s.program.stackBottom ? 'return to DOS (PSP:0000)' : '';
     }
     return switch (n.reason) {
       StackReason.data => n.instruction,
-      StackReason.returnAddress => 'return to ${Fmt.seg(value)} · ${n.instruction}',
+      StackReason.returnAddress => 'return to ${value is BigInt ? Fmt.qword(value) : Fmt.seg(value as int)} · ${n.instruction}',
       StackReason.returnSegment => 'return segment · ${n.instruction}',
       StackReason.flags => 'FLAGS saved · ${n.instruction}',
       StackReason.interruptReturnAddress => 'return IP · ${n.instruction}',
@@ -296,6 +317,7 @@ final class _StackRow extends StatelessWidget {
     required this.value,
     required this.gutter,
     required this.large,
+    this.quad = false,
     required this.live,
     required this.isSp,
     required this.nextSlot,
@@ -307,9 +329,14 @@ final class _StackRow extends StatelessWidget {
   });
 
   final int offset;
-  final int value;
+
+  /// A word (int) or, in 64-bit mode, a quadword (BigInt).
+  final Object value;
   final double gutter;
   final bool large;
+
+  /// 8-byte rows (64-bit mode).
+  final bool quad;
 
   /// Between the stack bottom and SP (in use).
   final bool live;
@@ -376,15 +403,15 @@ final class _StackRow extends StatelessWidget {
                 ),
               ),
               SizedBox(
-                width: t.px(large ? 104 : 84),
+                width: t.px(large ? 104 : 84) * (quad ? 2.3 : 1),
                 child: Transform.translate(
                   offset: Offset(0, drop),
                   child: Text(
-                    Fmt.seg(value),
+                    value is BigInt ? Fmt.qword(value) : Fmt.seg(value as int),
                     maxLines: 1,
                     softWrap: false,
                     style: t
-                        .mono(large ? 26 : 22, weight: FontWeight.w700, color: valueColor)
+                        .mono(quad ? (large ? 19 : 16) : (large ? 26 : 22), weight: FontWeight.w700, color: valueColor)
                         .copyWith(decoration: popped ? TextDecoration.lineThrough : null, decorationColor: p.muted),
                   ),
                 ),

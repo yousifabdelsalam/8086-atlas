@@ -21,7 +21,7 @@ enum RegRole {
 
 /// One register read during a step.
 final class RegRead {
-  const RegRead(this.register, this.part, this.role, this.value);
+  const RegRead(this.register, this.part, this.role, this.value, {this.wide});
   final CpuRegister register;
   final RegPart part;
   final RegRole role;
@@ -29,13 +29,16 @@ final class RegRead {
   /// Full 16-bit register value at the time of the read.
   final int value;
 
+  /// In 64-bit mode: the whole 64-bit register (exact on every platform).
+  final BigInt? wide;
+
   @override
   String toString() => '${register.label}(${part.name},${role.name})';
 }
 
 /// One register write during a step (FLAGS and IP are reported elsewhere).
 final class RegWrite {
-  const RegWrite(this.register, this.part, this.oldValue, this.newValue);
+  const RegWrite(this.register, this.part, this.oldValue, this.newValue, {this.oldWide, this.newWide});
   final CpuRegister register;
   final RegPart part;
 
@@ -43,11 +46,14 @@ final class RegWrite {
   final int oldValue;
   final int newValue;
 
-  bool get changed => oldValue != newValue;
+  /// In 64-bit mode: the whole 64-bit register before and after.
+  final BigInt? oldWide;
+  final BigInt? newWide;
+
+  bool get changed => oldWide != null ? oldWide != newWide : oldValue != newValue;
 
   @override
-  String toString() =>
-      '${register.label}: ${hexText(oldValue, pad: 4)} -> ${hexText(newValue, pad: 4)}';
+  String toString() => '${register.label}: ${hexText(oldValue, pad: 4)} -> ${hexText(newValue, pad: 4)}';
 }
 
 enum AccessKind { read, write }
@@ -151,7 +157,21 @@ final class AluOp {
     this.carryBits = 0,
     this.upper,
     this.dividendHigh,
+    this.wideA,
+    this.wideB,
+    this.wideResult,
+    this.wideUpper,
+    this.wideDividendHigh,
   });
+
+  /// Exact operands and results of a 64-bit operation ([a], [b], [result]
+  /// and [upper] then hold their low 32 bits). For DIV/IDIV [wideA] is RAX
+  /// and [wideDividendHigh] is RDX.
+  final BigInt? wideA;
+  final BigInt? wideB;
+  final BigInt? wideResult;
+  final BigInt? wideUpper;
+  final BigInt? wideDividendHigh;
 
   final Mnemonic mnemonic;
   final int width;
@@ -172,12 +192,7 @@ final class AluOp {
 
 /// FLAGS before and after one step.
 final class FlagsDelta {
-  const FlagsDelta({
-    required this.before,
-    required this.after,
-    this.defined = 0,
-    this.undefined = 0,
-  });
+  const FlagsDelta({required this.before, required this.after, this.defined = 0, this.undefined = 0});
 
   final int before;
   final int after;
@@ -193,14 +208,7 @@ final class FlagsDelta {
 }
 
 /// Why something was pushed or popped.
-enum StackReason {
-  data,
-  returnAddress,
-  returnSegment,
-  flags,
-  interruptReturnAddress,
-  interruptReturnSegment,
-}
+enum StackReason { data, returnAddress, returnSegment, flags, interruptReturnAddress, interruptReturnSegment }
 
 final class StackOp {
   const StackOp({
@@ -210,7 +218,11 @@ final class StackOp {
     this.size = 2,
     required this.value,
     required this.reason,
+    this.wideValue,
   });
+
+  /// The exact value of an 8-byte push or pop ([value] holds the low 32 bits).
+  final BigInt? wideValue;
 
   /// [AccessKind.write] for push, [AccessKind.read] for pop.
   final AccessKind kind;
@@ -281,11 +293,7 @@ final class ScreenCellChange {
 }
 
 final class ScreenDelta {
-  const ScreenDelta({
-    required this.cells,
-    required this.cursorBefore,
-    required this.cursorAfter,
-  });
+  const ScreenDelta({required this.cells, required this.cursorBefore, required this.cursorAfter});
 
   final List<ScreenCellChange> cells;
 
@@ -296,13 +304,7 @@ final class ScreenDelta {
 
 /// A BIOS/DOS service handled natively by the machine.
 final class ServiceCall {
-  const ServiceCall({
-    required this.vector,
-    required this.function,
-    required this.name,
-    required this.supported,
-    this.details = const {},
-  });
+  const ServiceCall({required this.vector, required this.function, required this.name, required this.supported, this.details = const {}});
 
   /// Interrupt number (10h, 21h…).
   final int vector;
@@ -320,12 +322,7 @@ final class ServiceCall {
 
 /// REP progress of a string instruction step.
 final class RepeatInfo {
-  const RepeatInfo({
-    required this.prefix,
-    required this.cxBefore,
-    required this.cxAfter,
-    required this.finished,
-  });
+  const RepeatInfo({required this.prefix, required this.cxBefore, required this.cxAfter, required this.finished});
 
   final RepPrefix prefix;
   final int cxBefore;
@@ -400,8 +397,7 @@ final class StepTrace {
   final List<EmuNotice> notices;
 
   /// Registers read in the given role.
-  Iterable<RegRead> readsWithRole(RegRole role) =>
-      regReads.where((r) => r.role == role);
+  Iterable<RegRead> readsWithRole(RegRole role) => regReads.where((r) => r.role == role);
 
   /// The write to [register], if any.
   RegWrite? writeOf(CpuRegister register) {
@@ -412,12 +408,8 @@ final class StepTrace {
   }
 
   /// Data/string memory accesses (not stack, vector or service traffic).
-  Iterable<MemAccess> get operandAccesses => memAccesses.where(
-        (a) =>
-            a.purpose == AccessPurpose.data ||
-            a.purpose == AccessPurpose.string ||
-            a.purpose == AccessPurpose.table,
-      );
+  Iterable<MemAccess> get operandAccesses =>
+      memAccesses.where((a) => a.purpose == AccessPurpose.data || a.purpose == AccessPurpose.string || a.purpose == AccessPurpose.table);
 
   @override
   String toString() => 'step $stepIndex: ${decoded.text}';

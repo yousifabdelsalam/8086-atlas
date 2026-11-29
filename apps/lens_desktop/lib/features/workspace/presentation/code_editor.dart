@@ -11,6 +11,19 @@ final class AsmHighlightController extends TextEditingController {
   LensThemeData theme = const LensThemeData();
   bool is386 = false;
 
+  /// x86-64 mode: also colour RAX…R15, their parts and the 64-bit mnemonics.
+  bool is64 = false;
+
+  static final Set<String> _x64Registers = {
+    for (final r in const ['AX', 'BX', 'CX', 'DX', 'SP', 'BP', 'SI', 'DI']) 'R$r',
+    for (var i = 8; i < 16; i++) ...['R$i', 'R${i}D', 'R${i}W', 'R${i}B', 'R${i}L'],
+    'SPL',
+    'BPL',
+    'SIL',
+    'DIL',
+  };
+  static final _x64Mnemonics = RegExp(r'^(?:CDQE|CQO|MOVSXD|JRCXZ|PUSHFQ|POPFQ|(?:MOVS|CMPS|STOS|LODS|SCAS)Q)$');
+
   static const _extendedRegisters = {'EAX', 'EBX', 'ECX', 'EDX', 'ESP', 'EBP', 'ESI', 'EDI'};
   static final _extendedMnemonics = RegExp(
     r'^(?:MOVSX|MOVZX|JECXZ|SET(?:O|NO|B|C|NAE|AE|NB|NC|E|Z|NE|NZ|BE|NA|A|NBE|S|NS|P|PE|NP|PO|L|NGE|GE|NL|LE|NG|G|NLE))$',
@@ -231,10 +244,14 @@ final class AsmHighlightController extends TextEditingController {
         } else if (word.endsWith(':')) {
           color = p.ink;
           weight = FontWeight.w700;
-        } else if (_mnemonics.contains(upper) || (is386 && _extendedMnemonics.hasMatch(upper))) {
+        } else if (_mnemonics.contains(upper) ||
+            ((is386 || is64) && _extendedMnemonics.hasMatch(upper)) ||
+            (is64 && _x64Mnemonics.hasMatch(upper))) {
           color = p.code;
           weight = FontWeight.w700;
-        } else if (_registers.contains(upper) || (is386 && _extendedRegisters.contains(upper))) {
+        } else if (_registers.contains(upper) ||
+            ((is386 || is64) && _extendedRegisters.contains(upper)) ||
+            (is64 && _x64Registers.contains(upper))) {
           color = p.addressText;
         } else if (_directives.contains(upper)) {
           color = p.stack;
@@ -258,7 +275,15 @@ final class AsmHighlightController extends TextEditingController {
 
 /// Source editor with line numbers, syntax colours and inline errors.
 final class CodeEditor extends StatefulWidget {
-  const CodeEditor({super.key, required this.text, required this.revision, required this.diagnostics, required this.onChanged, this.is386 = false});
+  const CodeEditor({
+    super.key,
+    required this.text,
+    required this.revision,
+    required this.diagnostics,
+    required this.onChanged,
+    this.is386 = false,
+    this.is64 = false,
+  });
 
   final String text;
 
@@ -267,13 +292,16 @@ final class CodeEditor extends StatefulWidget {
   final List<AsmDiagnostic> diagnostics;
   final ValueChanged<String> onChanged;
   final bool is386;
+  final bool is64;
 
   @override
   State<CodeEditor> createState() => _CodeEditorState();
 }
 
 final class _CodeEditorState extends State<CodeEditor> {
-  late final AsmHighlightController _controller = AsmHighlightController(text: widget.text)..is386 = widget.is386;
+  late final AsmHighlightController _controller = AsmHighlightController(text: widget.text)
+    ..is386 = widget.is386
+    ..is64 = widget.is64;
   final _focus = FocusNode(debugLabel: 'code editor');
   final _scroll = ScrollController();
   int _revision = -1;
@@ -291,7 +319,9 @@ final class _CodeEditorState extends State<CodeEditor> {
   @override
   void didUpdateWidget(CodeEditor old) {
     super.didUpdateWidget(old);
-    _controller.is386 = widget.is386;
+    _controller
+      ..is386 = widget.is386
+      ..is64 = widget.is64;
     if (widget.revision != _revision) {
       _revision = widget.revision;
       _controller.text = widget.text;

@@ -93,6 +93,8 @@ List<String> runCase(Case c) {
 }
 
 const i386 = CpuModel.i80386;
+const x64 = CpuModel.x64;
+BigInt q(Machine m, Reg16 r) => m.registers.get64(r.register);
 
 final cases = <Case>[
   // ===================================================== Chapter 4: data movement
@@ -1014,9 +1016,171 @@ END main''', check: (m) {
     HLT
 f:  RETF
     t DB 42h''', check: (m) => expect(r8(m, Reg8.al), 0x42)),
+
+  // ====================================== x86-64 (Core i9 class), 64-bit mode
+  Case('x64 MOV / ALU / INC / NEG / NOT / TEST / CMP', '''
+    ORG 100h
+    MOV RAX, 123456789ABCDEF0h
+    MOV RBX, RAX
+    MOV R8, 1
+    ADD RBX, R8
+    SUB RBX, 2
+    ADC R8, 0
+    SBB R8, 0
+    AND RAX, 0FFFFh
+    OR RAX, 10000h
+    XOR R9, R9
+    INC R9
+    DEC R9
+    NEG RAX
+    NOT RAX
+    TEST RAX, RAX
+    CMP RAX, 5
+    MOV EAX, -1
+    MOV R10B, 7
+    MOV SIL, 1
+    HLT''', model: x64, check: (m) {
+    expect(q(m, Reg16.bx), BigInt.parse('123456789ABCDEEF', radix: 16));
+    expect(q(m, Reg16.ax), BigInt.from(0xFFFFFFFF)); // MOV EAX cleared the top
+    expect(q(m, Reg16.r10) & BigInt.from(0xFF), BigInt.from(7));
+  }),
+  Case('x64 MUL / IMUL / DIV / IDIV / CQO / CDQE / MOVSXD / MOVZX', '''
+    ORG 100h
+    MOV RAX, 0FFFFFFFFFFFFFFFFh
+    MOV RCX, 2
+    MUL RCX
+    MOV RAX, -6
+    MOV RCX, 7
+    IMUL RCX
+    MOV RAX, 1000
+    XOR EDX, EDX
+    MOV RCX, 7
+    DIV RCX
+    MOV RAX, -100
+    CQO
+    IDIV RCX
+    MOV EAX, -5
+    CDQE
+    MOVSXD R11, EAX
+    MOVZX R12, BYTE PTR [b]
+    MOVSX R13, WORD PTR [w]
+    HLT
+    b DB 0F0h
+    w DW 8000h''', model: x64, check: (m) {
+    expect(q(m, Reg16.ax), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
+    expect(q(m, Reg16.r11), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
+    expect(q(m, Reg16.r12), BigInt.from(0xF0));
+    expect(q(m, Reg16.r13), BigInt.parse('FFFFFFFFFFFF8000', radix: 16));
+  }),
+  Case('x64 shifts and rotates (SHL RAX,50 from the lecture)', '''
+    ORG 100h
+    MOV RAX, 1
+    SHL RAX, 50
+    MOV RBX, RAX
+    SHR RBX, 3
+    SAR RAX, 1
+    ROL RAX, 4
+    ROR RAX, 4
+    MOV CL, 2
+    RCL RBX, CL
+    RCR RBX, 1
+    SAL R9, 1
+    HLT''', model: x64, check: (m) => expect(q(m, Reg16.ax), BigInt.one << 49)),
+  Case('x64 PUSH / POP / CALL / RET / XCHG / LEA / XADD', '''
+    ORG 100h
+    MOV RAX, 1122334455667788h
+    PUSH RAX
+    PUSH 5
+    POP RBX
+    POP R14
+    XCHG RAX, RBX
+    LEA RSI, [RBX+RBX*2+8]
+    XADD RAX, RBX
+    CALL f
+    PUSHFQ
+    POPFQ
+    HLT
+f:  MOV R15, [RSP]
+    RET''', model: x64, check: (m) {
+    expect(q(m, Reg16.r14), BigInt.parse('1122334455667788', radix: 16));
+    // RBX = 1122334455667788h after XCHG: RSI = RBX*3 + 8 (wraps at 64 bits).
+    expect(q(m, Reg16.si), BigInt.parse('1122334455667788', radix: 16) * BigInt.from(3) + BigInt.from(8));
+  }),
+  Case('x64 memory, strings, loops, jumps, SETcc, DOS', r'''
+    ORG 100h
+    MOV RSI, OFFSET src
+    MOV RDI, OFFSET dst
+    MOV RCX, 2
+    CLD
+    REP MOVSQ
+    MOV RAX, [dst+8]
+    MOV QWORD PTR [dst], -1
+    MOV RDI, OFFSET dst
+    MOV RCX, 2
+    REPE SCASQ
+    LEA RDI, [buf]
+    MOV AL, '*'
+    MOV ECX, 3
+    REP STOSB
+    LEA RSI, [buf]
+    LODSB
+    XOR EBX, EBX
+    MOV ECX, 4
+l1: ADD RBX, RCX
+    LOOP l1
+    CMP RBX, 10
+    SETE DL
+    JNE bad
+    JRCXZ ok
+bad: HLT
+ok: MOV AH, 9
+    LEA RDX, [msg]
+    INT 21h
+    RET
+    src DQ 1, 0AAAAAAAAAAAAAAAAh
+    dst DQ 0, 0
+    buf DB 4 DUP(0)
+    msg DB '64 ok$' ''', model: x64, check: (m) {
+    expect(q(m, Reg16.bx), BigInt.from(10));
+    expect(m.status.state, MachineState.terminated);
+  }),
 ];
 
+/// Every word an x64 step shows: insight, Stage beats, Chip View labels.
+List<String> x64Texts(String source) {
+  final out = const Assembler(model: x64).assemble(source);
+  final m = Machine(model: x64)..load(out.assembly!.toProgramImage());
+  const explainer = Explainer();
+  const planner = DataPathPlanner();
+  final texts = <String>[];
+  while (!m.status.isFinal) {
+    final o = m.step();
+    if (o is! StepExecuted) break;
+    final (insight, plan) = explainer.explain(o.trace);
+    texts
+      ..add(insight.title)
+      ..addAll(insight.lines.map((l) => l.text))
+      ..addAll([for (final b in plan.beats) ...[b.headline, b.body, ...b.flights.map((f) => f.label ?? f.value)]])
+      ..addAll(planner.plan(o.trace).labels);
+  }
+  return texts;
+}
+
 void main() {
+  test('x64 explanations and animations show exact 64-bit values', () {
+    final all = x64Texts('''
+    ORG 100h
+    MOV RAX, 123456789ABCDEF0h
+    MOV RBX, 0FFFFFFFFFFFFFFFFh
+    ADD RAX, RBX
+    PUSH RAX
+    HLT''').join('\n');
+    expect(all, contains('123456789ABCDEF0'));
+    expect(all, contains('FFFFFFFFFFFFFFFF'));
+    expect(all, contains('123456789ABCDEEF'));
+    expect(all, contains('RAX'));
+  });
+
   for (final c in cases) {
     test(c.name, () {
       final problems = runCase(c);

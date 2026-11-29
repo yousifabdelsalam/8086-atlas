@@ -37,12 +37,7 @@ final class ExeImage extends ProgramImage {
 
 /// Raw bytes at a chosen address with chosen registers (`#make_BIN#`).
 final class BinImage extends ProgramImage {
-  const BinImage(
-    super.bytes, {
-    this.loadSegment = ComImage.defaultSegment,
-    this.loadOffset = 0x0100,
-    this.registers = const {},
-  });
+  const BinImage(super.bytes, {this.loadSegment = ComImage.defaultSegment, this.loadOffset = 0x0100, this.registers = const {}});
 
   final int loadSegment;
   final int loadOffset;
@@ -88,8 +83,7 @@ final class LoadedProgram {
 
 /// Loading a program failed.
 final class LoadFailure extends Failure {
-  const LoadFailure({required super.code, required super.message, super.hint})
-      : super(category: FailureCategory.loader);
+  const LoadFailure({required super.code, required super.message, super.hint}) : super(category: FailureCategory.loader);
 }
 
 /// Parsed MZ header fields we need.
@@ -118,13 +112,10 @@ final class MzHeader {
 
   static Result<MzHeader> parse(Uint8List file) {
     int word(int at) => file[at] | (file[at + 1] << 8);
-    if (file.length < 0x1C ||
-        !((file[0] == 0x4D && file[1] == 0x5A) ||
-            (file[0] == 0x5A && file[1] == 0x4D))) {
-      return const Err(LoadFailure(
-        code: 'loader.exe_bad_signature',
-        message: 'This is not an MZ executable (the file must start with "MZ").',
-      ));
+    if (file.length < 0x1C || !((file[0] == 0x4D && file[1] == 0x5A) || (file[0] == 0x5A && file[1] == 0x4D))) {
+      return const Err(
+        LoadFailure(code: 'loader.exe_bad_signature', message: 'This is not an MZ executable (the file must start with "MZ").'),
+      );
     }
     final lastPage = word(0x02);
     final pages = word(0x04);
@@ -136,24 +127,20 @@ final class MzHeader {
     final moduleSize = fileSize - headerBytes;
     final relocTable = word(0x18);
     if (moduleSize < 0 || relocTable + relocCount * 4 > file.length) {
-      return const Err(LoadFailure(
-        code: 'loader.exe_truncated',
-        message: 'The EXE header points past the end of the file.',
-      ));
+      return const Err(LoadFailure(code: 'loader.exe_truncated', message: 'The EXE header points past the end of the file.'));
     }
-    final relocations = <(int, int)>[
-      for (var i = 0; i < relocCount; i++)
-        (word(relocTable + i * 4), word(relocTable + i * 4 + 2)),
-    ];
-    return Ok(MzHeader(
-      headerBytes: headerBytes,
-      moduleSize: moduleSize,
-      relocations: relocations,
-      initialSs: word(0x0E),
-      initialSp: word(0x10),
-      initialIp: word(0x14),
-      initialCs: word(0x16),
-      minAlloc: word(0x0A),
-    ));
+    final relocations = <(int, int)>[for (var i = 0; i < relocCount; i++) (word(relocTable + i * 4), word(relocTable + i * 4 + 2))];
+    return Ok(
+      MzHeader(
+        headerBytes: headerBytes,
+        moduleSize: moduleSize,
+        relocations: relocations,
+        initialSs: word(0x0E),
+        initialSp: word(0x10),
+        initialIp: word(0x14),
+        initialCs: word(0x16),
+        minAlloc: word(0x0A),
+      ),
+    );
   }
 }

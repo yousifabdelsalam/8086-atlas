@@ -7,10 +7,10 @@ abstract final class Anchors {
 
   /// `reg.AX.hi` / `reg.AX.lo` for byte parts; `reg.AX` for the whole word.
   static String regPart(CpuRegister r, RegPart part) => switch (part) {
-        RegPart.full || RegPart.doubleword => reg(r),
-        RegPart.high => '${reg(r)}.hi',
-        RegPart.low => '${reg(r)}.lo',
-      };
+    RegPart.full || RegPart.doubleword || RegPart.quadword => reg(r),
+    RegPart.high => '${reg(r)}.hi',
+    RegPart.low => '${reg(r)}.lo',
+  };
 
   static String reg8(Reg8 r) => regPart(r.parent.register, r.part);
 
@@ -22,12 +22,10 @@ abstract final class Anchors {
   static const pairStack = 'pair.SS:SP';
 
   /// One memory byte (physical address).
-  static String mem(int physical) =>
-      'mem.${physical.toRadixString(16).toUpperCase().padLeft(5, '0')}';
+  static String mem(int physical) => 'mem.${physical.toRadixString(16).toUpperCase().padLeft(5, '0')}';
 
   /// One stack row (offset inside SS).
-  static String stack(int offset) =>
-      'stack.${offset.toRadixString(16).toUpperCase().padLeft(4, '0')}';
+  static String stack(int offset) => 'stack.${offset.toRadixString(16).toUpperCase().padLeft(4, '0')}';
 
   static String codeLine(int line) => 'code.line.$line';
   static const codeNext = 'code.next';

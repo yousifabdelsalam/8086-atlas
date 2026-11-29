@@ -47,8 +47,7 @@ abstract final class Lexer {
       c == 0x3F || // ?
       c == 0x2E; //  . (directives like .MODEL)
 
-  static bool _isIdentPart(int c) =>
-      _isIdentStart(c) || (c >= 0x30 && c <= 0x39) || c == 0x24; // $
+  static bool _isIdentPart(int c) => _isIdentStart(c) || (c >= 0x30 && c <= 0x39) || c == 0x24; // $
 
   static bool _isDigit(int c) => c >= 0x30 && c <= 0x39;
 
@@ -106,10 +105,7 @@ abstract final class Lexer {
         i = j;
         continue;
       }
-      if (c == 0x2E &&
-          tokens.isNotEmpty &&
-          tokens.last.end == col &&
-          (tokens.last.isWord('B') || tokens.last.isWord('W'))) {
+      if (c == 0x2E && tokens.isNotEmpty && tokens.last.end == col && (tokens.last.isWord('B') || tokens.last.isWord('W'))) {
         // `b.` / `w.` size prefixes (emu8086): the dot is punctuation.
         tokens.add(Token(TokenKind.punct, '.', col));
         i++;
@@ -122,9 +118,9 @@ abstract final class Lexer {
           j++;
         }
         final text = line.substring(i, j);
-        if (text == '.' ) {
+        if (text == '.') {
           tokens.add(Token(TokenKind.punct, '.', col));
-        } else if (text == '?' ) {
+        } else if (text == '?') {
           tokens.add(Token(TokenKind.punct, '?', col));
         } else {
           tokens.add(Token(TokenKind.identifier, text, col));
@@ -139,14 +135,31 @@ abstract final class Lexer {
         i++;
         continue;
       }
-      throw AsmError(
-        'asm.bad_character',
-        "The character '$ch' is not allowed here.",
-        column: col,
-        length: 1,
-      );
+      throw AsmError('asm.bad_character', "The character '$ch' is not allowed here.", column: col, length: 1);
     }
     return tokens;
+  }
+
+  /// The exact value of a numeric literal up to 64 bits, or null. JavaScript
+  /// ints are only exact to 53 bits, so 64-bit constants keep this too.
+  static BigInt? parseWide(String text) {
+    final t = text.toUpperCase();
+    BigInt? value;
+    if (t.startsWith('0X') && t.length > 2) {
+      value = BigInt.tryParse(t.substring(2), radix: 16);
+    } else if (t.isNotEmpty) {
+      final last = t[t.length - 1];
+      final body = t.substring(0, t.length - 1);
+      value = switch (last) {
+        'H' => BigInt.tryParse(body, radix: 16),
+        'B' when RegExp(r'^[01]+$').hasMatch(body) => BigInt.tryParse(body, radix: 2),
+        'O' || 'Q' => BigInt.tryParse(body, radix: 8),
+        'D' when RegExp(r'^[0-9]+$').hasMatch(body) => BigInt.tryParse(body),
+        _ => BigInt.tryParse(t),
+      };
+    }
+    if (value == null || value.isNegative || value.bitLength > 64) return null;
+    return value;
   }
 
   /// Parses `0Ah`, `1010b`, `17o`, `17q`, `42d`, `42`, `0x2A`.
@@ -167,16 +180,15 @@ abstract final class Lexer {
       };
     }
     if (value == null) {
+      // Above 63 bits (64-bit mode constants): wrap like the CPU register.
+      final wide = parseWide(text);
+      if (wide != null) return wide.toSigned(64).toInt();
+    }
+    if (value == null) {
       final hint = RegExp(r'^[0-9][0-9A-F]*$').hasMatch(t)
           ? "Hex numbers need an 'h' at the end, e.g. ${text}h."
           : 'Write hex as 0Ah, binary as 1010b, decimal as 10.';
-      throw AsmError(
-        'asm.bad_number',
-        "'$text' is not a valid number.",
-        hint: hint,
-        column: column,
-        length: text.length,
-      );
+      throw AsmError('asm.bad_number', "'$text' is not a valid number.", hint: hint, column: column, length: text.length);
     }
     return value;
   }

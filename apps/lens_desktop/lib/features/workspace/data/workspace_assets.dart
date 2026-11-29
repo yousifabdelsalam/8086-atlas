@@ -21,6 +21,8 @@ final class AssetExampleRepository implements ExampleRepository {
     'traffic_lights.asm',
     '386_registers.asm',
     '386_lectures.asm',
+    'x64_registers.asm',
+    'x64_lectures.asm',
   ];
 
   @override

@@ -28,6 +28,7 @@ final class RegistersPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (snapshot.is64) return _build64(context);
     final t = LensTheme.of(context);
     final p = t.palette;
     final gap = t.px(12);
@@ -49,7 +50,12 @@ final class RegistersPanel extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _caption(t, snapshot.is386 ? 'GENERAL PURPOSE — 32-bit with byte and word aliases' : 'GENERAL PURPOSE — 16-bit, split into High / Low bytes'),
+                _caption(
+                  t,
+                  snapshot.is386
+                      ? 'GENERAL PURPOSE — 32-bit with byte and word aliases'
+                      : 'GENERAL PURPOSE — 16-bit, split into High / Low bytes',
+                ),
                 Row(
                   children: [
                     Expanded(child: _general(context, CpuRegister.ax)),
@@ -98,6 +104,179 @@ final class RegistersPanel extends StatelessWidget {
             ),
           );
         },
+      ),
+    );
+  }
+
+  // ------------------------------------------------------- x86-64 (64-bit)
+
+  /// Display order: the classic eight, then R8–R15.
+  static final List<CpuRegister> _order64 = [
+    CpuRegister.ax, CpuRegister.bx, CpuRegister.cx, CpuRegister.dx, //
+    CpuRegister.si, CpuRegister.di, CpuRegister.bp, CpuRegister.sp,
+    for (final r in Reg16.values.where((r) => r.isNew)) r.register,
+  ];
+
+  Widget _build64(BuildContext context) {
+    final t = LensTheme.of(context);
+    final p = t.palette;
+    final gap = t.px(8);
+    final ea = snapshot.trace?.effectiveAddress;
+    return LensPanel(
+      title: 'CPU registers',
+      trailing: Wrap(
+        spacing: t.px(8),
+        runSpacing: t.px(4),
+        alignment: WrapAlignment.end,
+        children: [
+          LensChip('CHANGED', color: p.changed, background: p.changedTint),
+          LensChip('USED FOR ADDRESS', color: p.addressText, background: p.addressTint),
+        ],
+      ),
+      child: SingleChildScrollView(
+        physics: const ClampingScrollPhysics(),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _caption(t, 'GENERAL PURPOSE — 64-bit; EAX / AX / AL are its low 32 / 16 / 8 bits'),
+            for (var i = 0; i < _order64.length; i += 2) ...[
+              Row(
+                children: [
+                  Expanded(child: _reg64(context, _order64[i])),
+                  SizedBox(width: gap),
+                  Expanded(child: _reg64(context, _order64[i + 1])),
+                ],
+              ),
+              SizedBox(height: gap),
+            ],
+            _caption(t, 'RIP · ADDRESS · RSP — flat memory (no segments in 64-bit mode)'),
+            Row(
+              children: [
+                _tile64(context, Anchors.pairCode, 'RIP', 'next instr.', p.code, p.codeTint, BigInt.from(snapshot.registers.ip)),
+                SizedBox(width: t.px(10)),
+                _tile64(context, Anchors.pairData, 'ADDRESS', 'data access', p.address, p.addressTint, ea == null ? null : BigInt.from(ea)),
+                SizedBox(width: t.px(10)),
+                _tile64(context, Anchors.pairStack, 'RSP', 'stack top', p.stack, p.stackTint, snapshot.value64(CpuRegister.sp)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  static const _roles64 = {
+    CpuRegister.ax: 'accumulator',
+    CpuRegister.bx: 'base',
+    CpuRegister.cx: 'count',
+    CpuRegister.dx: 'data',
+    CpuRegister.sp: 'stack ptr',
+    CpuRegister.bp: 'base ptr',
+    CpuRegister.si: 'source idx',
+    CpuRegister.di: 'dest idx',
+  };
+
+  /// One 64-bit register: the upper half muted, the lower 32 bits (EAX…) bold.
+  Widget _reg64(BuildContext context, CpuRegister r) {
+    final t = LensTheme.of(context);
+    final p = t.palette;
+    final s = _state(t, r);
+    final hex = Fmt.qword(snapshot.value64(r));
+    final isSp = r == CpuRegister.sp;
+    final tag = s.chip == null ? null : (snapshot.changed[r]?.changed ?? false ? 'CHANGED' : 'ADDRESS');
+    return LensAnchor(
+      id: Anchors.reg(r),
+      child: Container(
+        padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(5)),
+        decoration: BoxDecoration(
+          color: s.background,
+          borderRadius: BorderRadius.circular(t.px(10)),
+          border: Border.all(color: isSp && s.chip == null ? p.stack.withValues(alpha: 0.5) : s.border, width: s.width),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text(snapshot.registerLabel(r), style: t.mono(19, weight: FontWeight.w700)),
+                SizedBox(width: t.px(6)),
+                Flexible(
+                  child: Text(
+                    tag ?? _roles64[r] ?? 'general',
+                    style: tag == null ? t.sans(13, color: p.muted) : t.sans(13, weight: FontWeight.w700, color: s.border),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  Text(hex.substring(0, 8), style: t.mono(20, color: p.muted)),
+                  SizedBox(width: t.px(4)),
+                  LensAnchor(
+                    id: Anchors.regPart(r, RegPart.low),
+                    child: Text(
+                      hex.substring(8),
+                      style: t.mono(20, weight: FontWeight.w700, color: isSp ? p.stack : null),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _tile64(BuildContext context, String id, String label, String note, Color color, Color tint, BigInt? value) {
+    final t = LensTheme.of(context);
+    final p = t.palette;
+    return Expanded(
+      child: LensAnchor(
+        id: id,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(6)),
+          decoration: BoxDecoration(
+            color: tint,
+            borderRadius: BorderRadius.circular(t.px(12)),
+            border: Border.all(color: color.withValues(alpha: 0.6), width: t.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    label,
+                    style: t.mono(18, weight: FontWeight.w700, color: color),
+                  ),
+                  SizedBox(width: t.px(6)),
+                  Expanded(
+                    child: Text(
+                      note,
+                      style: t.sans(13, color: p.muted),
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                ],
+              ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value == null ? '----------------' : Fmt.qword(value),
+                  style: t.mono(20, weight: FontWeight.w700, color: p.physical),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -21,6 +21,9 @@ enum DataNode {
   es,
   ip,
   flags,
+
+  /// R8–R15 (x86-64): one block that shows whichever of them is in use.
+  upper,
   alu,
   adder,
 
@@ -50,6 +53,7 @@ enum DataNode {
     CpuRegister.es => es,
     CpuRegister.ip => ip,
     CpuRegister.flags => flags,
+    _ => upper,
   };
 
   bool get isMemory => this == code || this == data || this == stack;
@@ -62,13 +66,7 @@ enum StreamKind { data, address, feed }
 
 /// One movement on the diagram.
 final class PathFlow {
-  const PathFlow({
-    required this.from,
-    required this.to,
-    required this.kind,
-    required this.value,
-    this.physical,
-  });
+  const PathFlow({required this.from, required this.to, required this.kind, required this.value, this.physical});
 
   final DataNode from;
   final DataNode to;
@@ -86,13 +84,7 @@ final class PathFlow {
 
 /// One beat of Chip View: one movement at a time.
 final class PathStep {
-  const PathStep({
-    required this.label,
-    this.flows = const [],
-    this.highlight = const {},
-    this.adderText,
-    this.decoderText,
-  });
+  const PathStep({required this.label, this.flows = const [], this.highlight = const {}, this.adderText, this.decoderText});
 
   /// e.g. "SS:SP to address bus".
   final String label;
@@ -122,11 +114,7 @@ final class DataPathPlan {
 
 /// One card of the data journey strip.
 final class JourneyEntry {
-  const JourneyEntry({
-    required this.step,
-    required this.instruction,
-    required this.summary,
-  });
+  const JourneyEntry({required this.step, required this.instruction, required this.summary});
   final int step;
   final String instruction;
 
@@ -137,28 +125,18 @@ final class JourneyEntry {
 /// Builds [DataPathPlan]s and journey cards from traces. Pure, like the rest
 /// of emu_explain: every flow comes from what the CPU recorded.
 final class DataPathPlanner {
-  const DataPathPlanner({
-    this.strings = ExplainStrings.en,
-    this.context = const NoExplainContext(),
-  });
+  const DataPathPlanner({this.strings = ExplainStrings.en, this.context = const NoExplainContext()});
 
   final ExplainStrings strings;
   final ExplainContext context;
 
-  DataPathPlan plan(StepTrace trace) =>
-      _Planner(Facts(trace, context), strings).build();
+  DataPathPlan plan(StepTrace trace) => _Planner(Facts(trace, context), strings).build();
 
   /// A journey card, or null when the step moved no data (jumps, flag ops).
   JourneyEntry? journey(StepTrace trace) {
     final f = Facts(trace, context);
     final summary = _Planner(f, strings).summary();
-    return summary == null
-        ? null
-        : JourneyEntry(
-            step: trace.stepIndex,
-            instruction: trace.decoded.text,
-            summary: summary,
-          );
+    return summary == null ? null : JourneyEntry(step: trace.stepIndex, instruction: trace.decoded.text, summary: summary);
   }
 }
 
@@ -179,18 +157,11 @@ final class _Planner {
     String? adder,
     String? decoder,
   }) {
-    _steps.add(
-      PathStep(
-        label: s('chip.$key', args),
-        flows: flows,
-        highlight: highlight,
-        adderText: adder,
-        decoderText: decoder,
-      ),
-    );
+    if (f.is64 && s.has('chip.${key}64')) key = '${key}64';
+    _steps.add(PathStep(label: s('chip.$key', args), flows: flows, highlight: highlight, adderText: adder, decoderText: decoder));
   }
 
-  static String _hex(int v, int width) => Fmt.sized(v, width).replaceAll('h', '');
+  static String _hex(Object v, int width) => Fmt.sized(v, width).replaceAll('h', '');
 
   /// The diagram node of an operand.
   DataNode? _node(Operand o) => switch (o) {
@@ -210,11 +181,30 @@ final class _Planner {
     };
   }
 
+  /// The register a block stands for, as this instruction names it: RAX,
+  /// EAX, R9 or R10D at 32/64 bits (and for the R8–R15 block), else the
+  /// block's own name.
   String _name(DataNode n) {
-    final label = s('chip.node.${n.name}');
-    final wideOperand = f.decoded.operands.whereType<Reg16Operand>().any((o) => o.width == 32 && DataNode.ofRegister(o.reg.register) == n);
-    final wideAddress = f.addressRegs.any((r) => r.part == RegPart.doubleword && DataNode.ofRegister(r.register) == n);
-    return wideOperand || wideAddress ? 'E$label' : label;
+    for (final o in f.decoded.operands) {
+      if (o is Reg16Operand && DataNode.ofRegister(o.reg.register) == n && (o.width >= 32 || n == DataNode.upper)) return o.toString();
+      if (o is Reg8Operand && n == DataNode.upper && DataNode.ofRegister(o.reg.parent.register) == n) return o.reg.parent.quadLabel;
+    }
+    int width(RegPart p) => switch (p) {
+      RegPart.quadword => 64,
+      RegPart.doubleword => 32,
+      _ => 16,
+    };
+    for (final r in [...f.addressRegs, ...f.trace.regReads]) {
+      if (DataNode.ofRegister(r.register) == n && (width(r.part) >= 32 || n == DataNode.upper)) {
+        return r.register.labelFor(width(r.part) >= 32 ? width(r.part) : 64);
+      }
+    }
+    for (final w in f.trace.regWrites) {
+      if (DataNode.ofRegister(w.register) == n && (width(w.part) >= 32 || n == DataNode.upper)) {
+        return w.register.labelFor(width(w.part) >= 32 ? width(w.part) : 64);
+      }
+    }
+    return s('chip.node.${n.name}');
   }
 
   DataPathPlan build() {
@@ -286,36 +276,27 @@ final class _Planner {
         if (a.purpose != AccessPurpose.string || term.read.register == _stringIndex(a)) term,
     ];
     final feeds = <PathFlow>[
-      if (seg != null)
-        PathFlow(
-          from: DataNode.ofRegister(seg.register),
-          to: DataNode.adder,
-          kind: StreamKind.feed,
-          value: Fmt.seg(a.segment),
-        ),
+      // 64-bit mode adds no segment: the address is flat.
+      if (seg != null && !f.is64)
+        PathFlow(from: DataNode.ofRegister(seg.register), to: DataNode.adder, kind: StreamKind.feed, value: Fmt.seg(a.segment)),
       for (final (read: r, :scale) in terms)
         PathFlow(
           from: DataNode.ofRegister(r.register),
           to: DataNode.adder,
           kind: StreamKind.feed,
-          value: '${r.part == RegPart.doubleword ? Fmt.dword(r.value) : Fmt.seg(r.value)}${scale == 1 ? '' : '×$scale'}',
+          value: '${Facts.readText(r)}${scale == 1 ? '' : '×$scale'}',
         ),
       for (final r in t.readsWithRole(RegRole.stack))
         if (r.register == CpuRegister.sp)
-          PathFlow(
-            from: DataNode.sp,
-            to: DataNode.adder,
-            kind: StreamKind.feed,
-            value: Fmt.seg(a.offset),
-          ),
+          PathFlow(from: DataNode.sp, to: DataNode.adder, kind: StreamKind.feed, value: f.is64 ? Fmt.qword(a.offset) : Fmt.seg(a.offset)),
     ];
     final segName = seg?.label ?? Fmt.seg(a.segment);
-    final adder = s('chip.adder', {
+    final adder = s(f.is64 ? 'chip.adder64' : 'chip.adder', {
       'seg': segName,
       'offset': _offsetName(a),
       'base': Fmt.phys(a.segment << 4),
-      'off': Fmt.sized(a.offset, a.purpose == AccessPurpose.stack ? 16 : (f.decoded.memoryOperand?.addressWidth ?? 16)),
-      'physical': Fmt.phys(a.physical),
+      'off': Fmt.sized(a.offset, f.is64 ? 64 : (a.purpose == AccessPurpose.stack ? 16 : (f.decoded.memoryOperand?.addressWidth ?? 16))),
+      'physical': f.placeOf(a),
     });
     final write = a.kind == AccessKind.write;
     _step(
@@ -327,23 +308,29 @@ final class _Planner {
           from: DataNode.adder,
           to: _memoryNode(a),
           kind: StreamKind.address,
-          value: Fmt.phys(a.physical).replaceAll('h', ''),
+          value: f.placeOf(a).replaceAll('h', ''),
           physical: a.physical,
         ),
       ],
       adder: adder,
-      decoder: s(write ? 'chip.decoder_write' : 'chip.decoder_read', {
-        'physical': Fmt.phys(a.physical),
-      }),
+      decoder: s(write ? 'chip.decoder_write' : 'chip.decoder_read', {'physical': f.placeOf(a)}),
     );
+  }
+
+  /// A memory cell in the journey strip: physical in real mode, the (short)
+  /// flat address in 64-bit mode.
+  String _journeyPlace(int physical) {
+    if (!f.is64) return Fmt.phys(physical);
+    final a = t.memAccesses.where((m) => m.physical == physical).firstOrNull;
+    return a == null ? Fmt.phys(physical) : '${Fmt.seg(a.offset)}h';
   }
 
   /// The index register of one string access: DI for ES:DI, SI otherwise.
   static CpuRegister _stringIndex(MemAccess a) => a.segmentRegister == SegReg.es ? CpuRegister.di : CpuRegister.si;
 
   String _offsetName(MemAccess a) {
-    if (a.purpose == AccessPurpose.stack) return 'SP';
-    if (a.purpose == AccessPurpose.string) return _stringIndex(a).label;
+    if (a.purpose == AccessPurpose.stack) return f.is64 ? 'RSP' : 'SP';
+    if (a.purpose == AccessPurpose.string) return f.is64 ? _stringIndex(a).labelFor(64) : _stringIndex(a).label;
     final regs = f.addressTerms.map((term) => Facts.addressTermName(term.read, term.scale)).toList();
     return regs.isEmpty ? 'EA' : regs.join('+');
   }
@@ -353,37 +340,18 @@ final class _Planner {
     final dst = w == null ? DataNode.ax : DataNode.ofRegister(w.register);
     _step(
       'mem_to_reg',
-      args: {'dst': _name(dst), 'physical': Fmt.phys(a.physical)},
-      flows: [
-        PathFlow(
-          from: _memoryNode(a),
-          to: dst,
-          kind: StreamKind.data,
-          value: _hex(a.value, a.size * 8),
-          physical: a.physical,
-        ),
-      ],
+      args: {'dst': _name(dst), 'physical': f.placeOf(a)},
+      flows: [PathFlow(from: _memoryNode(a), to: dst, kind: StreamKind.data, value: _hex(a.v, a.size * 8), physical: a.physical)],
     );
   }
 
   void _toMemory(MemAccess a) {
-    final src = f.decoded.operands.length > 1
-        ? _node(f.decoded.operands[1])
-        : null;
+    final src = f.decoded.operands.length > 1 ? _node(f.decoded.operands[1]) : null;
     _step(
       'reg_to_mem',
-      args: {
-        'src': _name(src ?? DataNode.ax),
-        'physical': Fmt.phys(a.physical),
-      },
+      args: {'src': _name(src ?? DataNode.ax), 'physical': f.placeOf(a)},
       flows: [
-        PathFlow(
-          from: src ?? DataNode.ax,
-          to: _memoryNode(a),
-          kind: StreamKind.data,
-          value: _hex(a.value, a.size * 8),
-          physical: a.physical,
-        ),
+        PathFlow(from: src ?? DataNode.ax, to: _memoryNode(a), kind: StreamKind.data, value: _hex(a.v, a.size * 8), physical: a.physical),
       ],
     );
   }
@@ -403,18 +371,8 @@ final class _Planner {
       'swap',
       args: {'a': _name(a), 'b': _name(b)},
       flows: [
-        PathFlow(
-          from: a,
-          to: b,
-          kind: StreamKind.data,
-          value: _hex(va, f.width),
-        ),
-        PathFlow(
-          from: b,
-          to: a,
-          kind: StreamKind.data,
-          value: _hex(vb, f.width),
-        ),
+        PathFlow(from: a, to: b, kind: StreamKind.data, value: _hex(va, f.width)),
+        PathFlow(from: b, to: a, kind: StreamKind.data, value: _hex(vb, f.width)),
       ],
     );
   }
@@ -428,7 +386,7 @@ final class _Planner {
           from: DataNode.ofRegister(r.register),
           to: DataNode.adder,
           kind: StreamKind.feed,
-          value: '${r.part == RegPart.doubleword ? Fmt.dword(r.value) : Fmt.seg(r.value)}${scale == 1 ? '' : '×$scale'}',
+          value: '${Facts.readText(r)}${scale == 1 ? '' : '×$scale'}',
         ),
     ];
     if (f.mnemonic != Mnemonic.lea && f.dataRead != null) {
@@ -442,12 +400,7 @@ final class _Planner {
       flows: [
         ...feeds,
         if (w != null && ea != null)
-          PathFlow(
-            from: DataNode.adder,
-            to: DataNode.ofRegister(w.register),
-            kind: StreamKind.data,
-            value: Fmt.seg(ea),
-          ),
+          PathFlow(from: DataNode.adder, to: DataNode.ofRegister(w.register), kind: StreamKind.data, value: Fmt.seg(ea)),
       ],
     );
   }
@@ -468,19 +421,13 @@ final class _Planner {
           from: DataNode.ax,
           to: DataNode.alu,
           kind: StreamKind.data,
-          value: _hex(
-            alu.a,
-            !f.isMultiply && alu.width == 8 ? 16 : alu.width,
-          ),
+          value: _hex(alu.a, !f.isMultiply && alu.width == 8 ? 16 : alu.width),
         ),
       );
       if (!f.isMultiply && alu.width > 8) {
-        inputs.add(PathFlow(
-          from: DataNode.dx,
-          to: DataNode.alu,
-          kind: StreamKind.data,
-          value: _hex(alu.dividendHigh ?? (alu.a >> 16), alu.width),
-        ));
+        inputs.add(
+          PathFlow(from: DataNode.dx, to: DataNode.alu, kind: StreamKind.data, value: _hex(alu.dividendHigh ?? (alu.a >> 16), alu.width)),
+        );
       }
       if (ops.isNotEmpty) {
         inputs.add(
@@ -488,7 +435,7 @@ final class _Planner {
             from: _node(ops[0]) ?? DataNode.instruction,
             to: DataNode.alu,
             kind: StreamKind.data,
-            value: _hex(alu.b, alu.width),
+            value: _hex(alu.vb, alu.width),
             physical: mem?.physical,
           ),
         );
@@ -500,7 +447,7 @@ final class _Planner {
             from: _node(ops[0]) ?? DataNode.ax,
             to: DataNode.alu,
             kind: StreamKind.data,
-            value: _hex(alu.a, alu.width),
+            value: _hex(alu.va, alu.width),
             physical: mem?.physical,
           ),
         );
@@ -508,58 +455,29 @@ final class _Planner {
       if (ops.length > 1) {
         final src = _node(ops[1]);
         if (src != null) {
-          inputs.add(
-            PathFlow(
-              from: src,
-              to: DataNode.alu,
-              kind: StreamKind.data,
-              value: _hex(alu.b, alu.width),
-              physical: mem?.physical,
-            ),
-          );
+          inputs.add(PathFlow(from: src, to: DataNode.alu, kind: StreamKind.data, value: _hex(alu.vb, alu.width), physical: mem?.physical));
         }
       }
     }
     if (f.usesCarryInput) {
-      inputs.add(PathFlow(
-        from: DataNode.flags,
-        to: DataNode.alu,
-        kind: StreamKind.data,
-        value: t.flags.before & Flag.cf == 0 ? 'CF 0' : 'CF 1',
-      ));
+      inputs.add(
+        PathFlow(from: DataNode.flags, to: DataNode.alu, kind: StreamKind.data, value: t.flags.before & Flag.cf == 0 ? 'CF 0' : 'CF 1'),
+      );
     }
     _step('operands', args: {'op': alu.mnemonic.text}, flows: inputs);
-    final keepsResult = !const {
-      Mnemonic.cmp,
-      Mnemonic.test,
-    }.contains(alu.mnemonic);
+    final keepsResult = !const {Mnemonic.cmp, Mnemonic.test}.contains(alu.mnemonic);
     if (!keepsResult) {
       _step(
         'alu_to_flags',
-        flows: [
-          PathFlow(
-            from: DataNode.alu,
-            to: DataNode.flags,
-            kind: StreamKind.data,
-            value: Fmt.seg(t.flags.after),
-          ),
-        ],
+        flows: [PathFlow(from: DataNode.alu, to: DataNode.flags, kind: StreamKind.data, value: Fmt.seg(t.flags.after))],
       );
       return;
     }
-    final writes = t.regWrites
-        .where((w) => w.register != CpuRegister.sp)
-        .toList();
+    final writes = t.regWrites.where((w) => w.register != CpuRegister.sp).toList();
     final memWrite = f.dataWrite;
     _step(
       'alu_to_dst',
-      args: {
-        'dst': memWrite != null
-            ? s('chip.node.data')
-            : (writes.isEmpty
-                  ? ''
-                  : _name(DataNode.ofRegister(writes.first.register))),
-      },
+      args: {'dst': memWrite != null ? s('chip.node.data') : (writes.isEmpty ? '' : _name(DataNode.ofRegister(writes.first.register)))},
       flows: [
         if (memWrite != null)
           PathFlow(
@@ -585,21 +503,27 @@ final class _Planner {
   // ----------------------------------------------------------------- stack
 
   void _spMinus(StackOp op) => _step(
-    op.size == 4 ? 'sp_minus_dword' : 'sp_minus',
+    switch (op.size) {
+      8 => 'sp_minus_qword',
+      4 => 'sp_minus_dword',
+      _ => 'sp_minus',
+    },
     highlight: {DataNode.sp},
-    args: {'before': Fmt.seg(op.spBefore), 'after': Fmt.seg(op.spAfter)},
+    args: {'before': f.is64 ? Fmt.qword(op.spBefore) : Fmt.seg(op.spBefore), 'after': f.is64 ? Fmt.qword(op.spAfter) : Fmt.seg(op.spAfter)},
   );
 
   void _spPlus(StackOp op) => _step(
-    op.size == 4 ? 'sp_plus_dword' : 'sp_plus',
+    switch (op.size) {
+      8 => 'sp_plus_qword',
+      4 => 'sp_plus_dword',
+      _ => 'sp_plus',
+    },
     highlight: {DataNode.sp},
-    args: {'before': Fmt.seg(op.spBefore), 'after': Fmt.seg(op.spAfter)},
+    args: {'before': f.is64 ? Fmt.qword(op.spBefore) : Fmt.seg(op.spBefore), 'after': f.is64 ? Fmt.qword(op.spAfter) : Fmt.seg(op.spAfter)},
   );
 
   MemAccess? _stackAccess(int index) {
-    final list = t.memAccesses
-        .where((a) => a.purpose == AccessPurpose.stack)
-        .toList();
+    final list = t.memAccesses.where((a) => a.purpose == AccessPurpose.stack).toList();
     return index < list.length ? list[index] : null;
   }
 
@@ -609,21 +533,11 @@ final class _Planner {
     if (op == null || a == null) return _registersOnly();
     _spMinus(op);
     _address(a);
-    final src = f.decoded.operands.isEmpty
-        ? DataNode.flags
-        : (_node(f.decoded.operands.first) ?? DataNode.ax);
+    final src = f.decoded.operands.isEmpty ? DataNode.flags : (_node(f.decoded.operands.first) ?? DataNode.ax);
     _step(
       'to_stack',
       args: {'src': _name(src)},
-      flows: [
-        PathFlow(
-          from: src,
-          to: DataNode.stack,
-          kind: StreamKind.data,
-          value: _hex(op.value, op.size * 8),
-          physical: a.physical,
-        ),
-      ],
+      flows: [PathFlow(from: src, to: DataNode.stack, kind: StreamKind.data, value: _hex(op.v, op.size * 8), physical: a.physical)],
     );
   }
 
@@ -632,21 +546,11 @@ final class _Planner {
     final a = _stackAccess(0);
     if (op == null || a == null) return _registersOnly();
     _address(a);
-    final dst = f.decoded.operands.isEmpty
-        ? DataNode.flags
-        : (_node(f.decoded.operands.first) ?? DataNode.ax);
+    final dst = f.decoded.operands.isEmpty ? DataNode.flags : (_node(f.decoded.operands.first) ?? DataNode.ax);
     _step(
       'from_stack',
       args: {'dst': _name(dst)},
-      flows: [
-        PathFlow(
-          from: DataNode.stack,
-          to: dst,
-          kind: StreamKind.data,
-          value: _hex(op.value, op.size * 8),
-          physical: a.physical,
-        ),
-      ],
+      flows: [PathFlow(from: DataNode.stack, to: dst, kind: StreamKind.data, value: _hex(op.v, op.size * 8), physical: a.physical)],
     );
     _spPlus(op);
   }
@@ -660,23 +564,27 @@ final class _Planner {
   void _pushAll() {
     final ops = t.stack?.ops ?? const <StackOp>[];
     if (ops.isEmpty) return _registersOnly();
-    _step('sp_minus_all', highlight: {DataNode.sp}, args: {
-      'before': Fmt.seg(ops.first.spBefore),
-      'after': Fmt.seg(ops.last.spAfter),
-      'bytes': ops.length * ops.first.size,
-    });
+    _step(
+      'sp_minus_all',
+      highlight: {DataNode.sp},
+      args: {'before': Fmt.seg(ops.first.spBefore), 'after': Fmt.seg(ops.last.spAfter), 'bytes': ops.length * ops.first.size},
+    );
     final first = _stackAccess(0);
     if (first != null) _address(first);
-    _step('push_all', args: {'count': ops.length}, flows: [
-      for (var i = 0; i < ops.length && i < _allNodes.length; i++)
-        PathFlow(
-          from: _allNodes[i],
-          to: DataNode.stack,
-          kind: StreamKind.data,
-          value: _hex(ops[i].value, ops[i].size * 8),
-          physical: _stackAccess(i)?.physical,
-        ),
-    ]);
+    _step(
+      'push_all',
+      args: {'count': ops.length},
+      flows: [
+        for (var i = 0; i < ops.length && i < _allNodes.length; i++)
+          PathFlow(
+            from: _allNodes[i],
+            to: DataNode.stack,
+            kind: StreamKind.data,
+            value: _hex(ops[i].v, ops[i].size * 8),
+            physical: _stackAccess(i)?.physical,
+          ),
+      ],
+    );
   }
 
   /// POPA: the stack back into the registers (the saved SP is skipped).
@@ -686,22 +594,26 @@ final class _Planner {
     final first = _stackAccess(0);
     if (first != null) _address(first);
     final nodes = _allNodes.reversed.toList();
-    _step('pop_all', args: {'count': ops.length}, flows: [
-      for (var i = 0; i < ops.length && i < nodes.length; i++)
-        if (nodes[i] != DataNode.sp)
-          PathFlow(
-            from: DataNode.stack,
-            to: nodes[i],
-            kind: StreamKind.data,
-            value: _hex(ops[i].value, ops[i].size * 8),
-            physical: _stackAccess(i)?.physical,
-          ),
-    ]);
-    _step('sp_plus_all', highlight: {DataNode.sp}, args: {
-      'before': Fmt.seg(ops.first.spBefore),
-      'after': Fmt.seg(ops.last.spAfter),
-      'bytes': ops.length * ops.first.size,
-    });
+    _step(
+      'pop_all',
+      args: {'count': ops.length},
+      flows: [
+        for (var i = 0; i < ops.length && i < nodes.length; i++)
+          if (nodes[i] != DataNode.sp)
+            PathFlow(
+              from: DataNode.stack,
+              to: nodes[i],
+              kind: StreamKind.data,
+              value: _hex(ops[i].v, ops[i].size * 8),
+              physical: _stackAccess(i)?.physical,
+            ),
+      ],
+    );
+    _step(
+      'sp_plus_all',
+      highlight: {DataNode.sp},
+      args: {'before': Fmt.seg(ops.first.spBefore), 'after': Fmt.seg(ops.last.spAfter), 'bytes': ops.length * ops.first.size},
+    );
   }
 
   void _call() {
@@ -711,21 +623,11 @@ final class _Planner {
       final a = _stackAccess(i);
       _spMinus(op);
       if (a != null) _address(a);
-      final from = op.reason == StackReason.returnSegment
-          ? DataNode.cs
-          : DataNode.ip;
+      final from = op.reason == StackReason.returnSegment ? DataNode.cs : DataNode.ip;
       _step(
         'return_to_stack',
-        args: {'value': _hex(op.value, op.size * 8)},
-        flows: [
-          PathFlow(
-            from: from,
-            to: DataNode.stack,
-            kind: StreamKind.data,
-            value: _hex(op.value, op.size * 8),
-            physical: a?.physical,
-          ),
-        ],
+        args: {'value': _hex(op.v, op.size * 8)},
+        flows: [PathFlow(from: from, to: DataNode.stack, kind: StreamKind.data, value: _hex(op.v, op.size * 8), physical: a?.physical)],
       );
     }
     _jump();
@@ -738,23 +640,14 @@ final class _Planner {
       final a = _stackAccess(i);
       if (a != null) _address(a);
       final to = switch (op.reason) {
-        StackReason.returnSegment ||
-        StackReason.interruptReturnSegment => DataNode.cs,
+        StackReason.returnSegment || StackReason.interruptReturnSegment => DataNode.cs,
         StackReason.flags => DataNode.flags,
         _ => DataNode.ip,
       };
       _step(
         'stack_to',
         args: {'dst': _name(to)},
-        flows: [
-          PathFlow(
-            from: DataNode.stack,
-            to: to,
-            kind: StreamKind.data,
-            value: _hex(op.value, op.size * 8),
-            physical: a?.physical,
-          ),
-        ],
+        flows: [PathFlow(from: DataNode.stack, to: to, kind: StreamKind.data, value: _hex(op.v, op.size * 8), physical: a?.physical)],
       );
       _spPlus(op);
     }
@@ -769,18 +662,8 @@ final class _Planner {
         _step(
           'count_down',
           flows: [
-            PathFlow(
-              from: DataNode.cx,
-              to: DataNode.alu,
-              kind: StreamKind.data,
-              value: Fmt.seg(w.oldValue),
-            ),
-            PathFlow(
-              from: DataNode.alu,
-              to: DataNode.cx,
-              kind: StreamKind.data,
-              value: Fmt.seg(w.newValue),
-            ),
+            PathFlow(from: DataNode.cx, to: DataNode.alu, kind: StreamKind.data, value: Fmt.seg(w.oldValue)),
+            PathFlow(from: DataNode.alu, to: DataNode.cx, kind: StreamKind.data, value: Fmt.seg(w.newValue)),
           ],
         );
       }
@@ -793,30 +676,15 @@ final class _Planner {
       );
     }
     if (!flow.taken) {
-      _step(
-        'fall_through',
-        highlight: {DataNode.ip},
-        args: {'ip': Fmt.seg(flow.fallThrough)},
-      );
+      _step('fall_through', highlight: {DataNode.ip}, args: {'ip': Fmt.seg(flow.fallThrough)});
       return;
     }
     _step(
       'target_to_ip',
       args: {'ip': Fmt.seg(flow.targetOffset)},
       flows: [
-        PathFlow(
-          from: DataNode.instruction,
-          to: DataNode.ip,
-          kind: StreamKind.data,
-          value: Fmt.seg(flow.targetOffset),
-        ),
-        if (flow.far)
-          PathFlow(
-            from: DataNode.instruction,
-            to: DataNode.cs,
-            kind: StreamKind.data,
-            value: Fmt.seg(flow.targetSegment),
-          ),
+        PathFlow(from: DataNode.instruction, to: DataNode.ip, kind: StreamKind.data, value: Fmt.seg(flow.targetOffset)),
+        if (flow.far) PathFlow(from: DataNode.instruction, to: DataNode.cs, kind: StreamKind.data, value: Fmt.seg(flow.targetSegment)),
       ],
     );
   }
@@ -824,9 +692,7 @@ final class _Planner {
   // --------------------------------------------------------------- strings
 
   void _string() {
-    final accesses = t.memAccesses
-        .where((a) => a.purpose == AccessPurpose.string)
-        .toList();
+    final accesses = t.memAccesses.where((a) => a.purpose == AccessPurpose.string).toList();
     if (accesses.isEmpty) return _step('repeat_zero', highlight: {DataNode.cx});
     final acc = f.width == 8 ? DataNode.ax : DataNode.ax;
     for (final a in accesses) {
@@ -837,42 +703,32 @@ final class _Planner {
           f.mnemonic == Mnemonic.movs ? 'string_read' : 'mem_to_reg',
           args: {
             'dst': _name(to),
-            'physical': Fmt.phys(a.physical),
-            'size': switch (a.size) { 1 => s('word.byte'), 4 => s('word.doubleword'), _ => s('word.word') },
+            'physical': f.placeOf(a),
+            'size': switch (a.size) {
+              1 => s('word.byte'),
+              4 => s('word.doubleword'),
+              _ => s('word.word'),
+            },
           },
-          flows: [
-            PathFlow(
-              from: DataNode.data,
-              to: to,
-              kind: StreamKind.data,
-              value: _hex(a.value, a.size * 8),
-              physical: a.physical,
-            ),
-          ],
+          flows: [PathFlow(from: DataNode.data, to: to, kind: StreamKind.data, value: _hex(a.v, a.size * 8), physical: a.physical)],
         );
       } else {
         _step(
           'reg_to_mem',
-          args: {
-            'src': _name(f.mnemonic == Mnemonic.stos ? acc : DataNode.alu),
-            'physical': Fmt.phys(a.physical),
-          },
+          args: {'src': _name(f.mnemonic == Mnemonic.stos ? acc : DataNode.alu), 'physical': f.placeOf(a)},
           flows: [
             PathFlow(
               from: f.mnemonic == Mnemonic.stos ? acc : DataNode.alu,
               to: DataNode.data,
               kind: StreamKind.data,
-              value: _hex(a.value, a.size * 8),
+              value: _hex(a.v, a.size * 8),
               physical: a.physical,
             ),
           ],
         );
       }
     }
-    _step(
-      'advance',
-      highlight: {DataNode.si, DataNode.di, if (t.repeat != null) DataNode.cx},
-    );
+    _step('advance', highlight: {DataNode.si, DataNode.di, if (t.repeat != null) DataNode.cx});
   }
 
   // ------------------------------------------------------------ interrupts
@@ -880,9 +736,7 @@ final class _Planner {
   void _interrupt() {
     final flow = t.flow;
     if (flow?.vector == null) return _step('nothing');
-    final pushes = (t.stack?.ops ?? const <StackOp>[])
-        .where((o) => o.isPush)
-        .toList();
+    final pushes = (t.stack?.ops ?? const <StackOp>[]).where((o) => o.isPush).toList();
     _step(
       'int_push',
       flows: [
@@ -899,9 +753,7 @@ final class _Planner {
           ),
       ],
     );
-    final vector = t.memAccesses
-        .where((a) => a.purpose == AccessPurpose.vector)
-        .toList();
+    final vector = t.memAccesses.where((a) => a.purpose == AccessPurpose.vector).toList();
     if (vector.length == 2) {
       _step(
         'vector',
@@ -925,11 +777,7 @@ final class _Planner {
       );
     }
     if (t.service != null) {
-      _step(
-        'service',
-        highlight: {DataNode.ax},
-        args: {'vector': Fmt.b(flow!.vector!)},
-      );
+      _step('service', highlight: {DataNode.ax}, args: {'vector': Fmt.b(flow!.vector!)});
     }
   }
 
@@ -942,12 +790,7 @@ final class _Planner {
       into ? 'port_in' : 'port_out',
       args: {'port': p.port},
       flows: [
-        PathFlow(
-          from: into ? DataNode.ports : DataNode.ax,
-          to: into ? DataNode.ax : DataNode.ports,
-          kind: StreamKind.data,
-          value: value,
-        ),
+        PathFlow(from: into ? DataNode.ports : DataNode.ax, to: into ? DataNode.ax : DataNode.ports, kind: StreamKind.data, value: value),
       ],
     );
   }
@@ -958,36 +801,31 @@ final class _Planner {
     if (mem == null && write == null) return;
     if (mem != null) _address(mem);
     _step('test_condition', highlight: {DataNode.flags}, args: {'condition': t.testedCondition ?? ''});
-    _step('set_condition', flows: [
-      PathFlow(
-        from: DataNode.flags,
-        to: mem == null ? DataNode.ofRegister(write!.register) : _memoryNode(mem),
-        kind: StreamKind.data,
-        value: Fmt.byte(mem?.value ?? Facts.partValue(write!)),
-        physical: mem?.physical,
-      ),
-    ]);
+    _step(
+      'set_condition',
+      flows: [
+        PathFlow(
+          from: DataNode.flags,
+          to: mem == null ? DataNode.ofRegister(write!.register) : _memoryNode(mem),
+          kind: StreamKind.data,
+          value: Fmt.byte(mem?.value ?? Facts.partValue(write!)),
+          physical: mem?.physical,
+        ),
+      ],
+    );
   }
 
   void _registersOnly() {
     final writes = t.regWrites;
     if (writes.isEmpty && t.flags.changed == 0) return;
-    _step(
-      'registers',
-      highlight: {
-        for (final w in writes) DataNode.ofRegister(w.register),
-        if (t.flags.changed != 0) DataNode.flags,
-      },
-    );
+    _step('registers', highlight: {for (final w in writes) DataNode.ofRegister(w.register), if (t.flags.changed != 0) DataNode.flags});
   }
 
   // ---------------------------------------------------------------- journey
 
   String? summary() {
     final plan = build();
-    final dataFlows = plan.flows
-        .where((x) => x.kind == StreamKind.data)
-        .toList();
+    final dataFlows = plan.flows.where((x) => x.kind == StreamKind.data).toList();
     if (dataFlows.isEmpty) return null;
     if (const {
       Family.branch,
@@ -1003,12 +841,8 @@ final class _Planner {
     }
     String place(PathFlow x, DataNode n) => switch (n) {
       DataNode.instruction => s('chip.journey.instruction'),
-      DataNode.data || DataNode.code =>
-        '${s('chip.journey.memory')} ${x.physical == null ? '' : Fmt.phys(x.physical!)}'
-            .trim(),
-      DataNode.stack =>
-        '${s('chip.journey.stack')} ${x.physical == null ? '' : Fmt.phys(x.physical!)}'
-            .trim(),
+      DataNode.data || DataNode.code => '${s('chip.journey.memory')} ${x.physical == null ? '' : _journeyPlace(x.physical!)}'.trim(),
+      DataNode.stack => '${s('chip.journey.stack')} ${x.physical == null ? '' : _journeyPlace(x.physical!)}'.trim(),
       _ => _name(n),
     };
     if (f.family == Family.interrupt && t.flow?.vector != null) {
@@ -1017,10 +851,7 @@ final class _Planner {
     final toAlu = dataFlows.where((x) => x.to == DataNode.alu).toList();
     final fromAlu = dataFlows.where((x) => x.from == DataNode.alu).toList();
     if (toAlu.isNotEmpty && fromAlu.isNotEmpty) {
-      final sources = toAlu
-          .map((x) => place(x, x.from))
-          .toSet()
-          .join(s('chip.journey.and'));
+      final sources = toAlu.map((x) => place(x, x.from)).toSet().join(s('chip.journey.and'));
       return '$sources → ALU → ${place(fromAlu.last, fromAlu.last.to)}';
     }
     final main = dataFlows.last;

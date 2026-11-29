@@ -23,14 +23,7 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
 
   void execute() {
     switch (ins.mnemonic) {
-      case Mnemonic.add ||
-            Mnemonic.or ||
-            Mnemonic.adc ||
-            Mnemonic.sbb ||
-            Mnemonic.and ||
-            Mnemonic.sub ||
-            Mnemonic.xor ||
-            Mnemonic.cmp:
+      case Mnemonic.add || Mnemonic.or || Mnemonic.adc || Mnemonic.sbb || Mnemonic.and || Mnemonic.sub || Mnemonic.xor || Mnemonic.cmp:
         execBinaryAlu();
       case Mnemonic.test:
         execTest();
@@ -56,14 +49,7 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
         execAam();
       case Mnemonic.aad:
         execAad();
-      case Mnemonic.rol ||
-            Mnemonic.ror ||
-            Mnemonic.rcl ||
-            Mnemonic.rcr ||
-            Mnemonic.shl ||
-            Mnemonic.shr ||
-            Mnemonic.setmo ||
-            Mnemonic.sar:
+      case Mnemonic.rol || Mnemonic.ror || Mnemonic.rcl || Mnemonic.rcr || Mnemonic.shl || Mnemonic.shr || Mnemonic.setmo || Mnemonic.sar:
         execShift();
       case Mnemonic.mov || Mnemonic.movsx || Mnemonic.movzx:
         execMov();
@@ -103,11 +89,7 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
         execIn();
       case Mnemonic.out:
         execOut();
-      case Mnemonic.movs ||
-            Mnemonic.cmps ||
-            Mnemonic.scas ||
-            Mnemonic.lods ||
-            Mnemonic.stos:
+      case Mnemonic.movs || Mnemonic.cmps || Mnemonic.scas || Mnemonic.lods || Mnemonic.stos:
         execString();
       case Mnemonic.jmp:
         execJmp();
@@ -131,20 +113,11 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
         execJcc();
       case Mnemonic.setcc:
         execSetcc();
-      case Mnemonic.loop ||
-            Mnemonic.loope ||
-            Mnemonic.loopne ||
-            Mnemonic.jcxz:
+      case Mnemonic.loop || Mnemonic.loope || Mnemonic.loopne || Mnemonic.jcxz:
         execLoop();
       case Mnemonic.hlt:
         execHlt();
-      case Mnemonic.clc ||
-            Mnemonic.stc ||
-            Mnemonic.cmc ||
-            Mnemonic.cld ||
-            Mnemonic.std ||
-            Mnemonic.cli ||
-            Mnemonic.sti:
+      case Mnemonic.clc || Mnemonic.stc || Mnemonic.cmc || Mnemonic.cld || Mnemonic.std || Mnemonic.cli || Mnemonic.sti:
         execFlagOp();
       case Mnemonic.esc:
         // No coprocessor: the 8086 still computes the address and reads it.
@@ -153,17 +126,30 @@ final class Cpu extends CpuCore with ArithmeticOps, TransferOps, ControlOps {
       case Mnemonic.nop || Mnemonic.wait:
         break;
       case Mnemonic.undefined:
-        if (regs.model == CpuModel.i80386) {
+        if (regs.model.is64) {
           nextIp = ins.offset;
-          fault('cpu.unsupported_386_opcode', 'Instruction ${ins.bytes.map((b) => hexText(b, pad: 2)).join(' ')} is outside the supported 80386 real-mode subset.');
+          fault(
+            'cpu.invalid_x64_opcode',
+            'Instruction ${ins.bytes.map((b) => hexText(b, pad: 2)).join(' ')} is not valid in 64-bit mode (or is outside the supported x86-64 subset).',
+          );
           break;
         }
-        rec.notices.add(EmuNotice(
-          NoticeLevel.warning,
-          'cpu.undefined_opcode',
-          'Opcode ${hexText(ins.opcode, pad: 2)} has no defined 8086 '
-              'behaviour; it was skipped.',
-        ));
+        if (regs.model == CpuModel.i80386) {
+          nextIp = ins.offset;
+          fault(
+            'cpu.unsupported_386_opcode',
+            'Instruction ${ins.bytes.map((b) => hexText(b, pad: 2)).join(' ')} is outside the supported 80386 real-mode subset.',
+          );
+          break;
+        }
+        rec.notices.add(
+          EmuNotice(
+            NoticeLevel.warning,
+            'cpu.undefined_opcode',
+            'Opcode ${hexText(ins.opcode, pad: 2)} has no defined 8086 '
+                'behaviour; it was skipped.',
+          ),
+        );
     }
   }
 }

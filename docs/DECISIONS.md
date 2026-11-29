@@ -69,3 +69,6 @@ The memory grid is one render object; each byte registers its rectangle with the
 ## Measure in release, not in widget tests (1.7)
 
 Widget-test timings (debug mode, JIT) blamed layout and build several times too much. `apps/lens_desktop/tool/bench_main.dart` measures the real thing: build it for Windows (writes %TEMP%\lens86_bench.json) or for the web and run it in headless Edge with extensions disabled (prints LENS86-BENCH to the console).
+## x86-64 as a third mode (1.8)
+
+64-bit mode runs a flat program (ORG 100h, no segments) inside a 64 KB program space; addresses outside it fault. Segment bases are 0 to the program (the emulator only uses its load segment to place the space in memory, and the UI hides segments in this mode). DOS/BIOS INT services still answer, as emulator system calls without a real-mode stack frame. Exact 64-bit values use BigInt (split into two 32-bit halves in the register file) because the browser build has no 64-bit ints.

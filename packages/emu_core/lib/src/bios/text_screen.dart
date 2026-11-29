@@ -25,8 +25,7 @@ final class TextScreen {
       }, growable: false),
       growable: false,
     );
-    final cursor =
-        physicalAddress(BiosLayout.bdaSegment, BiosLayout.bdaCursorPos);
+    final cursor = physicalAddress(BiosLayout.bdaSegment, BiosLayout.bdaCursorPos);
     return TextScreen._(cells, memory.read8(cursor + 1), memory.read8(cursor));
   }
 
@@ -35,12 +34,8 @@ final class TextScreen {
   final int cursorColumn;
 
   /// The characters of [row] as text (control bytes shown as spaces).
-  String rowText(int row) => String.fromCharCodes(
-        cells[row].map((c) => c.char < 0x20 ? 0x20 : c.char),
-      );
+  String rowText(int row) => String.fromCharCodes(cells[row].map((c) => c.char < 0x20 ? 0x20 : c.char));
 
   /// Whole screen as text with trailing spaces trimmed.
-  String get text => [
-        for (var r = 0; r < BiosLayout.rows; r++) rowText(r).trimRight(),
-      ].join('\n').trimRight();
+  String get text => [for (var r = 0; r < BiosLayout.rows; r++) rowText(r).trimRight()].join('\n').trimRight();
 }

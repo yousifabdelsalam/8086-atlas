@@ -351,30 +351,34 @@ final class _SourcePanelState extends State<SourcePanel> {
             padding: EdgeInsets.only(right: t.px(12)),
             child: Row(
               children: [
-                GuideControls.mark(context, 'breakpoint:${parts.mnemonic.toUpperCase()}', GestureDetector(
-                  onTap: row.offset == null || widget.onToggleBreakpoint == null
-                      ? null
-                      : () => GuideControls.activate(context, 'breakpoint:${parts.mnemonic.toUpperCase()}', () {
-                          widget.onToggleBreakpoint!(row.line);
-                        }),
-                  child: MouseRegion(
-                    cursor: row.offset == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
-                    child: SizedBox(
-                      width: t.px(30),
-                      child: Center(
-                        child: Container(
-                          width: t.px(14),
-                          height: t.px(14),
-                          decoration: BoxDecoration(
-                            color: bp ? p.breakpoint : null,
-                            shape: BoxShape.circle,
-                            border: bp || row.offset == null ? null : Border.all(color: p.border, width: t.px(1)),
+                GuideControls.mark(
+                  context,
+                  'breakpoint:${parts.mnemonic.toUpperCase()}',
+                  GestureDetector(
+                    onTap: row.offset == null || widget.onToggleBreakpoint == null
+                        ? null
+                        : () => GuideControls.activate(context, 'breakpoint:${parts.mnemonic.toUpperCase()}', () {
+                            widget.onToggleBreakpoint!(row.line);
+                          }),
+                    child: MouseRegion(
+                      cursor: row.offset == null ? SystemMouseCursors.basic : SystemMouseCursors.click,
+                      child: SizedBox(
+                        width: t.px(30),
+                        child: Center(
+                          child: Container(
+                            width: t.px(14),
+                            height: t.px(14),
+                            decoration: BoxDecoration(
+                              color: bp ? p.breakpoint : null,
+                              shape: BoxShape.circle,
+                              border: bp || row.offset == null ? null : Border.all(color: p.border, width: t.px(1)),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                )),
+                ),
                 SizedBox(
                   width: t.px(38),
                   child: Text(

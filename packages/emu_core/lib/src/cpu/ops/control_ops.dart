@@ -7,14 +7,7 @@ import '../registers.dart';
 /// Jumps, calls, returns, loops, interrupts, HLT and flag-control
 /// instructions.
 mixin ControlOps on CpuCore {
-  void _flow(
-    FlowKind kind, {
-    required bool taken,
-    int? segment,
-    required int target,
-    String? condition,
-    bool far = false,
-  }) {
+  void _flow(FlowKind kind, {required bool taken, int? segment, required int target, String? condition, bool far = false}) {
     rec.flow = ControlFlow(
       kind: kind,
       taken: taken,
@@ -34,7 +27,7 @@ mixin ControlOps on CpuCore {
 
   void execCall() {
     final target = read(ins.operands[0]);
-    push(ins.nextOffset, StackReason.returnAddress);
+    push(ins.nextOffset, StackReason.returnAddress, size: is64 ? 8 : 2);
     nextIp = target;
     _flow(FlowKind.call, taken: true, target: target);
   }
@@ -48,12 +41,14 @@ mixin ControlOps on CpuCore {
       final segment = rm16(a.segment, a.offset + 2, via: a.via);
       return (segment: segment, offset: offset);
     }
-    rec.notices.add(const EmuNotice(
-      NoticeLevel.warning,
-      'cpu.undefined_form',
-      'A far jump/call through a register is undefined on the 8086; '
-          'nothing was changed.',
-    ));
+    rec.notices.add(
+      const EmuNotice(
+        NoticeLevel.warning,
+        'cpu.undefined_form',
+        'A far jump/call through a register is undefined on the 8086; '
+            'nothing was changed.',
+      ),
+    );
     return null;
   }
 
@@ -78,12 +73,16 @@ mixin ControlOps on CpuCore {
   void _release() {
     if (ins.operands.isEmpty) return;
     final bytes = (ins.operands[0] as ImmOperand).value;
-    w16(Reg16.sp, regs.get16(Reg16.sp) + bytes);
+    if (is64) {
+      w64(Reg16.sp, regs.get64(Reg16.sp) + BigInt.from(bytes));
+    } else {
+      w16(Reg16.sp, regs.get16(Reg16.sp) + bytes);
+    }
     rec.stackRelease = bytes;
   }
 
   void execRet() {
-    final ip = pop(StackReason.returnAddress);
+    final ip = pop(StackReason.returnAddress, size: is64 ? 8 : 2);
     _release();
     nextIp = ip;
     _flow(FlowKind.ret, taken: true, target: ip);
@@ -136,14 +135,19 @@ mixin ControlOps on CpuCore {
 
   void execLoop() {
     final target = (ins.operands[0] as RelOperand).target;
+    if (ins.width == 64) return _loop64(target);
     final wide = ins.width == 32;
     final counter = wide ? 'ECX' : 'CX';
     final cx = wide ? r32(Reg16.cx, RegRole.count) : r16(Reg16.cx, RegRole.count);
     if (ins.mnemonic == Mnemonic.jcxz) {
       final taken = cx == 0;
       if (taken) nextIp = target;
-      _flow(FlowKind.branch,
-          taken: taken, target: target, condition: '$counter = ${hexText(cx, pad: wide ? 8 : 4)}');
+      _flow(
+        FlowKind.branch,
+        taken: taken,
+        target: target,
+        condition: '$counter = ${hexText(cx, pad: wide ? 8 : 4)}',
+      );
       return;
     }
     final newCx = (cx - 1) & (wide ? 0xFFFFFFFF : 0xFFFF);
@@ -160,10 +164,35 @@ mixin ControlOps on CpuCore {
     };
     if (taken) nextIp = target;
     final zfText = ins.mnemonic == Mnemonic.loop ? '' : ', ZF = ${zf ? 1 : 0}';
-    _flow(FlowKind.loop,
-        taken: taken,
-        target: target,
-        condition: '$counter = ${hexText(newCx, pad: wide ? 8 : 4)}$zfText');
+    _flow(
+      FlowKind.loop,
+      taken: taken,
+      target: target,
+      condition: '$counter = ${hexText(newCx, pad: wide ? 8 : 4)}$zfText',
+    );
+  }
+
+  /// LOOP / LOOPE / LOOPNE / JRCXZ with the 64-bit RCX.
+  void _loop64(int target) {
+    final rcx = r64(Reg16.cx, RegRole.count);
+    if (ins.mnemonic == Mnemonic.jcxz) {
+      final taken = rcx == BigInt.zero;
+      if (taken) nextIp = target;
+      _flow(FlowKind.branch, taken: taken, target: target, condition: 'RCX = ${U64.hex(rcx)}h');
+      return;
+    }
+    final next = U64.wrap(rcx - BigInt.one);
+    w64(Reg16.cx, next);
+    final zf = flag(Flag.zf);
+    final nonZero = next != BigInt.zero;
+    final taken = switch (ins.mnemonic) {
+      Mnemonic.loope => nonZero && zf,
+      Mnemonic.loopne => nonZero && !zf,
+      _ => nonZero,
+    };
+    if (taken) nextIp = target;
+    final zfText = ins.mnemonic == Mnemonic.loop ? '' : ', ZF = ${zf ? 1 : 0}';
+    _flow(FlowKind.loop, taken: taken, target: target, condition: 'RCX = ${U64.hex(next)}h$zfText');
   }
 
   (bool, String) _condition(int cc) {
@@ -172,20 +201,11 @@ mixin ControlOps on CpuCore {
       0 => (flag(Flag.of), 'OF = ${bit(Flag.of)}'),
       1 => (flag(Flag.cf), 'CF = ${bit(Flag.cf)}'),
       2 => (flag(Flag.zf), 'ZF = ${bit(Flag.zf)}'),
-      3 => (
-          flag(Flag.cf) || flag(Flag.zf),
-          'CF = ${bit(Flag.cf)}, ZF = ${bit(Flag.zf)}'
-        ),
+      3 => (flag(Flag.cf) || flag(Flag.zf), 'CF = ${bit(Flag.cf)}, ZF = ${bit(Flag.zf)}'),
       4 => (flag(Flag.sf), 'SF = ${bit(Flag.sf)}'),
       5 => (flag(Flag.pf), 'PF = ${bit(Flag.pf)}'),
-      6 => (
-          flag(Flag.sf) != flag(Flag.of),
-          'SF = ${bit(Flag.sf)}, OF = ${bit(Flag.of)}'
-        ),
-      _ => (
-          flag(Flag.zf) || flag(Flag.sf) != flag(Flag.of),
-          'ZF = ${bit(Flag.zf)}, SF = ${bit(Flag.sf)}, OF = ${bit(Flag.of)}'
-        ),
+      6 => (flag(Flag.sf) != flag(Flag.of), 'SF = ${bit(Flag.sf)}, OF = ${bit(Flag.of)}'),
+      _ => (flag(Flag.zf) || flag(Flag.sf) != flag(Flag.of), 'ZF = ${bit(Flag.zf)}, SF = ${bit(Flag.sf)}, OF = ${bit(Flag.of)}'),
     };
     return ((cc & 1) == 1 ? !value : value, text);
   }

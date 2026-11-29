@@ -81,8 +81,16 @@ final class SettingsPreview extends StatelessWidget {
   Widget _panel(LensThemeData t, MainPanel panel) {
     final p = t.palette;
     final detail = switch (panel) {
-      MainPanel.source => settings.cpuModel == CpuModel.i80386 ? 'MOV EAX, 1234h' : 'MOV AX, 1234h',
-      MainPanel.registers => settings.cpuModel == CpuModel.i80386 ? 'EAX = 00001234' : 'AX = 1234',
+      MainPanel.source => switch (settings.cpuModel) {
+        CpuModel.i80386 => 'MOV EAX, 1234h',
+        CpuModel.x64 => 'MOV RAX, 1234h',
+        CpuModel.i8086 => 'MOV AX, 1234h',
+      },
+      MainPanel.registers => switch (settings.cpuModel) {
+        CpuModel.i80386 => 'EAX = 00001234',
+        CpuModel.x64 => 'RAX = 0000000000001234',
+        CpuModel.i8086 => 'AX = 1234',
+      },
       MainPanel.flags => 'ZF 0   CF 0',
       MainPanel.memory => 'B8 34 12',
       MainPanel.stack => 'FFFE  0000',

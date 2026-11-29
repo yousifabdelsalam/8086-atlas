@@ -70,6 +70,8 @@ final class AddressResolver {
       offPart = text.substring(colon + 1).trim();
     }
 
+    if (registers.model.is64) return _resolve64(text, segPart, offPart);
+
     if (offPart.startsWith('[') && offPart.endsWith(']')) {
       final inner = offPart.substring(1, offPart.length - 1);
       var offset = 0;
@@ -122,6 +124,34 @@ final class AddressResolver {
     final seg = _segmentValue(segPart);
     if (seg == null) return _fail("Unknown segment '$segPart'");
     return ResolvedAddress(segment: seg, offset: n & 0xFFFF, segmentName: _segs.containsKey(segPart) ? segPart : null, source: text);
+  }
+
+  /// 64-bit mode: one flat address space. `0120h`, `[RBX+RSI*8+8]`, `[R12]`.
+  ResolvedAddress? _resolve64(String text, String? segPart, String offPart) {
+    if (segPart != null) return _fail('64-bit mode has no segments: type a flat address such as 0120h or [RBX].');
+    final base = registers.seg(SegReg.ds);
+    var address = BigInt.zero;
+    if (offPart.startsWith('[') && offPart.endsWith(']')) {
+      final regs = {for (final r in Reg16.values) r.quadLabel: r};
+      for (final term in offPart.substring(1, offPart.length - 1).split('+')) {
+        final m = RegExp(r'^([A-Z0-9]+)(?:\s*\*\s*([1248]))?$').firstMatch(term.trim());
+        final r = m == null ? null : regs[m[1]];
+        if (r != null) {
+          address += registers.get64(r.register) * BigInt.from(int.tryParse(m![2] ?? '1') ?? 1);
+        } else {
+          final n = _number(term);
+          if (n == null) return _fail("Can't read '${term.trim()}'");
+          address += BigInt.from(n);
+        }
+      }
+    } else {
+      final n = _number(offPart);
+      if (n == null) return _fail('Try a variable name, 0120h or [RBX+RSI*8]');
+      address = BigInt.from(n);
+    }
+    address = U64.wrap(address);
+    if (address > BigInt.from(0xFFFF)) return _fail('${Fmt.qword(address)}h is outside the 64 KB program space.');
+    return ResolvedAddress(segment: base, offset: address.toInt(), segmentName: 'DS', source: text);
   }
 
   int? _segmentValue(String s) {
