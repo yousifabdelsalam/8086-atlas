@@ -2,6 +2,7 @@ import 'package:emu_core/emu_core.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lens_desktop/app.dart';
+import 'package:lens_desktop/features/settings/domain/app_settings.dart';
 import 'package:lens_ui/lens_ui.dart';
 
 import 'support/test_app.dart';
@@ -20,7 +21,8 @@ void main() {
     final s = testServices();
     addTearDown(s.dispose);
     await tester.runAsync(() async {
-      s.settings.update((x) => x.copyWith(cpuModel: CpuModel.x64));
+      // Lite mode off: a slow CI machine must not switch it on mid-test.
+      s.settings.update((x) => x.copyWith(cpuModel: CpuModel.x64, lite: LiteSetting.off));
       await s.workspace.loadExample('x64_registers.asm');
       final asm = await s.workspace.assemble(model: CpuModel.x64);
       expect(asm, isNotNull);
