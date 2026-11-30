@@ -1,7 +1,7 @@
 name: lens_desktop
 description: "8086 Atlas - teaching emulator for the 8086, 80386 and x86-64 (Windows and web builds)."
 publish_to: none
-version: 1.9.0+19
+version: 1.9.1+20
 resolution: workspace
 
 environment:

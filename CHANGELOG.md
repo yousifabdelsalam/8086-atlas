@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.1
+
+- Stepping uses the arrow keys and the on-screen buttons only: → steps
+  forward, ← steps back, Shift + → steps over a CALL or INT. F8 and F6 are
+  no longer used. PageDown / PageUp still step, for presentation clickers.
+- The Back, Step and Over buttons show their arrow keys.
+
 ## 1.9.0 — first public release
 
 8086 Atlas is a teaching emulator that shows every instruction instead of only

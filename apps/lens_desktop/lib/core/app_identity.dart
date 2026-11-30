@@ -4,7 +4,7 @@ const appName = '8086 Atlas';
 
 /// Keep in step with `version:` in pubspec.yaml (the package scripts read
 /// the version from there).
-const appVersion = '1.9.0';
+const appVersion = '1.9.1';
 
 const appCopyright = 'Copyright © 2026 Yousif Abdelsalam';
 const appLicense = 'MIT License';
