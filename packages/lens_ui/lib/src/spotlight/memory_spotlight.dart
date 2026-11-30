@@ -241,9 +241,9 @@ final class _MemorySpotlightState extends State<MemorySpotlight> {
           LensButton(label: '‹ Full view', shortcut: 'Esc', dark: true, onPressed: widget.onExit),
           if (widget.onBack != null || widget.onStep != null) ...[
             SizedBox(width: t.px(10)),
-            LensButton(label: 'Back', shortcut: '← F6', dark: true, onPressed: s.stepIndex > 0 ? widget.onBack : null),
+            LensButton(label: 'Back', shortcut: '←', dark: true, onPressed: s.stepIndex > 0 ? widget.onBack : null),
             SizedBox(width: t.px(8)),
-            LensButton(label: 'Step', shortcut: '→ F8', primary: true, onPressed: s.status.isFinal ? null : widget.onStep),
+            LensButton(label: 'Step', shortcut: '→', primary: true, onPressed: s.status.isFinal ? null : widget.onStep),
           ],
           SizedBox(width: t.px(14)),
           LensChip('SPOTLIGHT', color: p.topBar, background: const Color(0xFFFFFFFF)),

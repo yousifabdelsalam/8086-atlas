@@ -173,11 +173,11 @@ final class ProjectorTopBar extends StatelessWidget {
       children: [
         LensButton(label: 'Reset', dark: true, onPressed: enabled ? session.reset : null),
         SizedBox(width: t.px(8)),
-        LensButton(label: 'Back', shortcut: '← F6', dark: true, onPressed: enabled && s.stepIndex > 0 ? session.stepBack : null),
+        LensButton(label: 'Back', shortcut: '←', dark: true, onPressed: enabled && s.stepIndex > 0 ? session.stepBack : null),
         SizedBox(width: t.px(8)),
-        LensButton(label: 'Step', shortcut: 'F8 →', primary: true, onPressed: enabled ? session.step : null),
+        LensButton(label: 'Step', shortcut: '→', primary: true, onPressed: enabled ? session.step : null),
         SizedBox(width: t.px(8)),
-        LensButton(label: 'Over', shortcut: '⇧F8', dark: true, onPressed: enabled ? session.stepOver : null),
+        LensButton(label: 'Over', shortcut: '⇧→', dark: true, onPressed: enabled ? session.stepOver : null),
         SizedBox(width: t.px(8)),
         LensButton(
           label: session.running ? 'Pause' : 'Run',

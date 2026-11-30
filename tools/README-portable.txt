@@ -19,8 +19,8 @@ network. It runs on Windows 10 and Windows 11 (64-bit).
 For older PCs (for example 32-bit Windows 7) use the browser version
 instead: the 8086-Atlas-<version>-web folder.
 
-The addressing-modes example opens and loads by itself. Press F8 (or the
-right arrow) to step through it.
+The addressing-modes example opens and loads by itself. Press the right
+arrow (or the Step button) to step through it.
 
 PCs THAT RESET AT RESTART / LOCKED PCs
 ------------------------
@@ -35,10 +35,10 @@ PCs THAT RESET AT RESTART / LOCKED PCs
 KEYS
 ----
   Ctrl+E / F5         Assemble and leave the editor
-  F8 / Right arrow    Step forward  (Stage Mode: next beat,
+  Right arrow         Step forward  (Stage Mode: next beat,
                                      Chip View: next movement)
-  F6 / Left arrow     Step back
-  Shift + F8 / Right  Step over a CALL or INT
+  Left arrow          Step back
+  Shift + Right       Step over a CALL or INT
   F9                  Run / pause
   S                   Stage Mode (dimmed screen, one moving "light")
   H                   Stage Mode: hide / show the explanation card

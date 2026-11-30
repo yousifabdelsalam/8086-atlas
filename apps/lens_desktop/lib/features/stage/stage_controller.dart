@@ -107,7 +107,7 @@ final class StageController extends ChangeNotifier {
 
   void toggle({bool reducedMotion = false}) => _active ? exit() : enter(reducedMotion: reducedMotion);
 
-  /// Space / F8: next beat, or the next instruction after the last beat.
+  /// Space / →: next beat, or the next instruction after the last beat.
   void next() {
     if (!_active) return;
     if (_beat < beats.length - 1) {

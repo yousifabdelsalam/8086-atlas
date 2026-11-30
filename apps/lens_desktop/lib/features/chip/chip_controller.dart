@@ -45,7 +45,7 @@ final class ChipController extends ChangeNotifier {
 
   void toggle() => _active ? exit() : enter();
 
-  /// Space / F8: next path step, then the next instruction.
+  /// Space / →: next path step, then the next instruction.
   void next() {
     final steps = plan?.steps.length ?? 0;
     if (_step < steps - 1) {

@@ -222,7 +222,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       return KeyEventResult.handled;
     }
 
-    final stepKey = key == LogicalKeyboardKey.f8 || key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowRight;
+    final stepKey = key == LogicalKeyboardKey.pageDown || key == LogicalKeyboardKey.arrowRight;
     if (stepKey && shift) {
       s.session.stepOver();
       return KeyEventResult.handled;
@@ -235,7 +235,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
       }
       return KeyEventResult.handled;
     }
-    if (key == LogicalKeyboardKey.f6 || key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.arrowLeft) {
+    if (key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.arrowLeft) {
       if (s.chip.active) {
         s.chip.previous();
       } else {

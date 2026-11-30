@@ -56,8 +56,8 @@ final practiceSteps = <PracticeStep>[
     highlight: 'Step',
   ),
   _key(_step, 'اضغط سهم شمال {←} في الكيبورد وراقب {AX} وهو بيرجع لقيمته القديمة.', LogicalKeyboardKey.arrowLeft),
-  _press(_step, 'اضغط زرار {Step}. تقدر كمان تضغط {F8} في الكيبورد عشان تنفّذ تعليمة واحدة.', 'Step'),
-  _press(_step, 'اضغط زرار {Back}. اختصار نفس الحركة في الكيبورد هو {F6}.', 'Back'),
+  _press(_step, 'اضغط زرار {Step} عشان تنفّذ تعليمة واحدة.', 'Step'),
+  _press(_step, 'اضغط زرار {Back} عشان ترجع خطوة.', 'Back'),
   _key(
     _stage,
     'اضغط {S} في الكيبورد عشان تدخل {Stage Mode}. جرّب تشرح بسرعة {0.5 step/s} اللي ظاهرة فوق.',

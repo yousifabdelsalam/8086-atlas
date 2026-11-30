@@ -26,7 +26,7 @@
     // the page and lose the program; Ctrl + would zoom the browser).
     window.addEventListener('keydown', function (e) {
       var k = e.key;
-      var appKey = k === 'F2' || k === 'F5' || k === 'F6' || k === 'F8' || k === 'F9';
+      var appKey = k === 'F2' || k === 'F5' || k === 'F9';
       var ctrlKey = e.ctrlKey && (k === 's' || k === 'S' || k === 'o' || k === 'O' || k === 'e' || k === 'E' || k === '+' || k === '-' || k === '=');
       // Go to uses a single-line input with autocorrect off. Cancel the
       // native text insertion here, before Flutter handles M as Spotlight.
