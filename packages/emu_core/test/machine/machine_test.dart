@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 
 import '../support/harness.dart';
 
-/// The golden lecture program, hand-assembled (arr lands at 011Ah).
+/// The addressing-modes example, hand-assembled (arr lands at 011Ah).
 const golden = [
   0xB8, 0x34, 0x12, // 0100 MOV AX,1234h
   0xBB, 0x1A, 0x01, // 0103 MOV BX,OFFSET arr

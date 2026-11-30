@@ -4,7 +4,7 @@ import 'dart:io';
 ///
 /// **Portable first:** when the folder that holds `8086Atlas.exe` is writable
 /// (a USB stick, an unzipped folder), everything goes into a `data` folder
-/// right next to the exe. That survives Deep Freeze reboots when the app runs
+/// right next to the exe. That survives restarts on PCs that reset themselves when the app runs
 /// from a USB stick or a thawed drive. Otherwise (for example under
 /// Program Files) it falls back to `%APPDATA%\Lens86`.
 final class AppPaths {

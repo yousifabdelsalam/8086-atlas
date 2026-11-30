@@ -22,7 +22,7 @@ void main() {
     final services = testServices();
     addTearDown(services.dispose);
     await tester.runAsync(() async {
-      await services.workspace.loadExample('lecture06_addressing.asm');
+      await services.workspace.loadExample('addressing_modes.asm');
       final assembly = await services.workspace.assemble();
       final doc = services.workspace.document;
       services.session.load(assembly!, fileName: doc.name, source: doc.text);
@@ -105,7 +105,7 @@ void main() {
     addTearDown(tester.view.reset);
     final services = testServices();
     addTearDown(services.dispose);
-    await tester.runAsync(() => services.workspace.loadExample('lecture06_addressing.asm'));
+    await tester.runAsync(() => services.workspace.loadExample('addressing_modes.asm'));
     expect(services.session.loaded, isFalse);
     await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     await tester.pump();

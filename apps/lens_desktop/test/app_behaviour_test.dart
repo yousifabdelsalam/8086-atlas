@@ -101,7 +101,7 @@ void main() {
     });
 
     test('step, back, step over and total steps', () async {
-      final s = await _loaded('lecture06_addressing.asm');
+      final s = await _loaded('addressing_modes.asm');
       final c = s.session;
       expect(c.snapshot.totalSteps, 14);
       for (var i = 0; i < 6; i++) {

@@ -7,7 +7,7 @@
   install) and a .zip of it. The Visual C++ runtime DLLs are placed next to
   the exe (app-local deployment), so the package runs on a clean Windows 10/11
   x64 PC with no internet and nothing installed — including PCs locked by
-  Deep Freeze.
+  reset-on-restart software.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\package_windows.ps1

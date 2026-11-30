@@ -17,7 +17,7 @@ final class MachineSession implements EmulatorSession {
   final Logger _logger;
 
   /// Explanations are kept for the last 20 000 steps (undo data is kept for
-  /// all of them): enough for any lecture and light on a 2 GB machine.
+  /// all of them): enough for any teaching program and light on a 2 GB machine.
   static const _config = MachineConfig(traceRetention: 20000);
 
   /// How far back the stack notes look for the push that wrote a word.
@@ -45,7 +45,7 @@ final class MachineSession implements EmulatorSession {
   List<JourneyEntry> _plannedJourney = const [];
   final Map<int, JourneyEntry?> _pastJourney = {};
 
-  /// Journey cards kept from the dry run (enough for any lecture program).
+  /// Journey cards kept from the dry run (enough for any teaching program).
   static const journeyLimit = 500;
 
   @override

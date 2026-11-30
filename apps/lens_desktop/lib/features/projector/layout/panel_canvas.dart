@@ -8,7 +8,7 @@ import 'panel_arranger.dart';
 import 'panel_layout.dart';
 
 /// The projector panels on a free canvas. Every panel has its own place and
-/// size; nothing moves unless the doctor moves it.
+/// size; nothing moves unless the instructor moves it.
 ///
 /// * Click a panel to select it. Drag the grip on its outline or use the
 ///   controls below the canvas to move, zoom, or hide it.
@@ -41,7 +41,7 @@ final class PanelCanvas extends StatefulWidget {
   final double zoom;
   final Map<MainPanel, double> zooms;
 
-  /// No handles: the layout cannot be changed by accident in a lecture.
+  /// No handles: the layout cannot be changed by accident while presenting.
   final bool locked;
   final VoidCallback? onLayoutFocus;
   final void Function(MainPanel panel, Rect fractions)? onRect;

@@ -8,7 +8,7 @@ import 'package:lens_ui/lens_ui.dart';
 import '../session/presentation/session_controller.dart';
 
 /// Drives Stage Mode: which beat is lit, the motion level, Auto pacing.
-/// The doctor controls the pace; one movement at a time.
+/// The instructor controls the pace; one movement at a time.
 final class StageController extends ChangeNotifier {
   StageController(this._session) {
     _session.addListener(sessionChanged);

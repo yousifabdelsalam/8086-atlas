@@ -1,4 +1,4 @@
-8086 ATLAS KIT - ONE USB STICK FOR ANY LECTURE-HALL PC
+8086 ATLAS KIT - ONE USB STICK FOR ANY CLASSROOM PC
 ====================================================
 
 Double-click Start-8086Atlas.cmd. It checks the PC and starts the right
@@ -19,7 +19,7 @@ WHICH SCENARIO, WHAT HAPPENS
    Start-8086Atlas.cmd opens windows64\8086Atlas.exe. If the native package is
    incomplete or returns a startup error, the launcher opens the web app.
 
-2. 32-bit Windows or Windows 7 / 8, including 64-bit Windows 7 (the hall PC)
+2. 32-bit Windows or Windows 7 / 8, including 64-bit Windows 7 (older lab PCs)
    Start-8086Atlas.cmd opens the browser version: a small black window
    (keep it open) and then the browser. Press F11 for full screen.
    With web\browser\firefox present it uses that Firefox; otherwise the
@@ -40,4 +40,4 @@ WHICH SCENARIO, WHAT HAPPENS
    windows64\8086Atlas.exe from this same stick.
 
 Keep the whole kit near the top of the stick (for example E:\8086 Atlas),
-and run it from the stick so settings survive Deep Freeze.
+and run it from the stick so settings survive a reset at restart.

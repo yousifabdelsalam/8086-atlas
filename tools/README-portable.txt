@@ -19,10 +19,10 @@ network. It runs on Windows 10 and Windows 11 (64-bit).
 For older PCs (for example 32-bit Windows 7) use the browser version
 instead: the 8086-Atlas-<version>-web folder.
 
-The golden lecture program opens and loads by itself. Press F8 (or the
+The addressing-modes example opens and loads by itself. Press F8 (or the
 right arrow) to step through it.
 
-DEEP FREEZE / LOCKED PCs
+PCs THAT RESET AT RESTART / LOCKED PCs
 ------------------------
 * Run 8086 Atlas from a USB stick (or a thawed drive). Your settings and the
   error logs are then kept in the "data" folder next to 8086Atlas.exe and
@@ -69,12 +69,12 @@ Every panel has its own place and size, and nothing moves by itself.
   or to the largest free area.
 * Settings -> Panel layout: "Arrange now" tidies everything once,
   "Auto-arrange" does it on every show / hide (off by default), "Lock
-  layout" hides the handles during a lecture.
+  layout" hides the handles while presenting.
 
 TEXT
 ----
 Settings -> Text size (also Ctrl + / Ctrl -), Text weight (thicker text
-for the back of the hall) and Text colour. The source code has its own
+for the back of the room) and Text colour. The source code has its own
 A- / A+ at the bottom of the source panel (also used by the editor).
 
 STACK
@@ -98,7 +98,7 @@ can go down to 0.1 step/s. The main toolbar controls Run (F9) speed.
 END marks the end of the assembly source. Use RET for a DOS COM program,
 or MOV AH, 4Ch then INT 21h for an explicit DOS exit.
 
-Lecture examples are in the "examples" folder (or use the Examples
+Example programs are in the "examples" folder (or use the Examples
 button in the app).
 
 IF SOMETHING GOES WRONG

@@ -73,7 +73,7 @@ final class PcBios implements InterruptServices {
   }
 
   /// INT 3: the breakpoint. emu8086 stops the program here, and the
-  /// lecture programs use `INT 3h` as their last instruction, so the
+  /// many teaching programs use `INT 3h` as their last instruction, so the
   /// machine stops too (Step continues nothing; Reset starts again).
   ServiceOutcome _breakpoint(ServiceHost host) {
     host.stop();

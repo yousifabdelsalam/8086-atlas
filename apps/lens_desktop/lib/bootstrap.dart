@@ -37,7 +37,7 @@ Future<void> bootstrap() async {
       await services.settings.load();
       final last = services.settings.settings.lastFile;
       final loaded = last != null && await services.workspace.openPath(last);
-      if (!loaded) await services.workspace.loadExample('lecture06_addressing.asm');
+      if (!loaded) await services.workspace.loadExample('addressing_modes.asm');
 
       runApp(LensDesktopApp(services: services));
     },

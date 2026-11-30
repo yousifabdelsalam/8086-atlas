@@ -207,10 +207,10 @@ final class LensThemeData {
   final bool liteMode;
 
   /// Makes all text thicker by this many weight steps (0–2), for readers at
-  /// the back of the hall.
+  /// the back of the room.
   final int weightBoost;
 
-  /// The doctor's own colour for normal text (null = the theme's).
+  /// The instructor's own colour for normal text (null = the theme's).
   final Color? ink;
 
   /// An explicit JetBrains Mono weight, scoped to the source and editor.

@@ -24,7 +24,7 @@ packages/lens_common  Result, Failure, Logger contracts          (pure Dart)
 Dependencies point **down only**. Nothing under `packages/emu_*` or
 `lens_common` imports Flutter, reads the clock, or uses randomness, so the
 core runs unchanged on the Dart VM, in the browser and in `dart test`, and a
-non-Flutter shell (for Windows 7 halls) stays possible.
+non-Flutter shell (for older Windows 7 PCs) stays possible.
 
 ## emu_core in one picture
 

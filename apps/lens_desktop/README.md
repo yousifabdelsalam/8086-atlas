@@ -1,6 +1,6 @@
 # 8086 Atlas desktop
 
-The instructor's Windows app: projector view, Stage Mode, Memory & Stack
+The Windows app: projector view, Stage Mode, Memory & Stack
 Spotlight, editor, and the diagnostics terminal.
 
 ## Run
@@ -9,7 +9,7 @@ Spotlight, editor, and the diagnostics terminal.
 flutter run -d windows
 ```
 
-The app starts with the last opened file, or the golden lecture program.
+The app starts with the last opened file, or the addressing-modes example.
 
 ## Keyboard
 
@@ -97,7 +97,7 @@ Everything is bundled; the app never touches the network.
    Output: `build\windows\x64\runner\Release\` (`lens_desktop.exe`, the
    Flutter engine DLL, `data\` with fonts, examples and the AOT snapshot).
 2. **Plain zip** (works where installers are blocked): zip the whole
-   `Release` folder. Students' and halls' PCs also need the Microsoft Visual
+   `Release` folder. Other PCs also need the Microsoft Visual
    C++ 2015–2022 x64 runtime; copy `msvcp140.dll`, `vcruntime140.dll` and
    `vcruntime140_1.dll` (from `C:\Windows\System32` of a machine that has the
    runtime, or from the VC++ redistributable) next to `lens_desktop.exe` so
@@ -107,7 +107,7 @@ Everything is bundled; the app never touches the network.
    `{autopf}\8086 Atlas`, add a Start-menu shortcut. Inno Setup produces one
    offline `setup.exe`.
 4. **MSIX** (milestone M7): add the `msix` dev dependency and run
-   `dart run msix:create`; some halls block MSIX, which is why the zip / Inno
+   `dart run msix:create`; some managed PCs block MSIX, which is why the zip / Inno
    options exist.
 
 Milestone M7 will script steps 2–4 and verify them on a clean Windows 10 VM

@@ -13,7 +13,7 @@ enum _View { full, spotlight }
 
 enum _BottomRight { stack, screen }
 
-/// The doctor's projector view (brief 6.2) with Stage Mode, the spotlight,
+/// The instructor's projector view with Stage Mode, the spotlight,
 /// the editor and the keyboard map.
 final class ProjectorPage extends StatefulWidget {
   const ProjectorPage({super.key, required this.onOpenSettings});
@@ -314,7 +314,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   }
 
   /// The Stack panel stays on the stack. When the program prints (or waits
-  /// for a key) the Screen tab only gets a dot, unless the doctor turned on
+  /// for a key) the Screen tab only gets a dot, unless the instructor turned on
   /// "switch to the screen automatically" in Settings.
   void _autoSwitchBottomRight(LensSnapshot snapshot) {
     if (snapshot.stepIndex == _lastStep) return;
@@ -471,7 +471,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
   }
 
   /// The visible panels on the free canvas ([PanelCanvas]): each keeps the
-  /// place and size the doctor gave it; hiding one never moves the others.
+  /// place and size the instructor gave it; hiding one never moves the others.
   Widget _grid(BuildContext context, LensSnapshot snapshot, {required double bottomGutter}) {
     final s = AppScope.of(context);
     final t = LensTheme.of(context);
@@ -558,7 +558,7 @@ final class _ProjectorPageState extends State<ProjectorPage> {
         LensButton(label: 'Open', compact: true, onPressed: _open),
         SizedBox(width: t.px(6)),
         PopupMenuButton<String>(
-          tooltip: 'Lecture examples',
+          tooltip: 'Examples',
           onSelected: _loadExample,
           itemBuilder: (context) => [
             for (final name in s.workspace.exampleNames)

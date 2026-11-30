@@ -143,7 +143,7 @@ final class AppSettings {
   /// Chip View in light colours (default: the dark stage).
   final bool chipLight;
 
-  /// Where the doctor put each panel, as fractions of the canvas; the last
+  /// Where the instructor put each panel, as fractions of the canvas; the last
   /// entry is drawn on top. Empty = the automatic layout. Hidden panels keep
   /// their entry, so they return to the same place.
   final Map<MainPanel, Rect> panelRects;
@@ -155,7 +155,7 @@ final class AppSettings {
   /// hiding a panel leaves the others exactly where they are.
   final bool autoArrange;
 
-  /// Hides the move / resize handles so nothing shifts during a lecture.
+  /// Hides the move / resize handles so nothing shifts while presenting.
   final bool layoutLocked;
 
   /// Switch the Stack panel to the Screen when the program prints. Off by
@@ -166,7 +166,7 @@ final class AppSettings {
   final TextWeight textWeight;
   final EditorFontWeight editorFontWeight;
 
-  /// The doctor's colour for normal text (ARGB), or null for the theme's.
+  /// The instructor's colour for normal text (ARGB), or null for the theme's.
   final int? textColor;
 
   static const minZoom = 1.0;
@@ -231,7 +231,7 @@ final class AppSettings {
   );
 
   /// Every panel's current rectangle, visible or remembered: what gets
-  /// stored once the doctor changes the layout by hand.
+  /// stored once the instructor changes the layout by hand.
   Map<MainPanel, Rect> get _materialized => {
     for (final e in panelRects.entries)
       if (!shows(e.key)) e.key: e.value,
@@ -267,7 +267,7 @@ final class AppSettings {
     return s;
   }
 
-  /// The doctor moved or resized [panel]: it is stored and drawn on top.
+  /// The instructor moved or resized [panel]: it is stored and drawn on top.
   AppSettings withPanelRect(MainPanel panel, Rect fractions) {
     final rects = _materialized..remove(panel);
     return copyWith(panelRects: {...rects, panel: fractions});

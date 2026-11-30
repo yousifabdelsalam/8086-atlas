@@ -3,7 +3,7 @@
 **See every instruction, not just its result.** 8086 Atlas is a free teaching
 emulator for the Intel 8086, the 80386 and x86-64. For each instruction it
 shows which registers and bytes change, why, and how the data travels through
-the processor. It is built for lecture halls and projectors, and as a modern
+the processor. It is built for classrooms and projectors, and as a modern
 replacement for emu8086.
 
 [![CI](https://github.com/yousifabdelsalam/8086-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/yousifabdelsalam/8086-atlas/actions/workflows/ci.yml)
@@ -84,8 +84,8 @@ cd apps/lens_desktop && flutter test     # widgets and screenshots
 ```
 
 The instruction audit (`packages/emu_explain/test/instruction_audit_test.dart`)
-assembles, runs, explains and animates every instruction of the course and of
-the emu8086 reference and checks its result. The x86-64 encodings are checked
+assembles, runs, explains and animates every instruction of the 8086/80386
+instruction set and of the emu8086 reference, and checks its result. The x86-64 encodings are checked
 byte for byte against NASM (`packages/emu_asm/test/x64_test.dart`).
 
 ## Project layout
@@ -103,8 +103,7 @@ docs/                 architecture, decisions, release notes
 ```
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-[docs/DECISIONS.md](docs/DECISIONS.md), [docs/PROGRESS.md](docs/PROGRESS.md)
-(release notes) and [CONTRIBUTING.md](CONTRIBUTING.md).
+[docs/DECISIONS.md](docs/DECISIONS.md), [CHANGELOG.md](CHANGELOG.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Scope
 

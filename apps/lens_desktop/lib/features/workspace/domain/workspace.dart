@@ -35,7 +35,7 @@ abstract interface class SourceFileRepository {
   Future<Result<SourceDocument>> read(String path);
 }
 
-/// The lecture programs bundled with the app.
+/// The example programs bundled with the app.
 abstract interface class ExampleRepository {
   List<String> get names;
   Future<Result<SourceDocument>> load(String name);

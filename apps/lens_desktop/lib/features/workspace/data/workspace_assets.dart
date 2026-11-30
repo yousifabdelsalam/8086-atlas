@@ -10,19 +10,19 @@ final class AssetExampleRepository implements ExampleRepository {
 
   @override
   List<String> get names => const [
-    'lecture06_addressing.asm',
-    'chapter05_arithmetic.asm',
-    'chapter06_control.asm',
-    'chapter07_ports.asm',
+    'addressing_modes.asm',
+    'arithmetic.asm',
+    'control_flow.asm',
+    'io_ports.asm',
     'loop_sum.asm',
     'string_copy.asm',
     'mul_div.asm',
     'flags_overflow.asm',
     'traffic_lights.asm',
     '386_registers.asm',
-    '386_lectures.asm',
+    '386_instructions.asm',
     'x64_registers.asm',
-    'x64_lectures.asm',
+    'x64_instructions.asm',
   ];
 
   @override

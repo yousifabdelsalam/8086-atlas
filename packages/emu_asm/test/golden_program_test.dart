@@ -3,11 +3,11 @@ import 'package:test/test.dart';
 
 import 'support/asm_harness.dart';
 
-/// Section 9 of the brief: the golden lecture program, assembled and run end
+/// The addressing-modes example, assembled and run end
 /// to end. (The BeatPlan assertions live in emu_explain.)
 void main() {
-  test('lecture06_addressing.asm', () {
-    final (m, asm) = load(example('lecture06_addressing.asm'));
+  test('addressing_modes.asm', () {
+    final (m, asm) = load(example('addressing_modes.asm'));
     final arr = asm.symbol('arr')!.offset!;
     expect(asm.symbol('arr')!.type, 'WORD');
 
@@ -73,7 +73,7 @@ void main() {
     expect(m.status.exitCode, 0);
 
     // Stepping back 3 times restores every register and byte exactly.
-    final m2 = load(example('lecture06_addressing.asm')).$1;
+    final m2 = load(example('addressing_modes.asm')).$1;
     final history = <String>[m2.stateHash()];
     while (m2.step() is StepExecuted) {
       history.add(m2.stateHash());

@@ -1,4 +1,4 @@
-; Chapter 5 - use the Result and Flags beats to follow each operation.
+; Arithmetic and logic: use the Result and Flags beats to follow each operation.
 ORG 100h
 
     MOV AL, 69h

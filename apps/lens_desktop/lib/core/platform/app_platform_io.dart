@@ -36,7 +36,7 @@ final class IoPlatform implements AppPlatform {
   @override
   String get storageNote =>
       '${paths.portable ? 'Portable mode: settings and logs are kept in the "data" folder next to 8086Atlas.exe '
-                '(run it from a USB stick so they survive Deep Freeze).' : 'Settings and logs are kept in your Windows profile.'}\n'
+                '(run it from a USB stick on PCs that reset at restart).' : 'Settings and logs are kept in your Windows profile.'}\n'
       'Settings: ${paths.settings.path}\nLogs: ${paths.logs.path}';
 
   @override

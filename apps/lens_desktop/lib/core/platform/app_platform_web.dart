@@ -83,7 +83,7 @@ final class _LocalStorageSettings implements SettingsRepository {
   );
 }
 
-/// The assembler on the page itself (a lecture program takes milliseconds).
+/// The assembler on the page itself (a teaching program takes milliseconds).
 /// INCLUDE can only reach the built-in emu8086.inc: a page has no folders.
 final class _PageAssembler implements AssemblerService {
   const _PageAssembler();

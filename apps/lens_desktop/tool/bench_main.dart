@@ -64,7 +64,7 @@ Future<void> main() async {
   final logger = Logger('bench', sink: logStore);
   final s = AppServices.create(logger: logger, logStore: logStore, platform: createAppPlatform(), errors: ErrorReporter(logger));
   await s.settings.load();
-  await s.workspace.loadExample('lecture06_addressing.asm');
+  await s.workspace.loadExample('addressing_modes.asm');
   runApp(LensDesktopApp(services: s, offerTutorial: false));
   Future<void> wait(int ms) => Future.delayed(Duration(milliseconds: ms));
   await wait(2500);

@@ -71,7 +71,7 @@ final class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  /// The doctor's text colour, if it can be read on this theme (a dark
+  /// The instructor's text colour, if it can be read on this theme (a dark
   /// colour picked for a light theme is ignored on the dark one).
   static Color? _ink(int? argb, LensThemeKind theme) {
     if (argb == null) return null;

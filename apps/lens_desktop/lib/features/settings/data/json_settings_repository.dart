@@ -33,7 +33,7 @@ final class JsonSettingsRepository implements SettingsRepository {
       await file.parent.create(recursive: true);
       final tmp = File('${file.path}.tmp');
       await tmp.writeAsString(const JsonEncoder.withIndent('  ').convert(settings.toJson()), flush: true);
-      // Antivirus, indexers or Deep Freeze can hold the file for a moment.
+      // Antivirus, indexers or reset-on-restart tools can hold the file for a moment.
       for (var attempt = 1; ; attempt++) {
         try {
           await tmp.rename(file.path);

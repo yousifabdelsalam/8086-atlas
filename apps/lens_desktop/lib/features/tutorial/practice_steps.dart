@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-const practiceExample = 'lecture06_addressing.asm';
+const practiceExample = 'addressing_modes.asm';
 
 enum PracticeCheck { movementBeat, motionOff, callBreakpoint }
 
@@ -34,7 +34,7 @@ PracticeStep _key(
   check: check,
 );
 
-const _source = 'مثال المحاضرة';
+const _source = 'مثال';
 const _step = 'التنفيذ خطوة بخطوة';
 const _stage = 'الشرح بـ {Stage Mode}';
 const _chip = 'مسار البيانات في {Chip View}';
@@ -45,12 +45,7 @@ const _panels = 'ترتيب أجزاء الشاشة';
 const _settings = 'إعدادات العرض';
 
 final practiceSteps = <PracticeStep>[
-  _press(
-    _source,
-    'اضغط {Examples} واختار {lecture06_addressing.asm}. ده مثال المحاضرة السادسة.',
-    'example:$practiceExample',
-    highlight: 'Examples',
-  ),
+  _press(_source, 'اضغط {Examples} واختار {addressing_modes.asm}.', 'example:$practiceExample', highlight: 'Examples'),
   _press(_source, 'اضغط {Machine code} عشان تشوف الـ bytes اللي اتجمّعت لكل تعليمة.', 'Machine code'),
   _press(_source, 'اضغط {Symbols} وشوف عنوان {arr} اللي هنقرأ منه.', 'Symbols'),
   _press(_source, 'اضغط {Source} عشان ترجع للتعليمات. السطر الأزرق هو اللي هيتنفّذ بعد كده.', 'Source'),
@@ -186,7 +181,11 @@ final practiceSteps = <PracticeStep>[
   _press(_settings, 'اضغط {Settings} عشان تظبّط شكل العرض.', 'Settings'),
   _press(_settings, 'تحت {Panels} اضغط {Memory} عشان ترجّعه. العلامة بتبيّن الأجزاء الظاهرة.', 'visibility:Memory'),
   _press(_settings, 'اخفِ {Flags} وشوف مكانها فاضي في المعاينة. بعدها اضغط زرار {Show all} عشان ترجع.', 'Show all'),
-  _press(_settings, 'بص على مكان {Memory} في المعاينة. حرّكناها شوية للتجربة. اضغط زرار {Arrange now} وشوفها وهي بترجع مكانها.', 'Arrange now'),
+  _press(
+    _settings,
+    'بص على مكان {Memory} في المعاينة. حرّكناها شوية للتجربة. اضغط زرار {Arrange now} وشوفها وهي بترجع مكانها.',
+    'Arrange now',
+  ),
   _press(_settings, 'شغّل {Auto-arrange} عشان الترتيب يتظبط تلقائي لما تخفي أو تظهر جزء.', 'Auto-arrange: off'),
   _press(_settings, 'اخفِ {Memory} وراقب مساحة {CPU registers} وهي بتتغيّر في المعاينة.', 'visibility:Memory'),
   _press(_settings, 'اضغط زرار {Show all} وراقب الترتيب لما {Memory} ترجع.', 'Show all'),
@@ -200,7 +199,7 @@ final practiceSteps = <PracticeStep>[
   _press(_settings, 'جرّب {Extra bold} تحت {Editor font weight} عشان تشوف خط الكود أتقل على الـ projector.', 'editor font:Extra bold'),
   _press(_settings, 'جرّب {High Contrast} عشان تختار ألوان أوضح وقت العرض.', 'High Contrast'),
   _press(_settings, 'اختار {80386 (real mode subset)} لو هتستخدم registers زي {EAX}.', '80386 (real mode subset)'),
-  _press(_settings, 'اختار {8086} عشان ترجع لوضع المحاضرة.', '8086'),
+  _press(_settings, 'اختار {8086} عشان ترجع.', '8086'),
   _press(_settings, 'اضغط {Diagnostics} لو محتاج تشوف رسائل التشغيل والأخطاء.', 'Diagnostics'),
   _press(_settings, 'افتح {Keys & about} عشان تراجع الاختصارات. تقدر تبدأ التدريب تاني من نفس المكان.', 'Keys & about'),
   _press(_settings, 'اضغط {Back} عشان ترجع للمثال.', '‹ Back'),

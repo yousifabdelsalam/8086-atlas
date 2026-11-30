@@ -3,7 +3,7 @@ import 'package:emu_core/emu_core.dart';
 import 'package:emu_explain/emu_explain.dart';
 import 'package:test/test.dart';
 
-/// Every instruction of the course (Chapters 4–7 of CE 311) and of the
+/// Every instruction of the 8086/80386 instruction set and of the
 /// emu8086 instruction reference, each in a tiny program that must:
 ///  * assemble without errors,
 ///  * run to its end without a fault,
@@ -97,20 +97,26 @@ const x64 = CpuModel.x64;
 BigInt q(Machine m, Reg16 r) => m.registers.get64(r.register);
 
 final cases = <Case>[
-  // ===================================================== Chapter 4: data movement
-  Case('ch4 MOV / PUSH / POP / XCHG', '''
+  // ===================================================== Data transfer
+  Case(
+    'data transfer: MOV / PUSH / POP / XCHG',
+    '''
     MOV AX, 1111h
     MOV BX, AX
     MOV BX, 2222h
     PUSH AX
     POP CX
     XCHG AX, BX
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.ax), 0x2222);
-    expect(r16(m, Reg16.bx), 0x1111);
-    expect(r16(m, Reg16.cx), 0x1111);
-  }),
-  Case('ch4 PUSHA / POPA', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 0x2222);
+      expect(r16(m, Reg16.bx), 0x1111);
+      expect(r16(m, Reg16.cx), 0x1111);
+    },
+  ),
+  Case(
+    'data transfer: PUSHA / POPA',
+    '''
     MOV AX, 1
     MOV CX, 2
     MOV DX, 3
@@ -122,12 +128,16 @@ final cases = <Case>[
     MOV AX, 0
     MOV DI, 0
     POPA
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.ax), 1);
-    expect(r16(m, Reg16.di), 8);
-    expect(r16(m, Reg16.sp), 0xFFFE);
-  }),
-  Case('ch4 exchange three ways', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 1);
+      expect(r16(m, Reg16.di), 8);
+      expect(r16(m, Reg16.sp), 0xFFFE);
+    },
+  ),
+  Case(
+    'data transfer: exchange three ways',
+    '''
     MOV AX, 1234h
     MOV BX, 5678h
     XCHG AX, BX
@@ -139,11 +149,13 @@ final cases = <Case>[
     MOV DX, BX
     MOV AX, DX
     MOV BX, CX
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.ax), 0x5678);
-    expect(r16(m, Reg16.bx), 0x1234);
-  }),
-  Case('ch4 IN / OUT variable and fixed', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 0x5678);
+      expect(r16(m, Reg16.bx), 0x1234);
+    },
+  ),
+  Case('data transfer: IN / OUT variable and fixed', '''
     MOV AL, 05H
     MOV DX, 0378H
     OUT DX, AL
@@ -154,16 +166,20 @@ final cases = <Case>[
     IN AL, 60H
     OUT 61H, AL
     HLT'''),
-  Case('ch4 LEA', '''
+  Case(
+    'data transfer: LEA',
+    '''
     MOV BX, 0035H
     MOV DI, 0012H
     LEA SI, [BX+DI]
     LEA BX, [DI]
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.si), 0x47);
-    expect(r16(m, Reg16.bx), 0x12);
-  }),
-  Case('ch4 LAHF / SAHF / PUSHF / POPF', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.si), 0x47);
+      expect(r16(m, Reg16.bx), 0x12);
+    },
+  ),
+  Case('data transfer: LAHF / SAHF / PUSHF / POPF', '''
     STC
     LAHF
     CLC
@@ -172,7 +188,9 @@ final cases = <Case>[
     CLC
     POPF
     HLT''', check: (m) => expect(fl(m, Flag.cf), isTrue)),
-  Case('ch4 REP MOVSB 12 bytes', '''
+  Case(
+    'data transfer: REP MOVSB 12 bytes',
+    '''
     ORG 100h
     MOV SI, OFFSET SOURCE
     MOV DI, OFFSET DEST
@@ -181,11 +199,13 @@ final cases = <Case>[
     REP MOVSB
     HLT
     SOURCE DB 'Hello, 8086!'
-    DEST   DB 12 DUP(0)''', check: (m) {
-    expect(r16(m, Reg16.cx), 0);
-    expect(String.fromCharCodes([for (var i = 0; i < 12; i++) mem8(m, ds(m), r16(m, Reg16.di) - 12 + i)]), 'Hello, 8086!');
-  }),
-  Case('ch4 MOVSW / MOVS operands', '''
+    DEST   DB 12 DUP(0)''',
+    check: (m) {
+      expect(r16(m, Reg16.cx), 0);
+      expect(String.fromCharCodes([for (var i = 0; i < 12; i++) mem8(m, ds(m), r16(m, Reg16.di) - 12 + i)]), 'Hello, 8086!');
+    },
+  ),
+  Case('data transfer: MOVSW / MOVS operands', '''
     ORG 100h
     LEA SI, a
     LEA DI, b
@@ -196,7 +216,9 @@ final cases = <Case>[
       DB 77h
     b DW 0
       DB 0''', check: (m) => expect(r16(m, Reg16.di) - r16(m, Reg16.si), 3)),
-  Case('ch4 PUSH [BX], POP DS, PUSH BX at SS=0200 SP=0100', '''
+  Case(
+    'data transfer: PUSH [BX], POP DS, PUSH BX at SS=0200 SP=0100',
+    '''
     ORG 100h
     MOV BX, OFFSET w
     PUSH [BX]
@@ -209,24 +231,26 @@ final cases = <Case>[
     MOV BX, 1234h
     PUSH BX
     HLT
-    w DW 0BEEFh''', check: (m) {
-    expect(r16(m, Reg16.cx), 0xBEEF);
-    expect(r16(m, Reg16.sp), 0x00FE);
-    expect(mem8(m, 0x200, 0xFE), 0x34, reason: 'BL at the lower address');
-    expect(mem8(m, 0x200, 0xFF), 0x12, reason: 'BH above it');
-  }),
-  Case('ch4 PUSH immediate (emu8086 / 80186)', '''
+    w DW 0BEEFh''',
+    check: (m) {
+      expect(r16(m, Reg16.cx), 0xBEEF);
+      expect(r16(m, Reg16.sp), 0x00FE);
+      expect(mem8(m, 0x200, 0xFE), 0x34, reason: 'BL at the lower address');
+      expect(mem8(m, 0x200, 0xFF), 0x12, reason: 'BH above it');
+    },
+  ),
+  Case('data transfer: PUSH immediate (emu8086 / 80186)', '''
     PUSH 1234h
     POP AX
     HLT''', check: (m) => expect(r16(m, Reg16.ax), 0x1234)),
-  Case('ch4 data sequence NUMB', '''
+  Case('data transfer: data sequence NUMB', '''
     ORG 100h
     MOV BX, NUMB
     MOV DX, BX
     MOV SI, BX
     HLT
     NUMB DW 0ABCDh''', check: (m) => expect(r16(m, Reg16.si), 0xABCD)),
-  Case('ch4 XLAT, LDS, LES', '''
+  Case('data transfer: XLAT, LDS, LES', '''
     ORG 100h
     LEA BX, table
     MOV AL, 2
@@ -235,7 +259,9 @@ final cases = <Case>[
     HLT
     table DB 10h, 20h, 30h
     ptr DW 0100h, 0700h''', check: (m) => expect(r8(m, Reg8.al), 0x30)),
-  Case('ch4 386: XCHG EBX,ESI / ECX,EDX, PUSHAD/POPAD, PUSH dword', '''
+  Case(
+    'data transfer: 386: XCHG EBX,ESI / ECX,EDX, PUSHAD/POPAD, PUSH dword',
+    '''
     MOV EBX, 11112222h
     MOV ESI, 33334444h
     XCHG EBX, ESI
@@ -251,14 +277,19 @@ final cases = <Case>[
     POP EAX
     PUSH EAX
     POP EBP
-    HLT''', model: i386, check: (m) {
-    expect(r32(m, Reg16.cx), 6);
-    expect(r32(m, Reg16.ax), 4);
-    expect(r32(m, Reg16.bp), 4);
-  }),
+    HLT''',
+    model: i386,
+    check: (m) {
+      expect(r32(m, Reg16.cx), 6);
+      expect(r32(m, Reg16.ax), 4);
+      expect(r32(m, Reg16.bp), 4);
+    },
+  ),
 
-  // ===================================================== Chapter 5: arithmetic
-  Case('ch5 ADD forms', '''
+  // ===================================================== Arithmetic and logic
+  Case(
+    'arithmetic: ADD forms',
+    '''
     ORG 100h
     MOV AL, 10h
     MOV BL, 20h
@@ -270,11 +301,13 @@ final cases = <Case>[
     LEA BX, v
     ADD [BX], AL
     HLT
-    v DB 1''', check: (m) {
-    expect(r8(m, Reg8.al), 0x30);
-    expect(r8(m, Reg8.cl), 0x47);
-  }),
-  Case('ch5 ADC / INC / INC BYTE PTR', '''
+    v DB 1''',
+    check: (m) {
+      expect(r8(m, Reg8.al), 0x30);
+      expect(r8(m, Reg8.cl), 0x47);
+    },
+  ),
+  Case('arithmetic: ADC / INC / INC BYTE PTR', '''
     ORG 100h
     MOV AX, 0FFFFh
     ADD AX, 1
@@ -286,7 +319,9 @@ final cases = <Case>[
     HLT
     v DB 41h
     w DW 0FFh''', check: (m) => expect(r16(m, Reg16.bx), 1)),
-  Case('ch5 SUB / DEC / SBB / CMP / NEG', '''
+  Case(
+    'arithmetic: SUB / DEC / SBB / CMP / NEG',
+    '''
     ORG 100h
     MOV CL, 50h
     MOV BL, 10h
@@ -315,11 +350,13 @@ final cases = <Case>[
     HLT
     v DB 5, 0
     w DW 3
-    TEMP DB 7''', check: (m) {
-    expect(r8(m, Reg8.bh), 0x05, reason: '9 - 3 - carry');
-    expect(r16(m, Reg16.ax), 0x4F0B, reason: 'NEG B0F5h');
-  }),
-  Case('ch5 MUL / IMUL 8 and 16 bit', '''
+    TEMP DB 7''',
+    check: (m) {
+      expect(r8(m, Reg8.bh), 0x05, reason: '9 - 3 - carry');
+      expect(r16(m, Reg16.ax), 0x4F0B, reason: 'NEG B0F5h');
+    },
+  ),
+  Case('arithmetic: MUL / IMUL 8 and 16 bit', '''
     ORG 100h
     MOV AL, 12
     MOV CL, 10
@@ -342,7 +379,9 @@ final cases = <Case>[
     HLT
     b DB -2
     w DW 3''', check: (m) => expect(r16(m, Reg16.ax), 21)),
-  Case('ch5 DIV / IDIV 8 and 16 bit, DIV BYTE PTR [BP]', '''
+  Case(
+    'arithmetic: DIV / IDIV 8 and 16 bit, DIV BYTE PTR [BP]',
+    '''
     ORG 100h
     MOV AX, 100
     MOV CL, 7
@@ -362,11 +401,13 @@ final cases = <Case>[
     MOV SI, 7
     IDIV SI
     HLT
-    d DB 6''', check: (m) {
-    expect(r16(m, Reg16.ax), 0xFFF9, reason: '-50 / 7 = -7');
-    expect(r16(m, Reg16.dx), 0xFFFF, reason: 'remainder -1');
-  }),
-  Case('ch5 BCD and conversions: AAA AAS AAM AAD DAA DAS CBW CWD', '''
+    d DB 6''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 0xFFF9, reason: '-50 / 7 = -7');
+      expect(r16(m, Reg16.dx), 0xFFFF, reason: 'remainder -1');
+    },
+  ),
+  Case('arithmetic: BCD and conversions: AAA AAS AAM AAD DAA DAS CBW CWD', '''
     MOV AL, 9
     ADD AL, 5
     AAA
@@ -387,7 +428,9 @@ final cases = <Case>[
     CBW
     CWD
     HLT''', check: (m) => expect(r16(m, Reg16.dx), 0xFFFF)),
-  Case('ch5 AND / OR / XOR / NOT / TEST (slide values)', '''
+  Case(
+    'logic: AND / OR / XOR / NOT / TEST',
+    '''
     ORG 100h
     MOV AL, 69H
     MOV BL, 1BH
@@ -421,14 +464,18 @@ final cases = <Case>[
     HLT
     TEMP  DB 0Fh
     ARRAY DB 0FFh
-    DATES DB 10 DUP(0)''', check: (m) {
-    expect(r8(m, Reg8.ah), 0x09);
-    expect(r8(m, Reg8.dl), 0x72);
-    expect(r8(m, Reg8.dh), 0x40, reason: '69H AND D6H = 40H');
-    expect(r8(m, Reg8.cl), 0x7F);
-    expect(r8(m, Reg8.al), 0x7E);
-  }),
-  Case('ch5 shifts with 1, CL and immediate (slides)', '''
+    DATES DB 10 DUP(0)''',
+    check: (m) {
+      expect(r8(m, Reg8.ah), 0x09);
+      expect(r8(m, Reg8.dl), 0x72);
+      expect(r8(m, Reg8.dh), 0x40, reason: '69H AND D6H = 40H');
+      expect(r8(m, Reg8.cl), 0x7F);
+      expect(r8(m, Reg8.al), 0x7E);
+    },
+  ),
+  Case(
+    'logic: shifts by 1, CL and an immediate',
+    '''
     ORG 100h
     MOV BL, 0EFH
     SAL BL, 2
@@ -445,12 +492,16 @@ final cases = <Case>[
     SHL WORD PTR DATA2, 1
     HLT
     DATA1 DB 1
-    DATA2 DW 1''', check: (m) {
-    expect(r8(m, Reg8.bl), 0xBC);
-    expect(r16(m, Reg16.ax), 0xE246);
-    expect(r16(m, Reg16.dx), 0x000F);
-  }),
-  Case('ch5 rotates (slides)', '''
+    DATA2 DW 1''',
+    check: (m) {
+      expect(r8(m, Reg8.bl), 0xBC);
+      expect(r16(m, Reg16.ax), 0xE246);
+      expect(r16(m, Reg16.dx), 0x000F);
+    },
+  ),
+  Case(
+    'logic: rotates',
+    '''
     ORG 100h
     CLC
     MOV AL, 0AAh
@@ -478,13 +529,17 @@ final cases = <Case>[
     ROL AX, 1
     ROR AX, CL
     HLT
-    w DW 4''', check: (m) {
-    expect(r8(m, Reg8.bh), 0x52, reason: 'RCL AL,3 with CF=0');
-    expect(r8(m, Reg8.ch), 0x55, reason: 'ROL AL,3');
-    expect(r8(m, Reg8.dh), 0x95, reason: 'RCR AL,3 with CF=0 (slide 68 shows D5h: a slide error)');
-    expect(r16(m, Reg16.si), 0x4000);
-  }),
-  Case('ch5 386 forms: ADD/SUB/SBB/CMP/AND/OR/XOR/NOT/MUL/DIV with 32-bit operands', '''
+    w DW 4''',
+    check: (m) {
+      expect(r8(m, Reg8.bh), 0x52, reason: 'RCL AL,3 with CF=0');
+      expect(r8(m, Reg8.ch), 0x55, reason: 'ROL AL,3');
+      expect(r8(m, Reg8.dh), 0x95, reason: 'RCR AL,3 with CF=0 is 95h (a common mistake is D5h)');
+      expect(r16(m, Reg16.si), 0x4000);
+    },
+  ),
+  Case(
+    'arithmetic: 386 forms: ADD/SUB/SBB/CMP/AND/OR/XOR/NOT/MUL/DIV with 32-bit operands',
+    '''
     ORG 100h
     MOV EBP, 1
     MOV EAX, 2
@@ -523,20 +578,30 @@ final cases = <Case>[
     SAR EDX, 14
     ROL ECX, 18
     HLT
-    tbl DB 1, 2''', model: i386, check: (m) => expect(r32(m, Reg16.dx) & 0xFFFF, isNonNegative)),
-  Case('ch5 80486 XADD', '''
+    tbl DB 1, 2''',
+    model: i386,
+    check: (m) => expect(r32(m, Reg16.dx) & 0xFFFF, isNonNegative),
+  ),
+  Case(
+    'arithmetic: 80486 XADD',
+    '''
     MOV AX, 5
     MOV BX, 3
     XADD AX, BX
     MOV EAX, 10
     MOV ECX, 20
     XADD EAX, ECX
-    HLT''', model: i386, check: (m) {
-    expect(r32(m, Reg16.ax), 30);
-    expect(r32(m, Reg16.cx), 10);
-    expect(r16(m, Reg16.bx), 5);
-  }),
-  Case('ch4 386 string doublewords: MOVSD / STOSD / LODSD / CMPSD / SCASD', '''
+    HLT''',
+    model: i386,
+    check: (m) {
+      expect(r32(m, Reg16.ax), 30);
+      expect(r32(m, Reg16.cx), 10);
+      expect(r16(m, Reg16.bx), 5);
+    },
+  ),
+  Case(
+    'data transfer: 386 string doublewords: MOVSD / STOSD / LODSD / CMPSD / SCASD',
+    '''
     ORG 100h
     LEA SI, a
     LEA DI, b
@@ -556,11 +621,16 @@ final cases = <Case>[
     HLT
     a DD 11111111h, 22222222h
     b DD 0, 0
-    c DD 0''', model: i386, check: (m) {
-    expect(r32(m, Reg16.ax), 0xAABBCCDD);
-    expect(r16(m, Reg16.cx), 0);
-  }),
-  Case('386 CWDE / CDQ / PUSHFD / POPFD / MOVSX / MOVZX', '''
+    c DD 0''',
+    model: i386,
+    check: (m) {
+      expect(r32(m, Reg16.ax), 0xAABBCCDD);
+      expect(r16(m, Reg16.cx), 0);
+    },
+  ),
+  Case(
+    '386 CWDE / CDQ / PUSHFD / POPFD / MOVSX / MOVZX',
+    '''
     MOV AX, -2
     CWDE
     CDQ
@@ -569,14 +639,17 @@ final cases = <Case>[
     MOV BL, -1
     MOVSX ECX, BL
     MOVZX EDX, BL
-    HLT''', model: i386, check: (m) {
-    expect(r32(m, Reg16.ax), 0xFFFFFFFE);
-    expect(r32(m, Reg16.dx), 0xFF);
-    expect(r32(m, Reg16.cx), 0xFFFFFFFF);
-  }),
+    HLT''',
+    model: i386,
+    check: (m) {
+      expect(r32(m, Reg16.ax), 0xFFFFFFFE);
+      expect(r32(m, Reg16.dx), 0xFF);
+      expect(r32(m, Reg16.cx), 0xFFFFFFFF);
+    },
+  ),
 
-  // ===================================================== Chapter 6: program control
-  Case('ch6 JMP short, near and far', '''
+  // ===================================================== Program control
+  Case('control: JMP short, near and far', '''
     ORG 100h
     JMP SHORT s
     NOP
@@ -618,7 +691,7 @@ f:  HLT''', check: (m) => expect(m.status.state, MachineState.halted)),
     ('JNL', 'MOV AL, -5\nCMP AL, 3', false),
     ('JNLE', 'MOV AL, -5\nCMP AL, 3', false),
   ])
-    Case('ch6 $jcc ${taken ? 'taken' : 'not taken'}', '''
+    Case('control: $jcc ${taken ? 'taken' : 'not taken'}', '''
     MOV DX, 0
     $setup
     $jcc yes
@@ -626,7 +699,9 @@ f:  HLT''', check: (m) => expect(m.status.state, MachineState.halted)),
     HLT
 yes: MOV DX, 2
     HLT''', check: (m) => expect(r16(m, Reg16.dx), taken ? 2 : 1)),
-  Case('ch6 JECXZ (80386)', '''
+  Case(
+    'control: JECXZ (80386)',
+    '''
     MOV ECX, 10000h
     JECXZ no
     XOR ECX, ECX
@@ -634,8 +709,13 @@ yes: MOV DX, 2
 no: MOV DX, 1
     HLT
 yes: MOV DX, 2
-    HLT''', model: i386, check: (m) => expect(r16(m, Reg16.dx), 2)),
-  Case('ch6 LOOP / LOOPE / LOOPNE / LOOPZ / LOOPNZ', '''
+    HLT''',
+    model: i386,
+    check: (m) => expect(r16(m, Reg16.dx), 2),
+  ),
+  Case(
+    'control: LOOP / LOOPE / LOOPNE / LOOPZ / LOOPNZ',
+    '''
     MOV CX, 5
     MOV AX, 0
 a:  ADD AX, CX
@@ -652,11 +732,15 @@ c:  CMP CX, 9
 d:  LOOPZ d
     MOV CX, 2
 e:  LOOPNZ e
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.ax), 15);
-    expect(r16(m, Reg16.bx), 3);
-  }),
-  Case('ch6 CALL / RET near, PROC FAR / RETF, RET n', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 15);
+      expect(r16(m, Reg16.bx), 3);
+    },
+  ),
+  Case(
+    'control: CALL / RET near, PROC FAR / RETF, RET n',
+    '''
     ORG 100h
     MOV AX, 0
     CALL near1
@@ -676,11 +760,13 @@ withArg PROC
     MOV BP, SP
     ADD AX, [BP+2]
     RET 2
-withArg ENDP''', check: (m) {
-    expect(r16(m, Reg16.ax), 16);
-    expect(r16(m, Reg16.sp), 0xFFFE);
-  }),
-  Case('ch6 INT / IRET / INTO / flags CLC STC CMC CLD STD CLI STI', '''
+withArg ENDP''',
+    check: (m) {
+      expect(r16(m, Reg16.ax), 16);
+      expect(r16(m, Reg16.sp), 0xFFFE);
+    },
+  ),
+  Case('control: INT / IRET / INTO / flags CLC STC CMC CLD STD CLI STI', '''
     ORG 100h
     MOV AX, 0
     MOV ES, AX
@@ -701,7 +787,7 @@ withArg ENDP''', check: (m) {
 handler:
     MOV BX, 1234h
     IRET''', check: (m) => expect(r16(m, Reg16.bx), 0x1234)),
-  Case('ch6 REPE CMPSB / REPNE SCASB / REP STOSW / LODSB', '''
+  Case('control: REPE CMPSB / REPNE SCASB / REP STOSW / LODSB', '''
     ORG 100h
     CLD
     LEA SI, s1
@@ -725,8 +811,10 @@ handler:
     s2 DB 'help!'
     buf DW 3 DUP(0)''', check: (m) => expect(r16(m, Reg16.bx), 1)),
 
-  // ===================================================== Chapter 7: programs
-  Case('ch7 example 1 (LOOP to a port)', '''
+  // ===================================================== Complete programs
+  Case(
+    'program 1 (LOOP to a port)',
+    '''
     MOV     AX, 3F3CH
     MOV     DS, AX
     MOV     SI, 0001H
@@ -736,11 +824,13 @@ LL: MOV     AL, [SI]
     OUT     DX, AL
     INC     SI
     LOOP    LL
-    HLT''', check: (m) {
-    expect(r16(m, Reg16.si), 0x10);
-    expect(r16(m, Reg16.cx), 0);
-  }),
-  Case('ch7 example 1 (DEC / JNZ)', '''
+    HLT''',
+    check: (m) {
+      expect(r16(m, Reg16.si), 0x10);
+      expect(r16(m, Reg16.cx), 0);
+    },
+  ),
+  Case('program 1 (DEC / JNZ)', '''
     MOV     AX, 3F3CH
     MOV     DS, AX
     MOV     SI, 0001H
@@ -753,7 +843,7 @@ TRANSFER_LOOP:
     DEC     CX
     JNZ     TRANSFER_LOOP
     HLT''', check: (m) => expect(r16(m, Reg16.si), 0x10)),
-  Case('ch7 example 1 (CMP / JAE)', '''
+  Case('program 1 (CMP / JAE)', '''
     MOV     AX, 3F3CH
     MOV     DS, AX
     MOV     SI, 0001H
@@ -768,7 +858,9 @@ TRANSFER_LOOP2:
     JMP     TRANSFER_LOOP2
 END_TRANSFER:
     HLT''', check: (m) => expect(r16(m, Reg16.si), 0x0F)),
-  Case('ch7 example 2 radar (runs forever)', '''
+  Case(
+    'program 2 radar (runs forever)',
+    '''
 Begin:  MOV  SI, 8F00H
         MOV  DI, 8C00H
         MOV  CL, 00H
@@ -784,8 +876,13 @@ BB1:    MUL  BH
         JMP  TT1
 TT1:    MOV  DX, DI
         OUT  DX, AX
-        JMP  CC1''', endsRunning: true, maxSteps: 120),
-  Case('ch7 example 2 with EQU (runs forever)', '''
+        JMP  CC1''',
+    endsRunning: true,
+    maxSteps: 120,
+  ),
+  Case(
+    'program 2 with EQU (runs forever)',
+    '''
 PORT_IN  EQU 8F00H
 PORT_OUT EQU 8C00H
 THRESHOLD EQU 5BH
@@ -804,8 +901,13 @@ SEND_OUT:
         MOV     DX, PORT_OUT
         OUT     DX, AL
         MOV     DX, PORT_IN
-        JMP MAIN_LOOP''', endsRunning: true, maxSteps: 120),
-  Case('ch7 example 3 (F(m) = sum m.n)', '''
+        JMP MAIN_LOOP''',
+    endsRunning: true,
+    maxSteps: 120,
+  ),
+  Case(
+    'program 3 (F(m) = sum m.n)',
+    '''
         MOV CX, 2468H
         MOV DS, CX
         Mov SI,1f00H
@@ -828,10 +930,14 @@ aa3:    Mov [SI],BP
         INC CX
         MOV AX,CX
         JMP aa4
-aa5:    HLT''', check: (m) {
-    expect([for (var i = 0; i < 4; i++) mem16(m, 0x2468, 0x1F00 + 2 * i)], [10, 20, 30, 40]);
-  }),
-  Case('ch7 example 3 (nested loops, MUL CL)', '''
+aa5:    HLT''',
+    check: (m) {
+      expect([for (var i = 0; i < 4; i++) mem16(m, 0x2468, 0x1F00 + 2 * i)], [10, 20, 30, 40]);
+    },
+  ),
+  Case(
+    'program 3 (nested loops, MUL CL)',
+    '''
         MOV CX, 3468H
         MOV DS, CX
         MOV     DI, 1F00H
@@ -849,10 +955,14 @@ N_LOOP: MOV     AL, BL
         INC     BL
         CMP     BL, 5
         JL      M_LOOP
-        HLT''', check: (m) {
-    expect([for (var i = 0; i < 4; i++) mem8(m, 0x3468, 0x1F00 + i)], [10, 20, 30, 40]);
-  }),
-  Case('ch7 example 3 (repeated addition)', '''
+        HLT''',
+    check: (m) {
+      expect([for (var i = 0; i < 4; i++) mem8(m, 0x3468, 0x1F00 + i)], [10, 20, 30, 40]);
+    },
+  ),
+  Case(
+    'program 3 (repeated addition)',
+    '''
         MOV CX, 3468H
         MOV DS, CX
         MOV     DI, 1F00H
@@ -874,10 +984,13 @@ MMULT:  ADD     AL, AH
         INC     BL
         CMP     BL, 5
         JL      M_LOOP
-        HLT''', maxSteps: 2000, check: (m) {
-    expect([for (var i = 0; i < 4; i++) mem8(m, 0x3468, 0x1F00 + i)], [10, 20, 30, 40]);
-  }),
-  Case('ch7 example 4 (ends with INT 3h)', '''
+        HLT''',
+    maxSteps: 2000,
+    check: (m) {
+      expect([for (var i = 0; i < 4; i++) mem8(m, 0x3468, 0x1F00 + i)], [10, 20, 30, 40]);
+    },
+  ),
+  Case('program 4 (ends with INT 3h)', '''
 Begin:  Mov SI,1f00H
         Mov CX,0001H
         Mov DX,0001H
@@ -899,7 +1012,7 @@ a3:     Mov [SI],AX
         Mov DX,CX
         JMP a4
 a5:     INT 3h'''),
-  Case('ch7 example 8 (ADD DL, [1F00H])', '''
+  Case('program 8 (ADD DL, [1F00H])', '''
 begin:  MOV SI,1F00H
         MOV CL,01H
         MOV AL,01H
@@ -925,8 +1038,10 @@ aa5:    ADD DL,[1F00H]
         ADD DL, 05H
         INT    3H'''),
 
-  // ===================================================== Chapter 7: directives
-  Case('ch7 NAME / ASSUME / EQU / OFFSET / END label (EXE)', '''
+  // ===================================================== Assembler directives
+  Case(
+    'directives: NAME / ASSUME / EQU / OFFSET / END label (EXE)',
+    '''
 NAME Mostafa
 #make_EXE#
 DATA SEGMENT
@@ -942,11 +1057,15 @@ Begin:
     MOV CX, count
     HLT
 CODE ENDS
-END Begin''', check: (m) {
-    expect(r16(m, Reg16.cx), 3);
-    expect(mem8(m, ds(m), r16(m, Reg16.dx)), 0x48);
-  }),
-  Case('ch7 .MODEL / .DATA / .CODE / @DATA / MACRO with LOCAL / = / LABEL', '''
+END Begin''',
+    check: (m) {
+      expect(r16(m, Reg16.cx), 3);
+      expect(mem8(m, ds(m), r16(m, Reg16.dx)), 0x48);
+    },
+  ),
+  Case(
+    'directives: .MODEL / .DATA / .CODE / @DATA / MACRO with LOCAL / = / LABEL',
+    '''
 .MODEL SMALL
 .STACK 100h
 .DATA
@@ -974,10 +1093,12 @@ main PROC
     MOV AX, 4C00h
     INT 21h
 main ENDP
-END main''', check: (m) {
-    expect(m.status.state, MachineState.terminated);
-    expect(r8(m, Reg8.bl), 0x34);
-  }),
+END main''',
+    check: (m) {
+      expect(m.status.state, MachineState.terminated);
+      expect(r8(m, Reg8.bl), 0x34);
+    },
+  ),
 
   // ===================================================== emu8086 extras
   Case('emu8086 INT 21h / INT 10h output and termination', '''
@@ -1018,7 +1139,9 @@ f:  RETF
     t DB 42h''', check: (m) => expect(r8(m, Reg8.al), 0x42)),
 
   // ====================================== x86-64 (Core i9 class), 64-bit mode
-  Case('x64 MOV / ALU / INC / NEG / NOT / TEST / CMP', '''
+  Case(
+    'x64 MOV / ALU / INC / NEG / NOT / TEST / CMP',
+    '''
     ORG 100h
     MOV RAX, 123456789ABCDEF0h
     MOV RBX, RAX
@@ -1039,12 +1162,17 @@ f:  RETF
     MOV EAX, -1
     MOV R10B, 7
     MOV SIL, 1
-    HLT''', model: x64, check: (m) {
-    expect(q(m, Reg16.bx), BigInt.parse('123456789ABCDEEF', radix: 16));
-    expect(q(m, Reg16.ax), BigInt.from(0xFFFFFFFF)); // MOV EAX cleared the top
-    expect(q(m, Reg16.r10) & BigInt.from(0xFF), BigInt.from(7));
-  }),
-  Case('x64 MUL / IMUL / DIV / IDIV / CQO / CDQE / MOVSXD / MOVZX', '''
+    HLT''',
+    model: x64,
+    check: (m) {
+      expect(q(m, Reg16.bx), BigInt.parse('123456789ABCDEEF', radix: 16));
+      expect(q(m, Reg16.ax), BigInt.from(0xFFFFFFFF)); // MOV EAX cleared the top
+      expect(q(m, Reg16.r10) & BigInt.from(0xFF), BigInt.from(7));
+    },
+  ),
+  Case(
+    'x64 MUL / IMUL / DIV / IDIV / CQO / CDQE / MOVSXD / MOVZX',
+    '''
     ORG 100h
     MOV RAX, 0FFFFFFFFFFFFFFFFh
     MOV RCX, 2
@@ -1066,13 +1194,18 @@ f:  RETF
     MOVSX R13, WORD PTR [w]
     HLT
     b DB 0F0h
-    w DW 8000h''', model: x64, check: (m) {
-    expect(q(m, Reg16.ax), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
-    expect(q(m, Reg16.r11), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
-    expect(q(m, Reg16.r12), BigInt.from(0xF0));
-    expect(q(m, Reg16.r13), BigInt.parse('FFFFFFFFFFFF8000', radix: 16));
-  }),
-  Case('x64 shifts and rotates (SHL RAX,50 from the lecture)', '''
+    w DW 8000h''',
+    model: x64,
+    check: (m) {
+      expect(q(m, Reg16.ax), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
+      expect(q(m, Reg16.r11), BigInt.parse('FFFFFFFFFFFFFFFB', radix: 16));
+      expect(q(m, Reg16.r12), BigInt.from(0xF0));
+      expect(q(m, Reg16.r13), BigInt.parse('FFFFFFFFFFFF8000', radix: 16));
+    },
+  ),
+  Case(
+    'x64 shifts and rotates (SHL RAX,50)',
+    '''
     ORG 100h
     MOV RAX, 1
     SHL RAX, 50
@@ -1085,8 +1218,13 @@ f:  RETF
     RCL RBX, CL
     RCR RBX, 1
     SAL R9, 1
-    HLT''', model: x64, check: (m) => expect(q(m, Reg16.ax), BigInt.one << 49)),
-  Case('x64 PUSH / POP / CALL / RET / XCHG / LEA / XADD', '''
+    HLT''',
+    model: x64,
+    check: (m) => expect(q(m, Reg16.ax), BigInt.one << 49),
+  ),
+  Case(
+    'x64 PUSH / POP / CALL / RET / XCHG / LEA / XADD',
+    '''
     ORG 100h
     MOV RAX, 1122334455667788h
     PUSH RAX
@@ -1101,12 +1239,17 @@ f:  RETF
     POPFQ
     HLT
 f:  MOV R15, [RSP]
-    RET''', model: x64, check: (m) {
-    expect(q(m, Reg16.r14), BigInt.parse('1122334455667788', radix: 16));
-    // RBX = 1122334455667788h after XCHG: RSI = RBX*3 + 8 (wraps at 64 bits).
-    expect(q(m, Reg16.si), BigInt.parse('1122334455667788', radix: 16) * BigInt.from(3) + BigInt.from(8));
-  }),
-  Case('x64 memory, strings, loops, jumps, SETcc, DOS', r'''
+    RET''',
+    model: x64,
+    check: (m) {
+      expect(q(m, Reg16.r14), BigInt.parse('1122334455667788', radix: 16));
+      // RBX = 1122334455667788h after XCHG: RSI = RBX*3 + 8 (wraps at 64 bits).
+      expect(q(m, Reg16.si), BigInt.parse('1122334455667788', radix: 16) * BigInt.from(3) + BigInt.from(8));
+    },
+  ),
+  Case(
+    'x64 memory, strings, loops, jumps, SETcc, DOS',
+    r'''
     ORG 100h
     MOV RSI, OFFSET src
     MOV RDI, OFFSET dst
@@ -1140,10 +1283,13 @@ ok: MOV AH, 9
     src DQ 1, 0AAAAAAAAAAAAAAAAh
     dst DQ 0, 0
     buf DB 4 DUP(0)
-    msg DB '64 ok$' ''', model: x64, check: (m) {
-    expect(q(m, Reg16.bx), BigInt.from(10));
-    expect(m.status.state, MachineState.terminated);
-  }),
+    msg DB '64 ok$' ''',
+    model: x64,
+    check: (m) {
+      expect(q(m, Reg16.bx), BigInt.from(10));
+      expect(m.status.state, MachineState.terminated);
+    },
+  ),
 ];
 
 /// Every word an x64 step shows: insight, Stage beats, Chip View labels.
@@ -1160,7 +1306,9 @@ List<String> x64Texts(String source) {
     texts
       ..add(insight.title)
       ..addAll(insight.lines.map((l) => l.text))
-      ..addAll([for (final b in plan.beats) ...[b.headline, b.body, ...b.flights.map((f) => f.label ?? f.value)]])
+      ..addAll([
+        for (final b in plan.beats) ...[b.headline, b.body, ...b.flights.map((f) => f.label ?? f.value)],
+      ])
       ..addAll(planner.plan(o.trace).labels);
   }
   return texts;

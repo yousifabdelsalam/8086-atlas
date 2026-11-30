@@ -264,7 +264,7 @@ msg DB 'Hi 64$' ''');
   });
 
   test('the bundled x86-64 examples run to the end', () {
-    for (final name in ['x64_registers.asm', 'x64_lectures.asm']) {
+    for (final name in ['x64_registers.asm', 'x64_instructions.asm']) {
       var dir = Directory.current;
       File? file;
       for (var i = 0; i < 5 && file == null; i++) {

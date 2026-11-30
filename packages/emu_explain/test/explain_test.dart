@@ -62,13 +62,13 @@ String _example(String name) {
 }
 
 void main() {
-  test('chapter examples execute and produce Stage and Chip View steps', () {
+  test('the topic examples execute and produce Stage and Chip View steps', () {
     const planner = DataPathPlanner();
     const examples = {
-      'chapter05_arithmetic.asm': CpuModel.i8086,
-      'chapter06_control.asm': CpuModel.i8086,
-      'chapter07_ports.asm': CpuModel.i8086,
-      '386_lectures.asm': CpuModel.i80386,
+      'arithmetic.asm': CpuModel.i8086,
+      'control_flow.asm': CpuModel.i8086,
+      'io_ports.asm': CpuModel.i8086,
+      '386_instructions.asm': CpuModel.i80386,
     };
     final missing = RegExp(r'\{\w+\}|⟨');
     for (final entry in examples.entries) {
@@ -92,12 +92,12 @@ void main() {
         traces.add(trace);
       }
       expect(machine.status.state, MachineState.halted, reason: entry.key);
-      if (entry.key == 'chapter05_arithmetic.asm') {
+      if (entry.key == 'arithmetic.asm') {
         final adc = traces.firstWhere((t) => t.decoded.mnemonic == Mnemonic.adc);
         final operands = explainer.beats(adc).beats.singleWhere((b) => b.kind == BeatKind.operands);
         expect(operands.flights.map((f) => (f.from, f.to, f.value)), contains((Anchors.flag('CF'), Anchors.alu, 'CF 1')));
       }
-      if (entry.key == 'chapter06_control.asm') {
+      if (entry.key == 'control_flow.asm') {
         expect(machine.registers.get16(Reg16.ax), 6);
         for (final mnemonic in [Mnemonic.callFar, Mnemonic.retf]) {
           final trace = traces.singleWhere((t) => t.decoded.mnemonic == mnemonic);
@@ -110,7 +110,7 @@ void main() {
         expect(jump.csAfter, isNot(jump.csBefore));
         expect(explainer.beats(jump).beats.last.flights.map((f) => f.to), contains(Anchors.reg(CpuRegister.cs)));
       }
-      if (entry.key == 'chapter07_ports.asm') {
+      if (entry.key == 'io_ports.asm') {
         expect(machine.ports.latched(0x037B), 0x0F);
         expect(traces.where((t) => t.portAccesses.any((a) => a.port == 0x037B)), hasLength(15));
         expect(machine.ports.latched(0x8C00), 0xC0);
@@ -138,7 +138,7 @@ void main() {
     late StepTrace movCx;
 
     setUp(() {
-      (m, ex) = _load(_example('lecture06_addressing.asm'));
+      (m, ex) = _load(_example('addressing_modes.asm'));
       for (var i = 0; i < 3; i++) {
         _step(m);
       }
@@ -331,7 +331,7 @@ void main() {
 
   test('every example program explains every step without missing text', () {
     const names = [
-      'lecture06_addressing.asm',
+      'addressing_modes.asm',
       'loop_sum.asm',
       'string_copy.asm',
       'mul_div.asm',

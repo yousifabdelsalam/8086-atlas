@@ -348,7 +348,7 @@ final class _AppearanceTab extends StatelessWidget {
           ),
           row(
             'Text weight',
-            'Thicker text is easier to read from the back of the hall.',
+            'Thicker text is easier to read from the back of the room.',
             LensSegmented<TextWeight>(
               values: TextWeight.values,
               selected: s.textWeight,

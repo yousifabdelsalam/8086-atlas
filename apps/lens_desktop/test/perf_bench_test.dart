@@ -28,7 +28,7 @@ void main() {
     final s = testServices();
     addTearDown(s.dispose);
     await tester.runAsync(() async {
-      await s.workspace.loadExample('lecture06_addressing.asm');
+      await s.workspace.loadExample('addressing_modes.asm');
       final asm = await s.workspace.assemble();
       s.session.load(asm!, fileName: 't.asm', source: s.workspace.document.text);
     });

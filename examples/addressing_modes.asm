@@ -1,4 +1,4 @@
-; Lecture 6 · based-indexed addressing
+; Based-indexed addressing: MOV CX, [BX+SI], PUSH, CALL and INT 10h
 #make_COM#
 ORG 100h
 start:  MOV AX, 1234h

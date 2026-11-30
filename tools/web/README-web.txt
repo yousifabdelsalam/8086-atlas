@@ -22,7 +22,7 @@ WHICH BROWSER
   * Chrome 109 (the last Chrome for Windows 7).
 Internet Explorer does not work.
 
-If the hall PC has no such browser (or Deep Freeze removes it), put a
+If the PC has no such browser (or a reset at restart removes it), put a
 portable copy on the USB stick:
   browser\firefox\firefox.exe      (a Firefox ESR 115 32-bit folder), or
   browser\chrome\chrome.exe        (a Chrome 109 32-bit folder)

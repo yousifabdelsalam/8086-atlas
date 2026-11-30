@@ -54,13 +54,13 @@ void main() {
     expect(find.byType(ProjectorPage), findsOneWidget);
   });
 
-  testWidgets('Lecture 6 guide advances through real Atlas controls and keeps the main program separate', (tester) async {
+  testWidgets('the guide advances through real Atlas controls and keeps the main program separate', (tester) async {
     setViewport(tester, const Size(1366, 768));
     final services = testServices();
     addTearDown(services.dispose);
     await tester.runAsync(() async {
       await rootBundle.loadString('assets/examples/$practiceExample');
-      await services.workspace.loadExample('chapter07_ports.asm');
+      await services.workspace.loadExample('io_ports.asm');
     });
     await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     await tester.pumpAndSettle();
@@ -108,7 +108,7 @@ void main() {
     }
 
     progress();
-    await tester.tap(find.byTooltip('Lecture examples'));
+    await tester.tap(find.byTooltip('Examples'));
     await tester.pumpAndSettle();
     await click(practiceExample);
     await tester.runAsync(() => rootBundle.loadString('assets/examples/$practiceExample'));
@@ -364,7 +364,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('practice fits the hall viewport and can be left at any time', (tester) async {
+  testWidgets('practice fits a 1024×768 viewport and can be left at any time', (tester) async {
     setViewport(tester, const Size(1024, 768));
     final services = testServices();
     addTearDown(services.dispose);
@@ -389,11 +389,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('long Chapter 7 labels fit without touching the mnemonic column', (tester) async {
+  testWidgets('long I/O example labels fit without touching the mnemonic column', (tester) async {
     setViewport(tester, const Size(1920, 1080));
     final services = testServices();
     addTearDown(services.dispose);
-    await tester.runAsync(() => services.workspace.loadExample('chapter07_ports.asm'));
+    await tester.runAsync(() => services.workspace.loadExample('io_ports.asm'));
     services.settings.update((s) => s.copyWith(codeZoom: 0.9));
     await tester.pumpWidget(LensDesktopApp(services: services, offerTutorial: false));
     await tester.pumpAndSettle();

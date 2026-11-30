@@ -102,7 +102,7 @@ final class _StageOverlayState extends State<StageOverlay> with TickerProviderSt
   /// Last resolved target, for change detection while idle.
   Rect? _lastTarget;
 
-  /// Caption position the doctor dragged to (null = automatic).
+  /// Caption position the instructor dragged to (null = automatic).
   Offset? _manual;
   final _Placement _placed = _Placement();
 
@@ -402,7 +402,7 @@ final class _Placement {
 
 /// Places the caption card where it covers neither the lit element nor the
 /// flight endpoints, trying the side opposite the light first. A position the
-/// doctor dragged to wins (clamped to the screen).
+/// instructor dragged to wins (clamped to the screen).
 final class _CaptionLayout extends SingleChildLayoutDelegate {
   _CaptionLayout({
     required this.avoid,

@@ -1,8 +1,9 @@
-; Lectures 4-5, the 64-bit forms (x86-64 mode, Settings > Processor).
+; The 64-bit forms of the data-transfer and arithmetic instructions
+; (x86-64 mode, Settings > Processor).
 ORG 100h
 
 start:
-; MUL / DIV with 64-bit operands use RDX:RAX (Chapter 5)
+; MUL / DIV with 64-bit operands use RDX:RAX
     MOV RAX, 0FFFFFFFFFFFFFFFFh
     MOV RCX, 2
     MUL RCX                     ; RDX:RAX = 1:FFFFFFFFFFFFFFFE
@@ -14,7 +15,7 @@ start:
     CQO                         ; RDX:RAX = -100
     IDIV RBX                    ; RAX = -14, RDX = -2
 
-; Shifts: "SHL RAX,50" from the shift table (Chapter 5)
+; Shifts by an immediate count: SHL RAX, 50
     MOV RAX, 1
     SHL RAX, 50                 ; RAX = 0004000000000000h
     SAR RAX, 2
@@ -31,8 +32,8 @@ start:
     MOV RBX, 3
     XADD RAX, RBX               ; RAX = 13, RBX = 10
 
-; IN / OUT stay 8, 16 or 32 bits: there is no IN RAX (the slide's RAX
-; is not a real form).
+; IN / OUT stay 8, 16 or 32 bits: there is no 64-bit IN or OUT
+; (IN RAX, DX does not exist).
     MOV DX, 60h
     IN AL, DX
     RET

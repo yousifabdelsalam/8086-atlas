@@ -27,7 +27,7 @@ void main() {
   const planner = DataPathPlanner();
   late List<StepTrace> golden;
 
-  setUpAll(() => golden = _run(_load(_example('lecture06_addressing.asm')), 14));
+  setUpAll(() => golden = _run(_load(_example('addressing_modes.asm')), 14));
 
   test('PUSH AX: SP − 2, SS:SP to address bus, AX to memory (mockup)', () {
     final plan = planner.plan(golden[5]);
@@ -80,7 +80,7 @@ void main() {
 
   test('every example step plans without missing text', () {
     final placeholder = RegExp(r'\{\w+\}|⟨');
-    for (final name in ['lecture06_addressing.asm', 'loop_sum.asm', 'string_copy.asm', 'mul_div.asm', 'flags_overflow.asm', 'traffic_lights.asm']) {
+    for (final name in ['addressing_modes.asm', 'loop_sum.asm', 'string_copy.asm', 'mul_div.asm', 'flags_overflow.asm', 'traffic_lights.asm']) {
       final m = _load(_example(name));
       for (var i = 0; i < 2000; i++) {
         final o = m.step();

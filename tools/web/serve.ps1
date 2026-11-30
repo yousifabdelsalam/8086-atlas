@@ -49,7 +49,7 @@ Write-Host '  Keep this window open while you teach. Close it to stop 8086 Atlas
 Write-Host ''
 
 # Use the browser supplied in the "browser" folder if there is one (it keeps
-# its settings in data\ next to this script, so they survive Deep Freeze on a
+# its settings in data\ next to this script, so they survive a reset at restart on a
 # USB stick); otherwise the PC's default browser.
 $data = Join-Path $here 'data'
 $browser = $null

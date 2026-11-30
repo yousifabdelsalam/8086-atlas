@@ -37,7 +37,7 @@ POP CX
 END
 ''';
 
-Future<AppServices> _pump(WidgetTester tester, {String? source, String example = 'lecture06_addressing.asm', GlobalKey? boundaryKey}) async {
+Future<AppServices> _pump(WidgetTester tester, {String? source, String example = 'addressing_modes.asm', GlobalKey? boundaryKey}) async {
   tester.view
     ..physicalSize = const Size(1920, 1080)
     ..devicePixelRatio = 1;

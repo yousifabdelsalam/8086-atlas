@@ -1,4 +1,4 @@
-; Chapter 7 - memory to port and an unsigned sample/threshold comparison.
+; I/O ports: memory to port and an unsigned sample/threshold comparison.
 ; Atlas latches writes to simulated ports, so no hardware input is needed.
 ORG 100h
 

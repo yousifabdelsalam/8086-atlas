@@ -1,4 +1,4 @@
-; Chapter 6 - compare signed values, then follow near and far transfers.
+; Program control: compare signed values, then follow near and far transfers.
 #make_exe#
 .CODE
 

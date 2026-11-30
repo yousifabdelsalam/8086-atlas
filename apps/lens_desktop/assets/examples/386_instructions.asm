@@ -1,4 +1,4 @@
-; Chapters 5 and 6 - choose the 80386 processor before loading.
+; 80386 instructions - choose the 80386 processor before loading.
 ORG 100h
 
     MOV EAX, 0FFFFFFFFh

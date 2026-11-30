@@ -7,7 +7,7 @@ import 'panel_layout.dart';
 /// Decides where panels go on the projector canvas. All rectangles are
 /// **fractions** of the canvas (0–1), so a layout survives any window size.
 ///
-/// The rule the doctor asked for: showing or hiding a panel never moves or
+/// The rule the instructor asked for: showing or hiding a panel never moves or
 /// resizes another one. A panel that comes back takes its old place if that
 /// is still free, otherwise the largest empty area. The tidy automatic
 /// layout is only applied on request (or when "auto-arrange" is on).
