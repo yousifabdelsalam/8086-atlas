@@ -2,7 +2,6 @@ import 'package:emu_core/emu_core.dart';
 import 'package:flutter/material.dart';
 import 'package:lens_ui/lens_ui.dart';
 
-import '../../tutorial/tutorial_page.dart';
 import '../domain/app_settings.dart';
 
 /// Shows how the practice settings affect the actual projector layout.
@@ -15,15 +14,15 @@ final class SettingsPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = LensTheme.of(context);
     final p = t.palette;
-    final locked = settings.layoutLocked ? 'الترتيب متثبت' : 'الترتيب قابل للتعديل';
+    final locked = settings.layoutLocked ? 'Layout locked' : 'Layout can be edited';
     return LensPanel(
       background: p.subtle,
       padding: const EdgeInsets.all(10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('معاينة شكل العرض', textDirection: TextDirection.rtl, style: tutorialText(17, p.ink, bold: true)),
-          Text(locked, textDirection: TextDirection.rtl, style: tutorialText(13, p.muted)),
+          Text('Layout preview', style: t.sans(17, weight: FontWeight.w700)),
+          Text(locked, style: t.sans(13, color: p.muted)),
           const SizedBox(height: 6),
           Expanded(
             child: Align(

@@ -108,3 +108,4 @@
 - Stack panel: with no program loaded (assembly error) it shows "empty" instead of thousands of words.
 - 64-bit mode: all 16 registers fit on one screen (one line each), the Examples menu lists only 64-bit programs, "Go to" accepts DS:0100 (base 0), status line reads "x86-64 flat · ORG 100h".
 - The "Raise test error" developer button only appears in debug builds.
+- Settings: the layout preview title is now English ("Layout preview", "Layout locked" / "Layout can be edited"); the app is English everywhere except the Arabic guided tutorial, which is unchanged.
