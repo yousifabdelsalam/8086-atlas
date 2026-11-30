@@ -1,11 +1,27 @@
 # 8086 Atlas
 
-A teaching emulator for the Intel 8086, the 80386 and x86-64 that **shows**
-every instruction instead of only running it: which registers and bytes
-change, why, and how the data travels through the processor. Built for lecture
-halls and projectors, and as a modern, free replacement for emu8086.
+**See every instruction, not just its result.** 8086 Atlas is a free teaching
+emulator for the Intel 8086, the 80386 and x86-64. For each instruction it
+shows which registers and bytes change, why, and how the data travels through
+the processor. It is built for lecture halls and projectors, and as a modern
+replacement for emu8086.
 
-Free and open source under the [MIT License](LICENSE).
+[![CI](https://github.com/yousifabdelsalam/8086-atlas/actions/workflows/ci.yml/badge.svg)](https://github.com/yousifabdelsalam/8086-atlas/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Download](https://img.shields.io/github/v/release/yousifabdelsalam/8086-atlas?label=download)](https://github.com/yousifabdelsalam/8086-atlas/releases/latest)
+
+![Stage Mode: MOV CX, [BX+SI] — the two bytes cross on their way into CX (little-endian)](docs/images/stage-mode.png)
+
+## Download
+
+**[Download the latest version for Windows](https://github.com/yousifabdelsalam/8086-atlas/releases/latest)**
+(64-bit Windows 10 or 11). Unzip `8086-Atlas-<version>-portable.zip` and run
+`8086Atlas.exe`. Nothing is installed and nothing is sent over the network.
+Settings and logs stay in a `data` folder next to the program, so it also runs
+from a USB stick on lab PCs that reset at every restart.
+
+> Windows SmartScreen may say "Windows protected your PC" the first time,
+> because the program is not code-signed. Choose **More info → Run anyway**.
 
 ## What it does
 
@@ -20,66 +36,62 @@ Free and open source under the [MIT License](LICENSE).
     divide, MOVSXD/CDQE/CQO and the Q string forms. 32-bit writes clear the
     upper half exactly as the CPU does; forms that do not exist in 64-bit mode
     are rejected with an explanation.
+* **Stage Mode**: each instruction is played as short beats on the real
+  panels (fetch, address, read, move, result), with the values flying to
+  where they go and a card explaining each beat.
+* **Chip View**: the data path inside the processor: registers, ALU, address
+  adder, buses and memory.
 * **An assembler** compatible with emu8086 and MASM-style sources: COM and EXE
   programs, `.MODEL`/`.DATA`/`.CODE`, `SEGMENT`, `PROC`, `MACRO`, `EQU`,
-  `DUP`, `OFFSET`, `emu8086.inc` and friendly error messages with fixes.
+  `DUP`, `OFFSET`, `emu8086.inc`, and error messages that say how to fix them.
 * **DOS and BIOS services** (INT 10h, 16h, 1Ah, 20h, 21h), a text screen and
   virtual I/O devices.
-* **Explanations for every step**: an insight card with the exact
-  calculation, Stage Mode (each instruction played as short animated beats on
-  the real panels) and Chip View (the data path inside the processor).
-* **Step back** through any program, breakpoints, run at a chosen speed.
-* **Exact arithmetic everywhere**, including 64-bit values in the browser
-  build.
+* **Step back** through any program, breakpoints, run at a chosen speed,
+  memory and stack spotlight, projector-friendly themes (including High
+  Contrast for washed-out projectors).
+* **Exact arithmetic** in every mode, including 64-bit values.
 * **Fully offline**: no network access, no telemetry, no account.
 
-## Download and run
-
-| Package | For | How |
+| Projector view | Chip View | x86-64 mode |
 |---|---|---|
-| `8086-Atlas-<version>-portable.zip` | 64-bit Windows 10/11 | Unzip, run `8086Atlas.exe`. Nothing is installed. |
-| `8086-Atlas-<version>-web.zip` | Any PC with a modern browser (also 32-bit Windows 7) | Unzip, double-click `Start-8086Atlas.cmd`. |
-| `8086-Atlas-<version>-kit.zip` | Lab PCs you do not control | Both of the above plus a portable Firefox; `Start-8086Atlas.cmd` picks the right one. |
-
-In portable mode, settings and logs are kept in a `data` folder next to the
-program, so it also works from a USB stick on PCs that reset at reboot.
+| ![Projector view](docs/images/projector.png) | ![Chip View](docs/images/chip-view.png) | ![x86-64 mode](docs/images/x86-64.png) |
 
 ## Build from source
 
-Requirements: [Flutter](https://flutter.dev) 3.44 or newer (Dart 3.12), and on
-Windows the Visual Studio "Desktop development with C++" workload.
+Requirements: [Flutter](https://flutter.dev) 3.44 or newer (Dart 3.12) and the
+Visual Studio "Desktop development with C++" workload.
 
 ```bash
+git clone https://github.com/yousifabdelsalam/8086-atlas.git
+cd 8086-atlas
 dart pub get
-flutter run -d windows --target apps/lens_desktop/lib/main.dart
+cd apps/lens_desktop
+flutter run -d windows
 ```
 
-Packages (the version comes from `apps/lens_desktop/pubspec.yaml`):
+The portable Windows package (the version comes from
+`apps/lens_desktop/pubspec.yaml`):
 
 ```bash
 powershell -ExecutionPolicy Bypass -File tools/package_windows.ps1
-powershell -ExecutionPolicy Bypass -File tools/package_web.ps1
-powershell -ExecutionPolicy Bypass -File tools/package_kit.ps1 -Firefox <folder with firefox.exe>
 ```
 
 ## Tests
 
 ```bash
-dart test packages/emu_core packages/emu_asm packages/emu_explain
-cd apps/lens_desktop && flutter test
+cd packages/emu_core && dart test       # also emu_asm and emu_explain
+cd apps/lens_desktop && flutter test     # widgets and screenshots
 ```
 
 The instruction audit (`packages/emu_explain/test/instruction_audit_test.dart`)
 assembles, runs, explains and animates every instruction of the course and of
 the emu8086 reference and checks its result. The x86-64 encodings are checked
-byte for byte against NASM (`packages/emu_asm/test/x64_test.dart`), and
-`x64_js_test.dart` proves 64-bit values stay exact when compiled to
-JavaScript (`dart test -p chrome`).
+byte for byte against NASM (`packages/emu_asm/test/x64_test.dart`).
 
 ## Project layout
 
 ```
-apps/lens_desktop     the app (Windows and browser builds)
+apps/lens_desktop     the Windows app
 packages/lens_ui      Flutter widgets: panels, Stage Mode, Chip View
 packages/emu_explain  step trace → explanations, beats, data path
 packages/emu_asm      source → bytes, listing, symbols, diagnostics
@@ -99,6 +111,13 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 8086 Atlas teaches the instruction set; it is not a PC emulator. Protected
 mode, paging, virtual-8086 mode, x87, SSE and AVX are outside its scope. A
 64-bit program runs as one flat program (`ORG 100h`) in a 64 KB space.
+
+## Found a mistake?
+
+Accuracy matters more than anything else here. If the app shows something
+that differs from the Intel manuals or a real CPU, please
+[open an issue](https://github.com/yousifabdelsalam/8086-atlas/issues/new/choose)
+with the program, the step, what the app shows and what you expected.
 
 ## License
 

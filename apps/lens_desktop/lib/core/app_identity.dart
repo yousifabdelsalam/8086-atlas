@@ -8,3 +8,4 @@ const appVersion = '1.9.0';
 
 const appCopyright = 'Copyright © 2026 Yousif Abdelsalam';
 const appLicense = 'MIT License';
+const appSource = 'github.com/yousifabdelsalam/8086-atlas';

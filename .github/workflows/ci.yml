@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Analyzer and core tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+      - run: dart pub get
+      - run: dart analyze --fatal-infos
+      - name: emu_core tests
+        working-directory: packages/emu_core
+        run: dart test
+      - name: emu_asm tests
+        working-directory: packages/emu_asm
+        run: dart test
+      - name: emu_explain tests
+        working-directory: packages/emu_explain
+        run: dart test
+
+  app:
+    name: Windows app tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.44.8
+          channel: stable
+          cache: true
+      - run: dart pub get
+      - name: Widget and golden tests
+        working-directory: apps/lens_desktop
+        run: flutter test
+      - name: Upload golden diffs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failures
+          path: apps/lens_desktop/test/failures/

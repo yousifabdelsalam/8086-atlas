@@ -500,6 +500,7 @@ final class _AboutTab extends StatelessWidget {
           '$appName $appVersion. Works fully offline: no network access, no telemetry, no updates.\n'
           '${services.platform.storageNote}\n'
           'Free and open source: $appCopyright. Released under the $appLicense.\n'
+          'Source code, downloads and issue reports: $appSource\n'
           'Fonts: IBM Plex Sans and JetBrains Mono (SIL Open Font License 1.1).',
           style: t.sans(17, color: t.palette.muted, height: 1.5),
         ),

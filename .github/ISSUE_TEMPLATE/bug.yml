@@ -1,0 +1,25 @@
+name: Bug or suggestion
+description: Something does not work, looks wrong, or could be better.
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened (or what you would like)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: For a bug. A screenshot helps.
+  - type: input
+    id: version
+    attributes:
+      label: Version and Windows version
+      description: Settings → Keys & about shows the app version.
+  - type: textarea
+    id: log
+    attributes:
+      label: Diagnostics
+      description: Settings → Diagnostics → Copy, if there is an error there.
+      render: text

@@ -1,0 +1,44 @@
+name: Accuracy problem
+description: The app shows a result, flag, encoding or explanation that differs from a real CPU or the Intel manuals.
+labels: [accuracy]
+body:
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Processor mode
+      options: ["8086", "80386 (real mode subset)", "x86-64 (64-bit)"]
+    validations:
+      required: true
+  - type: textarea
+    id: program
+    attributes:
+      label: Program
+      description: The smallest program that shows the problem.
+      render: asm
+    validations:
+      required: true
+  - type: input
+    id: step
+    attributes:
+      label: Step
+      description: Which instruction or step number (and Stage Mode beat / Chip View step, if any).
+    validations:
+      required: true
+  - type: textarea
+    id: shown
+    attributes:
+      label: What the app shows
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and the source
+      description: For example a page of the Intel SDM, emu8086, or a real CPU.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → Keys & about.

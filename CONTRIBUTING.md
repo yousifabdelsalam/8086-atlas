@@ -24,7 +24,7 @@ step, what the app shows and what you expected.
 
 ```bash
 dart analyze                     # must report no issues
-dart test packages/emu_core packages/emu_asm packages/emu_explain
+cd packages/emu_core && dart test   # and in packages/emu_asm, packages/emu_explain
 cd apps/lens_desktop && flutter test
 ```
 
