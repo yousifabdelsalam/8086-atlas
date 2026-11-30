@@ -100,3 +100,11 @@
 - Explanations and animations: RIP/RSP wording, 8-byte stack beats, flat-address beats, exact 64-bit values, RDX:RAX products, a note when a 32-bit write clears the upper half; Chip View has an R8–R15 block, 64-bit bus and flat address box; the stack panel shows quadword rows; the register panel shows all 16 registers.
 - Examples x64_registers.asm and x64_lectures.asm (shown in 64-bit mode). Tests: emu_core 79, emu_asm 277 (+ JS exactness), emu_explain 108, app 61.
 - Lecture note: Chapter 4 lists RAX for IN/OUT; there is no 64-bit IN/OUT (the largest is EAX).
+## 1.9 — production readiness and open source
+
+- Open source under the MIT License (LICENSE; fonts stay under the SIL OFL 1.1). New README (features, downloads, build, tests, scope), CONTRIBUTING (accuracy rules, how to add an instruction), corrected ARCHITECTURE and package descriptions. Every package ships LICENSE.txt.
+- One version source: `appVersion` (app_identity.dart) and pubspec 1.9.0; the About page shows version, copyright and licence (it said 1.4); the package scripts read the version from pubspec.
+- Chip View: a register keeps its old value until the value travelling into it lands (the result no longer appears before the ALU delivers it); the stack block no longer wraps past FFFE to 0000.
+- Stack panel: with no program loaded (assembly error) it shows "empty" instead of thousands of words.
+- 64-bit mode: all 16 registers fit on one screen (one line each), the Examples menu lists only 64-bit programs, "Go to" accepts DS:0100 (base 0), status line reads "x86-64 flat · ORG 100h".
+- The "Raise test error" developer button only appears in debug builds.

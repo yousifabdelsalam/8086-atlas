@@ -147,8 +147,9 @@ final class RegistersPanel extends StatelessWidget {
                   Expanded(child: _reg64(context, _order64[i + 1])),
                 ],
               ),
-              SizedBox(height: gap),
+              SizedBox(height: t.px(5)),
             ],
+            SizedBox(height: t.px(4)),
             _caption(t, 'RIP · ADDRESS · RSP — flat memory (no segments in 64-bit mode)'),
             Row(
               children: [
@@ -176,57 +177,44 @@ final class RegistersPanel extends StatelessWidget {
     CpuRegister.di: 'dest idx',
   };
 
-  /// One 64-bit register: the upper half muted, the lower 32 bits (EAX…) bold.
+  /// One 64-bit register on a single line, so all sixteen fit: the name,
+  /// then the upper half muted and the lower 32 bits (EAX…) bold. The border
+  /// says CHANGED (green) or USED FOR ADDRESS (amber), as in the legend.
   Widget _reg64(BuildContext context, CpuRegister r) {
     final t = LensTheme.of(context);
     final p = t.palette;
     final s = _state(t, r);
     final hex = Fmt.qword(snapshot.value64(r));
     final isSp = r == CpuRegister.sp;
-    final tag = s.chip == null ? null : (snapshot.changed[r]?.changed ?? false ? 'CHANGED' : 'ADDRESS');
-    return LensAnchor(
-      id: Anchors.reg(r),
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(5)),
-        decoration: BoxDecoration(
-          color: s.background,
-          borderRadius: BorderRadius.circular(t.px(10)),
-          border: Border.all(color: isSp && s.chip == null ? p.stack.withValues(alpha: 0.5) : s.border, width: s.width),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    return Semantics(
+      label: '${snapshot.registerLabel(r)} ${_roles64[r] ?? 'general'} $hex',
+      child: LensAnchor(
+        id: Anchors.reg(r),
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(4)),
+          decoration: BoxDecoration(
+            color: s.background,
+            borderRadius: BorderRadius.circular(t.px(10)),
+            border: Border.all(color: isSp && s.chip == null ? p.stack.withValues(alpha: 0.5) : s.border, width: s.width),
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
               children: [
-                Text(snapshot.registerLabel(r), style: t.mono(19, weight: FontWeight.w700)),
-                SizedBox(width: t.px(6)),
-                Flexible(
-                  child: Text(
-                    tag ?? _roles64[r] ?? 'general',
-                    style: tag == null ? t.sans(13, color: p.muted) : t.sans(13, weight: FontWeight.w700, color: s.border),
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                SizedBox(
+                  width: t.px(52),
+                  child: Text(snapshot.registerLabel(r), style: t.mono(19, weight: FontWeight.w700)),
+                ),
+                Text(hex.substring(0, 8), style: t.mono(19, color: p.muted)),
+                SizedBox(width: t.px(4)),
+                LensAnchor(
+                  id: Anchors.regPart(r, RegPart.low),
+                  child: Text(hex.substring(8), style: t.mono(19, weight: FontWeight.w700, color: isSp ? p.stack : null)),
                 ),
               ],
             ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                children: [
-                  Text(hex.substring(0, 8), style: t.mono(20, color: p.muted)),
-                  SizedBox(width: t.px(4)),
-                  LensAnchor(
-                    id: Anchors.regPart(r, RegPart.low),
-                    child: Text(
-                      hex.substring(8),
-                      style: t.mono(20, weight: FontWeight.w700, color: isSp ? p.stack : null),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );

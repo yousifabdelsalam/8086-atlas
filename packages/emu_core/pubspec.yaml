@@ -1,5 +1,5 @@
 name: emu_core
-description: Pure-Dart 8086 emulator core for Lens86 (CPU, memory, ports, BIOS/DOS services, step trace, undo). No Flutter.
+description: Pure-Dart 8086 / 80386 / x86-64 emulator core for 8086 Atlas (CPU, memory, ports, BIOS/DOS services, step trace, undo). No Flutter.
 publish_to: none
 resolution: workspace
 

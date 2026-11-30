@@ -1,5 +1,5 @@
 name: lens_common
-description: Shared pure-Dart building blocks for Lens86 (Result, Failure, logging contracts). No Flutter.
+description: Shared pure-Dart building blocks for 8086 Atlas (Result, Failure, logging contracts). No Flutter.
 publish_to: none
 resolution: workspace
 

@@ -14,6 +14,6 @@ Runtime dependencies of the pure-Dart packages: **none** beyond the SDK.
 `lens_ui` and the desktop app use only the Flutter SDK (widgets; Material only
 for the text editor and popup menu) plus `file_selector`.
 
-Bundled assets: IBM Plex Sans and JetBrains Mono (SIL Open Font License 1.1,
+Bundled assets: IBM Plex Sans, IBM Plex Sans Arabic and JetBrains Mono (SIL Open Font License 1.1,
 licence files in `packages/lens_ui/assets/fonts/`), downloaded once from the
 official IBM/plex and JetBrains/JetBrainsMono repositories.

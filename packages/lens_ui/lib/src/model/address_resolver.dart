@@ -128,7 +128,10 @@ final class AddressResolver {
 
   /// 64-bit mode: one flat address space. `0120h`, `[RBX+RSI*8+8]`, `[R12]`.
   ResolvedAddress? _resolve64(String text, String? segPart, String offPart) {
-    if (segPart != null) return _fail('64-bit mode has no segments: type a flat address such as 0120h or [RBX].');
+    // In 64-bit mode every segment base is 0, so DS:0100 is simply 0100.
+    if (segPart != null && !_segs.containsKey(segPart)) {
+      return _fail('64-bit mode has no segments: type a flat address such as 0120h or [RBX].');
+    }
     final base = registers.seg(SegReg.ds);
     var address = BigInt.zero;
     if (offPart.startsWith('[') && offPart.endsWith(']')) {

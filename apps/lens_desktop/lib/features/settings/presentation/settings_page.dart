@@ -497,9 +497,10 @@ final class _AboutTab extends StatelessWidget {
         Text('About', style: t.sans(22, weight: FontWeight.w700)),
         SizedBox(height: t.px(8)),
         Text(
-          '$appName 1.4. Works fully offline: no network access, no telemetry, no updates.\n'
+          '$appName $appVersion. Works fully offline: no network access, no telemetry, no updates.\n'
           '${services.platform.storageNote}\n'
-          'Fonts: IBM Plex Sans and JetBrains Mono (SIL Open Font License).',
+          'Free and open source: $appCopyright. Released under the $appLicense.\n'
+          'Fonts: IBM Plex Sans and JetBrains Mono (SIL Open Font License 1.1).',
           style: t.sans(17, color: t.palette.muted, height: 1.5),
         ),
       ],

@@ -565,7 +565,9 @@ final class _ProjectorPageState extends State<ProjectorPage> {
               if (switch (name.split('_').first) {
                 '386' => s.settings.settings.cpuModel == CpuModel.i80386,
                 'x64' => s.settings.settings.cpuModel == CpuModel.x64,
-                _ => true,
+                // 64-bit mode cannot run real-mode programs (16-bit
+                // addresses, segments), so it lists only its own examples.
+                _ => s.settings.settings.cpuModel != CpuModel.x64,
               })
                 PopupMenuItem(
                   value: name,

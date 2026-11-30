@@ -1,4 +1,4 @@
-<#
+﻿<#
   Builds the browser version of 8086 Atlas (for PCs that cannot run 8086Atlas.exe,
   such as 32-bit Windows 7) and packs it with its offline launcher.
 
@@ -11,11 +11,15 @@
   Usage:  powershell -ExecutionPolicy Bypass -File tools\package_web.ps1
 #>
 param(
-  [string]$Version = '1.4',
+  [string]$Version = '',
   [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Version -eq '') {
+  $pubspec = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\lens_desktop\pubspec.yaml'
+  $Version = ((Select-String -Path $pubspec -Pattern '^version:\s*(\d+\.\d+)').Matches[0].Groups[1].Value)
+}
 $repo = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $repo 'apps\lens_desktop'
 $name = "8086-Atlas-$Version-web"
@@ -39,6 +43,7 @@ Copy-Item -Recurse (Join-Path $app 'build\web') (Join-Path $out 'app')
 Copy-Item (Join-Path $repo 'tools\web\Start-8086Atlas.cmd') $out
 Copy-Item (Join-Path $repo 'tools\web\serve.ps1') $out
 Copy-Item (Join-Path $repo 'tools\web\README-web.txt') (Join-Path $out 'README.txt')
+Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $out 'LICENSE.txt')
 Copy-Item -Recurse (Join-Path $repo 'examples') (Join-Path $out 'examples')
 $fonts = Join-Path $repo 'packages\lens_ui\assets\fonts'
 New-Item -ItemType Directory -Path (Join-Path $out 'licenses') | Out-Null

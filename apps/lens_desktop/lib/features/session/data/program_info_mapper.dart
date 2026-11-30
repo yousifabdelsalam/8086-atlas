@@ -6,6 +6,7 @@ import 'package:lens_ui/lens_ui.dart';
 /// Turns the assembler's output into the UI's [ProgramInfo].
 abstract final class ProgramInfoMapper {
   static String formatLabel(Assembly a) => switch (a.format) {
+    ProgramFormat.com when a.model.is64 => 'x86-64 flat · ORG ${Fmt.w(a.origin).replaceFirst(RegExp('^0+'), '')}',
     ProgramFormat.com => 'COM · ORG ${Fmt.w(a.origin).replaceFirst(RegExp('^0+'), '')}',
     ProgramFormat.exe => 'EXE · MZ',
     ProgramFormat.bin => 'BIN · ${Fmt.segOff(a.options.loadSegment ?? ComImage.defaultSegment, a.options.loadOffset ?? a.origin)}',

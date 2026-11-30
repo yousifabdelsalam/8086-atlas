@@ -305,12 +305,27 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
 
   /// True once this instruction's write to the stack has arrived: the step
   /// that carries the value has played to its end, or a later step is on.
-  bool get _writeLanded {
+  bool get _writeLanded => _landedAt(DataNode.stack);
+
+  /// True once the step that carries a value into [n] has played to its end
+  /// (or a later step is on). Until then the block keeps its old value, so a
+  /// result never shows before the ALU (or memory) has delivered it.
+  bool _landedAt(DataNode n) {
     final steps = widget.plan?.steps ?? const <PathStep>[];
-    final write = steps.indexWhere((st) => st.flows.any((f) => f.to == DataNode.stack && f.kind == StreamKind.data));
+    final write = steps.indexWhere((st) => st.flows.any((f) => f.to == n && f.kind == StreamKind.data));
     if (write < 0) return true;
     final now = widget.stepIndex.clamp(0, steps.length - 1);
     return now > write || (now == write && _travel.value >= 0.97);
+  }
+
+  /// What a register block showed before this instruction wrote it.
+  String _oldValue(CpuRegister reg, RegWrite w) {
+    final s = widget.snapshot;
+    if (s.is64 && w.oldWide != null) return Fmt.qword(w.oldWide!);
+    if (s.hasExtendedValue(reg)) {
+      return Fmt.dword(w.part == RegPart.doubleword ? w.oldValue : (s.registerValue(reg) & 0xFFFF0000) | (w.oldValue & 0xFFFF));
+    }
+    return Fmt.seg(w.oldValue);
   }
 
   /// Bytes per stack row: a word, or a quadword in 64-bit mode.
@@ -321,9 +336,10 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
   List<int> _stackOffsets() {
     final unit = _unit;
     final sp = _sp;
-    final first = sp >= unit ? sp - unit : sp;
-    // emu8086 order: the highest address first, the stack growing down.
-    return [(first + 2 * unit) & 0xFFFF, (first + unit) & 0xFFFF, first];
+    // emu8086 order: the highest address first, the stack growing down. The
+    // top row never wraps past the end of the 64 KB space.
+    final top = (sp >= unit ? sp + unit : sp + 2 * unit).clamp(2 * unit, 0x10000 - unit);
+    return [top, top - unit, top - 2 * unit];
   }
 
   /// The bytes of one stack row, low byte first.
@@ -533,7 +549,8 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
         ? _upperRegister()
         : CpuRegister.values.firstWhere((r) => r.name == n.name, orElse: () => CpuRegister.ip);
     final x64 = widget.snapshot.is64;
-    final was = x64 ? null : changed[reg];
+    final write = changed[reg];
+    final was = x64 ? null : write;
     final wide = widget.snapshot.hasExtendedValue(reg);
     final value = x64 && (reg.isGpr || reg == CpuRegister.ip)
         ? Fmt.qword(reg == CpuRegister.ip ? BigInt.from(widget.snapshot.registers.ip) : widget.snapshot.value64(reg))
@@ -580,22 +597,28 @@ final class _ChipViewState extends State<ChipView> with TickerProviderStateMixin
             ],
           ),
           const Spacer(),
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.bottomLeft,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Text(value, style: _m(small ? 30 : 38, weight: FontWeight.w700).copyWith(height: 1.1)),
-                if (was != null && was.changed && !small) ...[
-                  const SizedBox(width: 8),
-                  Text(
-                    'was ${was.part == RegPart.doubleword ? Fmt.dword(was.oldValue) : Fmt.seg(was.oldValue)}',
-                    style: _t(14, weight: FontWeight.w600, color: _c.green),
-                  ),
-                ],
-              ],
-            ),
+          AnimatedBuilder(
+            animation: _travel,
+            builder: (context, _) {
+              final landed = write == null || !write.changed || _landedAt(n);
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.bottomLeft,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(landed ? value : _oldValue(reg, write), style: _m(small ? 30 : 38, weight: FontWeight.w700).copyWith(height: 1.1)),
+                    if (landed && was != null && was.changed && !small) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        'was ${was.part == RegPart.doubleword ? Fmt.dword(was.oldValue) : Fmt.seg(was.oldValue)}',
+                        style: _t(14, weight: FontWeight.w600, color: _c.green),
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ],
       ),

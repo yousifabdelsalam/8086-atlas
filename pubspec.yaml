@@ -1,5 +1,5 @@
 name: lens86
-description: Lens86 workspace root. See docs/ARCHITECTURE.md.
+description: 8086 Atlas workspace root. See README.md and docs/ARCHITECTURE.md.
 publish_to: none
 
 environment:

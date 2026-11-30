@@ -126,7 +126,9 @@ final class _StackPanelState extends State<StackPanel> with SingleTickerProvider
     final nextPush = next.startsWith('PUSH') || next.startsWith('CALL') || next.startsWith('INT ');
     final rowHeight = t.px(widget.large ? 46 : 36);
     final bottom = _s.program.stackBottom;
-    final words = sp <= bottom ? (bottom - sp) ~/ unit + 1 : 0;
+    // Without a loaded program (an assembly error) SP is 0: that is not a
+    // stack of thousands of words, so the panel shows it as empty.
+    final words = sp <= bottom && (bottom - sp) ~/ unit <= StackPanel.maxDepth ? (bottom - sp) ~/ unit + 1 : 0;
 
     if (nextPush != _lastNextPush && sp == _lastSp && top == _lastTop) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _follow(spIndex, rowHeight, nextPush));

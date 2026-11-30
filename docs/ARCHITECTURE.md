@@ -1,14 +1,15 @@
-# Lens86 architecture
+# 8086 Atlas architecture
 
-Lens86 is a teaching replacement for emu8086: a Windows "doctor" app for the
-projector and (later) a web app for students. Both run the **same pure-Dart
-emulator**, so a student's browser re-executes the program instead of
-receiving video.
+8086 Atlas (internal package prefix `lens`) is a teaching replacement for
+emu8086. One Flutter app is built twice: as a Windows program and as a browser
+build for PCs that cannot run it (32-bit Windows 7). Both run the **same
+pure-Dart emulator**; `AppPlatform` (io / web) is the only place they differ
+(settings storage, files, logs, where the assembler runs).
 
 ## Layers
 
 ```
-apps/lens_desktop  (Flutter, Windows)      apps/lens_web (Flutter web, M6)
+apps/lens_desktop  (Flutter: Windows and web builds)
         │  presentation · application · data · domain per feature
         ▼
 packages/lens_ui      Flutter widgets: tokens, panels, Stage Mode, anchors

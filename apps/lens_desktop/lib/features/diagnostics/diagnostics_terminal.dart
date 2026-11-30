@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lens_common/lens_common.dart';
@@ -209,8 +210,11 @@ final class _DiagnosticsTerminalState extends State<DiagnosticsTerminal> {
               SizedBox(width: t.px(8)),
             ],
             LensButton(label: 'Clear', compact: true, onPressed: s.total == 0 ? null : s.clear),
-            SizedBox(width: t.px(8)),
-            LensButton(label: 'Raise test error', compact: true, onPressed: _raiseTestError),
+            // A developer aid for checking the error pipeline; not in releases.
+            if (kDebugMode) ...[
+              SizedBox(width: t.px(8)),
+              LensButton(label: 'Raise test error', compact: true, onPressed: _raiseTestError),
+            ],
           ],
         ),
         SizedBox(height: t.px(10)),

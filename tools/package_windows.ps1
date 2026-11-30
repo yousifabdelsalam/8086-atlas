@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds the portable, fully offline Windows package of 8086 Atlas.
 
@@ -13,11 +13,15 @@
   powershell -ExecutionPolicy Bypass -File tools\package_windows.ps1
 #>
 param(
-  [string]$Version = '1.4',
+  [string]$Version = '',
   [switch]$SkipBuild
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Version -eq '') {
+  $pubspec = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\lens_desktop\pubspec.yaml'
+  $Version = ((Select-String -Path $pubspec -Pattern '^version:\s*(\d+\.\d+)').Matches[0].Groups[1].Value)
+}
 $repo = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $repo 'apps\lens_desktop'
 $release = Join-Path $app 'build\windows\x64\runner\Release'
@@ -83,6 +87,7 @@ Copy-Item (Join-Path $repo 'examples') -Destination (Join-Path $out 'examples') 
 $licences = New-Item -ItemType Directory -Force (Join-Path $out 'licenses')
 Copy-Item (Join-Path $repo 'packages\lens_ui\assets\fonts\OFL-*.txt') -Destination $licences
 Copy-Item (Join-Path $repo 'tools\README-portable.txt') -Destination (Join-Path $out 'README.txt')
+Copy-Item (Join-Path $repo 'LICENSE') -Destination (Join-Path $out 'LICENSE.txt')
 
 Step "Zipping $zip"
 Remove-Retry $zip

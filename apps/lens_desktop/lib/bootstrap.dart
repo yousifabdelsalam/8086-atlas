@@ -31,7 +31,7 @@ Future<void> bootstrap() async {
       if (file case Err(:final failure)) logger!.failure(failure);
 
       reporter = ErrorReporter(logger!.child('errors'))..install();
-      logger!.info('$appName 1.4 starting', {'browser': platform.isBrowser, 'logs': platform.logFolder, 'portable': platform.portable});
+      logger!.info('$appName $appVersion starting', {'browser': platform.isBrowser, 'logs': platform.logFolder, 'portable': platform.portable});
 
       final services = AppServices.create(logger: logger!, logStore: logStore, platform: platform, errors: reporter!);
       await services.settings.load();

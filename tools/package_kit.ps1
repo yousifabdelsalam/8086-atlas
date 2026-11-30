@@ -1,4 +1,4 @@
-<#
+﻿<#
   Builds the "any PC" kit from the two packages already in dist\:
     dist\8086-Atlas-<v>-portable  ->  kit\windows64   (64-bit Windows 10 / 11)
     dist\8086-Atlas-<v>-web       ->  kit\web         (every other PC)
@@ -8,11 +8,15 @@
   Usage:  powershell -ExecutionPolicy Bypass -File tools\package_kit.ps1 [-Firefox <folder with firefox.exe>]
 #>
 param(
-  [string]$Version = '1.4',
+  [string]$Version = '',
   [string]$Firefox = ''
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Version -eq '') {
+  $pubspec = Join-Path (Split-Path -Parent $PSScriptRoot) 'apps\lens_desktop\pubspec.yaml'
+  $Version = ((Select-String -Path $pubspec -Pattern '^version:\s*(\d+\.\d+)').Matches[0].Groups[1].Value)
+}
 $repo = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $repo "dist\8086-Atlas-$Version-kit"
 $win = Join-Path $repo "dist\8086-Atlas-$Version-portable"
@@ -36,6 +40,7 @@ if ($LASTEXITCODE -ge 8) { throw "Copying the Windows package failed ($LASTEXITC
 if ($LASTEXITCODE -ge 8) { throw "Copying the web package failed ($LASTEXITCODE)" }
 Copy-Item (Join-Path $repo 'tools\kit\Start-8086Atlas.cmd') $out
 Copy-Item (Join-Path $repo 'tools\kit\README-kit.txt') (Join-Path $out 'README.txt')
+Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $out 'LICENSE.txt')
 if ($Firefox -ne '') {
   Write-Host '==> Adding the portable Firefox'
   & robocopy $Firefox (Join-Path $out 'web\browser\firefox') /E /R:2 /W:1 /NFL /NDL /NJH /NJS | Out-Null

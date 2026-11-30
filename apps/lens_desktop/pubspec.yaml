@@ -1,7 +1,7 @@
 name: lens_desktop
-description: "Lens86 doctor app for Windows - projector view, Stage Mode, editor and diagnostics."
+description: "8086 Atlas - teaching emulator for the 8086, 80386 and x86-64 (Windows and web builds)."
 publish_to: none
-version: 1.4.0+14
+version: 1.9.0+19
 resolution: workspace
 
 environment:

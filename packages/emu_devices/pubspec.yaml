@@ -1,5 +1,5 @@
 name: emu_devices
-description: Virtual I/O devices for Lens86 (traffic lights, LED display...). Pure Dart.
+description: Virtual I/O devices for 8086 Atlas (traffic lights, LED display...). Pure Dart.
 publish_to: none
 resolution: workspace
 
