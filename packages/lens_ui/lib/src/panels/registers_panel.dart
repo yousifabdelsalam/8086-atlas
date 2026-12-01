@@ -310,21 +310,27 @@ final class RegistersPanel extends StatelessWidget {
     final value = snapshot.registers[r];
     final s = _state(t, r);
     final letter = r.label[0];
-    final valueSize = compact ? 28.0 : 32.0;
+    final wide = snapshot.is386;
+    final full = wide ? snapshot.registerValue(r) : value;
+    final valueSize = wide ? (compact ? 22.0 : 26.0) : (compact ? 28.0 : 32.0);
     Widget byteBox(String name, int v, RegPart part) => Expanded(
       child: LensAnchor(
         id: Anchors.regPart(r, part),
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(1)),
           decoration: BoxDecoration(color: p.subtle.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(t.px(8))),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Text(name, style: t.mono(14, color: p.muted)),
-              SizedBox(width: t.px(8)),
-              Text(Fmt.byte(v), style: t.mono(valueSize, weight: FontWeight.w700)),
-            ],
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Text(name, style: t.mono(14, color: p.muted)),
+                SizedBox(width: t.px(8)),
+                Text(Fmt.byte(v), style: t.mono(valueSize, weight: FontWeight.w700)),
+              ],
+            ),
           ),
         ),
       ),
@@ -365,6 +371,31 @@ final class RegistersPanel extends StatelessWidget {
             SizedBox(height: t.px(4)),
             Row(
               children: [
+                if (wide) ...[
+                  // 80386: the upper 16 bits (no byte names), shaded like
+                  // the upper half of a 64-bit register.
+                  Expanded(
+                    flex: 2,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: t.px(10), vertical: t.px(1)),
+                      decoration: BoxDecoration(color: p.subtle.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(t.px(8))),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text('31–16', style: t.mono(12, color: p.muted)),
+                            SizedBox(width: t.px(8)),
+                            Text(Fmt.seg(full >> 16), style: t.mono(valueSize, weight: FontWeight.w700, color: p.muted)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: t.px(8)),
+                ],
                 byteBox('${letter}H', value >> 8, RegPart.high),
                 SizedBox(width: t.px(8)),
                 byteBox('${letter}L', value & 0xFF, RegPart.low),
@@ -372,7 +403,7 @@ final class RegistersPanel extends StatelessWidget {
             ),
             SizedBox(height: t.px(4)),
             Text(
-              snapshot.is386 ? '${Fmt.dword(snapshot.registerValue(r))}h · ${snapshot.registerValue(r)}' : 'dec $value · ${_binary(value)}',
+              wide ? '${Fmt.dword(full)}h · dec $full' : 'dec $value · ${_binary(value)}',
               style: t.mono(14, color: p.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
