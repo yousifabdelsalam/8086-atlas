@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.2
+
+- 80386 mode: the EAX, EBX, ECX and EDX cards show all 4 bytes: the upper
+  16 bits (shaded), then the H and L bytes, with the full value in hex and
+  decimal underneath.
+
 ## 1.9.1
 
 - Stepping uses the arrow keys and the on-screen buttons only: → steps
